@@ -52,7 +52,7 @@ class EventDetailVisibilityTest extends TestCase
     {
         $draft = $this->event('draft');
 
-        $this->get("/events/{$draft->id}")->assertNotFound();
+        $this->get(\App\Support\SeoUrl::event($draft))->assertNotFound();
     }
 
     public function test_a_logged_in_stranger_cannot_open_a_draft(): void
@@ -64,7 +64,7 @@ class EventDetailVisibilityTest extends TestCase
             'password' => bcrypt('secret'), 'role' => 'user', 'status' => 'active',
         ]);
 
-        $this->actingAs($stranger)->get("/events/{$draft->id}")->assertNotFound();
+        $this->actingAs($stranger)->get(\App\Support\SeoUrl::event($draft))->assertNotFound();
     }
 
     public function test_another_partner_cannot_open_someone_elses_draft(): void
@@ -72,7 +72,7 @@ class EventDetailVisibilityTest extends TestCase
         $draft = $this->event('draft');
         $rival = $this->partner('rival@example.test');
 
-        $this->actingAs($rival)->get("/events/{$draft->id}")->assertNotFound();
+        $this->actingAs($rival)->get(\App\Support\SeoUrl::event($draft))->assertNotFound();
     }
 
     public function test_the_owning_partner_can_preview_their_own_draft(): void
@@ -81,7 +81,7 @@ class EventDetailVisibilityTest extends TestCase
         $draft = $this->event('draft', $owner);
 
         $this->actingAs($owner)
-            ->get("/events/{$draft->id}")
+            ->get(\App\Support\SeoUrl::event($draft))
             ->assertOk()
             ->assertSee('Secret Line-up');
     }
@@ -99,7 +99,7 @@ class EventDetailVisibilityTest extends TestCase
             'parent_partner_id' => $owner->id,
         ]);
 
-        $this->actingAs($desk)->get("/events/{$draft->id}")->assertOk();
+        $this->actingAs($desk)->get(\App\Support\SeoUrl::event($draft))->assertOk();
     }
 
     public function test_an_admin_can_preview_any_draft(): void
@@ -111,7 +111,7 @@ class EventDetailVisibilityTest extends TestCase
             'password' => bcrypt('secret'), 'role' => 'ADMIN', 'status' => 'active',
         ]);
 
-        $this->actingAs($admin)->get("/events/{$draft->id}")->assertOk();
+        $this->actingAs($admin)->get(\App\Support\SeoUrl::event($draft))->assertOk();
     }
 
     public function test_a_preview_is_never_indexable(): void
@@ -120,7 +120,7 @@ class EventDetailVisibilityTest extends TestCase
         $draft = $this->event('draft', $owner);
 
         $this->actingAs($owner)
-            ->get("/events/{$draft->id}")
+            ->get(\App\Support\SeoUrl::event($draft))
             ->assertOk()
             ->assertSee('<meta name="robots" content="noindex,nofollow">', false);
     }
@@ -131,7 +131,7 @@ class EventDetailVisibilityTest extends TestCase
 
         // The SEO partial always emits a robots tag; a live event must keep the
         // indexable one, so the preview override can't leak onto public pages.
-        $this->get("/events/{$live->id}")
+        $this->get(\App\Support\SeoUrl::event($live))
             ->assertOk()
             ->assertSee('Secret Line-up')
             ->assertSee('<meta name="robots" content="index,follow,max-image-preview:large">', false)
@@ -143,7 +143,7 @@ class EventDetailVisibilityTest extends TestCase
         // The column has carried mixed casing; the filter is lower()'d for that reason.
         $live = $this->event('PUBLISHED');
 
-        $this->get("/events/{$live->id}")->assertOk();
+        $this->get(\App\Support\SeoUrl::event($live))->assertOk();
     }
 
     public function test_other_unpublished_statuses_are_hidden_too(): void
@@ -151,7 +151,7 @@ class EventDetailVisibilityTest extends TestCase
         foreach (['archived', 'cancelled'] as $status) {
             $hidden = $this->event($status);
 
-            $this->get("/events/{$hidden->id}")->assertNotFound();
+            $this->get(\App\Support\SeoUrl::event($hidden))->assertNotFound();
         }
     }
 }

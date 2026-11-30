@@ -328,7 +328,7 @@ class WebVenueCheckoutTest extends TestCase
     {
         // 01:30 AM IST: the strip must start on the 28th, not UTC's 27th.
         \Illuminate\Support\Carbon::setTestNow('2026-09-27 20:00:00');
-        $this->get('/gamehub/' . $this->venue->id)
+        $this->get(\App\Support\SeoUrl::venue($this->venue))
             ->assertOk()
             ->assertSee('Monday, 28 Sep')
             ->assertSee("let selectedDate = '2026-09-28'", false);
@@ -382,7 +382,7 @@ class WebVenueCheckoutTest extends TestCase
 
     public function test_the_venue_page_offers_only_the_admins_slots(): void
     {
-        $page = $this->get('/gamehub/' . $this->venue->id)->assertOk();
+        $page = $this->get(\App\Support\SeoUrl::venue($this->venue))->assertOk();
 
         $page->assertSee('06:00 AM - 07:00 AM')
             ->assertSee('08:00 AM - 09:00 AM')
@@ -394,7 +394,7 @@ class WebVenueCheckoutTest extends TestCase
     {
         $this->venue->update(['convenience_fee_type' => 'flat', 'convenience_fee_value' => 30]);
 
-        $this->get('/gamehub/' . $this->venue->id)
+        $this->get(\App\Support\SeoUrl::venue($this->venue))
             ->assertOk()
             ->assertSee('Convenience fee')
             ->assertSee('const venueFeeRules = [{"label":"Convenience fee","type":"flat","value":30', false)

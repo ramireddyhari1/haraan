@@ -44,7 +44,7 @@ final class EventBookingController extends Controller
         $lines = $this->linesFrom($request, $event);
 
         if ($lines === []) {
-            return redirect("/events/{$event->id}")->with('error', 'Pick at least one ticket first.');
+            return redirect(\App\Support\SeoUrl::event($event))->with('error', 'Pick at least one ticket first.');
         }
 
         return view('site.event-book', [
@@ -66,7 +66,7 @@ final class EventBookingController extends Controller
         $lines = $this->linesFrom($request, $event);
 
         if ($lines === []) {
-            return redirect("/events/{$event->id}")->with('error', 'Pick at least one ticket first.');
+            return redirect(\App\Support\SeoUrl::event($event))->with('error', 'Pick at least one ticket first.');
         }
 
         // Who the ticket is for. Required here even though the service would fall
@@ -127,7 +127,7 @@ final class EventBookingController extends Controller
         } catch (RuntimeException $e) {
             $this->bookings->releaseReservation($order->pluck('id')->all());
 
-            return redirect("/events/{$event->id}")->with('error', 'Could not start payment. Please try again.');
+            return redirect(\App\Support\SeoUrl::event($event))->with('error', 'Could not start payment. Please try again.');
         }
 
         $this->bookings->attachOrderId($order, (string) $rzp['id']);

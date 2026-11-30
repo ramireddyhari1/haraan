@@ -154,7 +154,7 @@ class FinishedEventTest extends TestCase
         // "past events" list all point here. It just can't be booked.
         $past = $this->event('Finished Last Week', now()->subDays(7));
 
-        $html = $this->get("/events/{$past->id}")->assertOk()->getContent();
+        $html = $this->get(\App\Support\SeoUrl::event($past))->assertOk()->getContent();
 
         $this->assertStringContainsString('Event ended', $html);
         $this->assertStringNotContainsString('>Book Tickets<', $html);

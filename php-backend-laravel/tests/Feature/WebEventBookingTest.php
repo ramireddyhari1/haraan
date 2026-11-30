@@ -166,7 +166,7 @@ class WebEventBookingTest extends TestCase
         // Only the foreign tier is requested → the cart is effectively empty.
         $this->actingAs($this->user())
             ->post("/events/{$event->id}/book", ['qty' => [$foreignTier->id => 2]])
-            ->assertRedirect("/events/{$event->id}");
+            ->assertRedirect(\App\Support\SeoUrl::event($event));
 
         $this->assertSame(0, Booking::query()->count());
     }
@@ -183,7 +183,7 @@ class WebEventBookingTest extends TestCase
         $early = TicketType::create(['event_id' => $event->id, 'name' => 'Early Bird Pass', 'kind' => 'standard', 'price' => 0, 'capacity' => 2, 'sold' => 0, 'sort' => 1, 'release_phase' => 0]);
         $late  = TicketType::create(['event_id' => $event->id, 'name' => 'Phase Two Pass', 'kind' => 'standard', 'price' => 0, 'capacity' => 5, 'sold' => 0, 'sort' => 2, 'release_phase' => 1]);
 
-        $this->get("/events/{$event->id}")
+        $this->get(\App\Support\SeoUrl::event($event))
             ->assertOk()
             ->assertSee('Phase Two Pass')
             ->assertSee('Opens when Early Bird sells out')
@@ -194,13 +194,13 @@ class WebEventBookingTest extends TestCase
 
         $this->actingAs($buyer)
             ->post("/events/{$event->id}/book", ['qty' => [$late->id => 1]] + $this->contact())
-            ->assertRedirect("/events/{$event->id}");
+            ->assertRedirect(\App\Support\SeoUrl::event($event));
         $this->assertSame(0, Booking::query()->count());
 
         // Early Bird sells out → Phase 2 opens for real.
         $early->update(['sold' => 2]);
 
-        $this->get("/events/{$event->id}")
+        $this->get(\App\Support\SeoUrl::event($event))
             ->assertOk()
             ->assertDontSee('Opens when Early Bird sells out')
             ->assertSee('qty['.$late->id.']', false);
@@ -219,7 +219,7 @@ class WebEventBookingTest extends TestCase
 
         $this->actingAs($this->user())
             ->post("/events/{$event->id}/book", ['qty' => [$hidden->id => 1]] + $this->contact())
-            ->assertRedirect("/events/{$event->id}");
+            ->assertRedirect(\App\Support\SeoUrl::event($event));
 
         $this->assertSame(0, Booking::query()->count());
     }
@@ -336,7 +336,7 @@ class WebEventBookingTest extends TestCase
 
         // No session chosen on a multi-session event → bounced, nothing booked.
         $this->actingAs($user)
-            ->from("/events/{$event->id}")
+            ->from(\App\Support\SeoUrl::event($event))
             ->post("/events/{$event->id}/book", ['qty' => [0 => 1]] + $this->contact())
             ->assertRedirect()
             ->assertSessionHas('error');
@@ -354,7 +354,7 @@ class WebEventBookingTest extends TestCase
 
         // The evening session is now full → a further booking there is refused.
         $this->actingAs($user)
-            ->from("/events/{$event->id}")
+            ->from(\App\Support\SeoUrl::event($event))
             ->post("/events/{$event->id}/book", ['qty' => [0 => 1], 'eventSlotId' => $evening->id] + $this->contact())
             ->assertRedirect()
             ->assertSessionHas('error');

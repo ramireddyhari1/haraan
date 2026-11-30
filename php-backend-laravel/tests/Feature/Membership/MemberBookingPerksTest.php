@@ -184,7 +184,7 @@ class MemberBookingPerksTest extends TestCase
         $tier = $this->tierOpeningIn($event, 10);
         $contact = ['contact' => ['name' => 'Asha Rao', 'email' => 'asha@haraan.test', 'phone' => '9876543210']];
 
-        $this->get("/events/{$event->id}")->assertOk()->assertDontSee('qty['.$tier->id.']', false);
+        $this->get(\App\Support\SeoUrl::event($event))->assertOk()->assertDontSee('qty['.$tier->id.']', false);
 
         $regular = $this->member();
         $this->actingAs($regular)->post("/events/{$event->id}/book", ['qty' => [$tier->id => 1]] + $contact);
@@ -192,7 +192,7 @@ class MemberBookingPerksTest extends TestCase
 
         $hero = $this->member();
         $this->grant($hero, 'hero');
-        $this->actingAs($hero)->get("/events/{$event->id}")->assertOk()->assertSee('qty['.$tier->id.']', false);
+        $this->actingAs($hero)->get(\App\Support\SeoUrl::event($event))->assertOk()->assertSee('qty['.$tier->id.']', false);
         $this->actingAs($hero)->post("/events/{$event->id}/book", ['qty' => [$tier->id => 1]] + $contact)->assertRedirect();
         $this->assertSame(1, Booking::query()->where('user_id', $hero->id)->count());
     }

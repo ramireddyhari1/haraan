@@ -77,7 +77,7 @@ class EventBookBarPriceTest extends TestCase
         $this->tier($event, 'Gold', 1500, 1);
         $this->tier($event, 'Silver', 800, 2);
 
-        $bar = $this->bar($this->get("/events/{$event->id}")->assertOk()->getContent());
+        $bar = $this->bar($this->get(\App\Support\SeoUrl::event($event))->assertOk()->getContent());
 
         $this->assertSame('₹800 onwards', $bar);
         $this->assertStringNotContainsString('Free', $bar);
@@ -88,7 +88,7 @@ class EventBookBarPriceTest extends TestCase
         $event = $this->event();
         $this->tier($event, 'General', 249);
 
-        $this->assertSame('₹249 per ticket', $this->bar($this->get("/events/{$event->id}")->getContent()));
+        $this->assertSame('₹249 per ticket', $this->bar($this->get(\App\Support\SeoUrl::event($event))->getContent()));
     }
 
     public function test_a_flat_priced_event_still_uses_its_own_price(): void
@@ -96,7 +96,7 @@ class EventBookBarPriceTest extends TestCase
         // No tiers at all — the legacy shape, where events.price IS the price.
         $event = $this->event(['price' => 499]);
 
-        $this->assertSame('₹499 per ticket', $this->bar($this->get("/events/{$event->id}")->getContent()));
+        $this->assertSame('₹499 per ticket', $this->bar($this->get(\App\Support\SeoUrl::event($event))->getContent()));
     }
 
     public function test_a_genuinely_free_event_still_says_free(): void
@@ -104,7 +104,7 @@ class EventBookBarPriceTest extends TestCase
         // The label is only wrong when it hides a real price; a free event keeps it.
         $event = $this->event(['price' => 0]);
 
-        $this->assertSame('Free entry', $this->bar($this->get("/events/{$event->id}")->getContent()));
+        $this->assertSame('Free entry', $this->bar($this->get(\App\Support\SeoUrl::event($event))->getContent()));
     }
 
     public function test_a_closed_sales_window_does_not_fall_back_to_free(): void
@@ -114,6 +114,6 @@ class EventBookBarPriceTest extends TestCase
         // Sales ended yesterday: no tier is on sale, but the event is not free.
         $tier->update(['sales_end' => now()->subDay()]);
 
-        $this->assertStringNotContainsString('Free', $this->bar($this->get("/events/{$event->id}")->getContent()));
+        $this->assertStringNotContainsString('Free', $this->bar($this->get(\App\Support\SeoUrl::event($event))->getContent()));
     }
 }
