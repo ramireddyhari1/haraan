@@ -125,6 +125,8 @@ class TrackingScoreboardTest {
         OpenCvBallTracker.nightHandling = System.getenv("BENCH_OLD_NIGHT") == null
         // BENCH_DARK_BOOST: the tracker's dark boost on (off in the app; see OpenCvBallTracker.darkBoost).
         OpenCvBallTracker.darkBoost = System.getenv("BENCH_DARK_BOOST") != null
+        // BENCH_WHOLE_FLIGHT: the delivery chosen from the whole flight's candidates (WholeFlightFit).
+        WholeFlightFit.enabled = System.getenv("BENCH_WHOLE_FLIGHT") != null
         val clips = readTruth().filter { File(dir, it.raw).isFile }
         Assume.assumeTrue("no bench clip found in $dir", clips.isNotEmpty())
         val only = System.getenv("BENCH_ONLY")?.split(',')?.toSet()

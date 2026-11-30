@@ -1,0 +1,124 @@
+package com.haraan.app.vision
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+import kotlin.random.Random
+
+class WholeFlightFitTest {
+
+    private val aspect = 720f / 1280f
+
+    /** Batter's stumps at the top of the picture, as from behind the bowler. */
+    private fun lock(): WicketLock {
+        val tracker = WicketTracker()
+        tracker.lockManually(baseLeft = Point2(0.49, 0.30), baseRight = Point2(0.51, 0.30), frameAspect = aspect)
+        return tracker.lock()!!
+    }
+
+    /** A delivery's picture path: from near the bowler (y 0.70) up to the stumps (y 0.30) in [durMs], a little bend. */
+    private fun ballAt(tMs: Double, durMs: Double = 600.0): Pair<Double, Double> {
+        val s = tMs / durMs
+        return (0.40 + 0.10 * s + 0.02 * s * s) to (0.70 - 0.55 * s + 0.15 * s * s)
+    }
+
+    private fun frames(
+        fps: Int,
+        durMs: Double = 600.0,
+        missEvery: Int = 0,
+        junkPerFrame: Int = 0,
+        noiseFw: Double = 0.0,
+        seed: Int = 1,
+    ): List<WholeFlightFit.FrameCands> {
+        val r = Random(seed)
+        val dt = 1000.0 / fps
+        val out = ArrayList<WholeFlightFit.FrameCands>()
+        var t = -200.0
+        var i = 0
+        while (t <= durMs + 200) {
+            val cands = ArrayList<WholeFlightFit.Cand>()
+            if (t in 0.0..durMs && (missEvery == 0 || i % missEvery != missEvery - 1)) {
+                val (x, y) = ballAt(t, durMs)
+                fun jitter() = if (noiseFw > 0) r.nextDouble(-noiseFw, noiseFw) else 0.0
+                cands += WholeFlightFit.Cand(x + jitter(), y + jitter(), 6)
+            }
+            repeat(junkPerFrame) { cands += WholeFlightFit.Cand(r.nextDouble(0.05, 0.95), r.nextDouble(0.1, 0.95), 10) }
+            cands.shuffle(r)
+            out += WholeFlightFit.FrameCands(1000L + t.toLong(), cands)
+            t += dt
+            i++
+        }
+        return out
+    }
+
+    private fun onBall(s: BallSighting, durMs: Double = 600.0): Boolean {
+        val (x, y) = ballAt((s.timestampMs - 1000).toDouble(), durMs)
+        return abs(s.x - x) < 0.01 && abs(s.y - y) < 0.01
+    }
+
+    private fun sighting(f: WholeFlightFit.FrameCands, c: WholeFlightFit.Cand) = BallSighting(f.ms, c.x.toFloat(), c.y.toFloat(), 0.9f, c.areaPx)
+
+    @Test
+    fun `a clean flight is kept as the tracker called it`() {
+        val fr = frames(60)
+        val called = fr.filter { it.cands.isNotEmpty() }.map { sighting(it, it.cands[0]) }
+        val p = WholeFlightFit.pick(fr, called, lock(), aspect)
+        assertFalse(p.replaced)
+        assertEquals(called, p.track)
+    }
+
+    @Test
+    fun `a track broken by missed frames is joined and its start recovered`() {
+        val fr = frames(60, missEvery = 4, junkPerFrame = 2, noiseFw = 0.001)
+        // The tracker held only the second half.
+        val ball = fr.flatMap { f -> f.cands.filter { c -> onBall(sighting(f, c)) }.map { sighting(f, it) } }
+        val called = ball.drop(ball.size / 2)
+        val p = WholeFlightFit.pick(fr, called, lock(), aspect)
+        assertTrue(p.replaced)
+        assertTrue("all on the ball", p.track.all { onBall(it) })
+        assertTrue("most of the flight: ${p.track.size} of ${ball.size}", p.track.size >= ball.size - 2)
+    }
+
+    @Test
+    fun `junk the tracker called is swapped for the real flight`() {
+        val fr = frames(120, junkPerFrame = 3, noiseFw = 0.001, seed = 7).toMutableList()
+        // A hand near the bowler's end drifting sideways, called as the delivery.
+        val junk = (0 until 8).map { k -> BallSighting(800L + k * 8, 0.20f + k * 0.01f, 0.80f, 0.9f, 20) }
+        val called = junk
+        val p = WholeFlightFit.pick(fr, called, lock(), aspect)
+        assertTrue(p.replaced)
+        assertTrue(p.track.all { onBall(it) })
+        assertTrue(p.track.size > 50)
+    }
+
+    @Test
+    fun `thirty frames a second with noise still holds the flight`() {
+        val fr = frames(30, durMs = 700.0, junkPerFrame = 2, noiseFw = 0.002, seed = 3)
+        val ball = fr.flatMap { f -> f.cands.filter { c -> onBall(sighting(f, c), 700.0) }.map { sighting(f, it) } }
+        val called = ball.take(5)
+        val p = WholeFlightFit.pick(fr, called, lock(), aspect)
+        assertTrue(p.track.all { onBall(it, 700.0) })
+        assertTrue("${p.track.size} of ${ball.size}", p.track.size >= ball.size - 1)
+    }
+
+    @Test
+    fun `nothing heading for the stumps is never swapped in`() {
+        // Only junk: random points and a sideways walker.
+        val r = Random(5)
+        val fr = (0 until 60).map { i ->
+            WholeFlightFit.FrameCands(1000L + i * 16, listOf(WholeFlightFit.Cand(0.1 + i * 0.01, 0.85, 30), WholeFlightFit.Cand(r.nextDouble(), r.nextDouble(), 5)))
+        }
+        val called = fr.take(10).map { sighting(it, it.cands[0]) }
+        val p = WholeFlightFit.pick(fr, called, lock(), aspect)
+        assertFalse(p.replaced)
+    }
+
+    @Test
+    fun `quadratic prediction is exact on a parabola`() {
+        val ts = doubleArrayOf(0.0, 0.01, 0.02, 0.03, 0.04)
+        val vs = DoubleArray(5) { 1.0 + 2.0 * ts[it] - 3.0 * ts[it] * ts[it] }
+        assertEquals(1.0 + 2.0 * 0.06 - 3.0 * 0.0036, WholeFlightFit.predict(ts, vs, 0.06), 1e-9)
+    }
+}

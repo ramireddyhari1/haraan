@@ -167,6 +167,11 @@ class OpenCvBallTracker(
     var lastCandidatesMs: Long = Long.MIN_VALUE
         private set
 
+    /** Each of [lastCandidates]' area in analysis pixels, same order. Set before the list itself. */
+    @Volatile
+    var lastCandidateAreas: IntArray = IntArray(0)
+        private set
+
     /** True while analysing a corridor rather than the whole frame. */
     fun corridorActive(): Boolean = corridor != null
 
@@ -771,6 +776,7 @@ class OpenCvBallTracker(
             contour.release()
         }
 
+        lastCandidateAreas = IntArray(candidates.size) { candidates[it].area.toInt() }
         lastCandidates = candidates.map { Point2(it.x.toDouble(), it.y.toDouble()) }
         lastCandidatesMs = timestampMs
         if (candidates.isEmpty()) {
