@@ -26,9 +26,9 @@ import kotlin.math.sqrt
  */
 object WholeFlightFit {
 
-    /** Switch: off in the app until the scoreboard and a field test say otherwise. */
+    /** Switch: on in debug (test) builds, off in release until a field test says otherwise. */
     @Volatile
-    var enabled: Boolean = false
+    var enabled: Boolean = com.haraan.app.BuildConfig.DEBUG
 
     /** One candidate, upright and normalised as the tracker gives it. */
     class Cand(val x: Double, val y: Double, val areaPx: Int)

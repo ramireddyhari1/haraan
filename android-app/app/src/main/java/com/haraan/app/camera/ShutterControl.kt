@@ -42,6 +42,14 @@ import kotlin.math.pow
  * anti-banding is off too. The camera's flicker reading ([sceneFlicker]) is kept from the auto
  * phase and shown in the readout; the bands themselves are taken out of the picture before the
  * ball tracker compares frames (vision/BandFlicker), which keeps the fast shutter the ball needs.
+ *
+ * NOTHING MOVES WHILE THE BALL DOES. The tracker compares frames; anything the camera changes
+ * by itself between them looks like motion. So once metering settles: white balance is locked
+ * (it drifted the stumps' colour), focus is locked once at the middle of the picture (hunting
+ * shifts the whole frame), and a phone without manual control gets its auto-exposure LOCKED
+ * rather than left running, re-metered only when the light really changes, between balls.
+ * The brightness steps above wait while a ball is in flight ([onLuma] ballInFlight): one
+ * step mid-delivery changed every pixel and the frame was thrown away as camera shake.
  */
 @androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
 class ShutterControl {
@@ -49,7 +57,7 @@ class ShutterControl {
     /** Fed to the capture session; reads what auto-exposure chose. */
     val callback = object : CameraCaptureSession.CaptureCallback() {
         override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
-            if (mode != Mode.AUTO) return
+            if (mode != Mode.AUTO && mode != Mode.AUTO_ONLY) return
             val t = result.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: return
             val iso = result.get(CaptureResult.SENSOR_SENSITIVITY) ?: return
             autoExposureNs = t
@@ -59,7 +67,11 @@ class ShutterControl {
         }
     }
 
-    private enum class Mode { UNSUPPORTED, AUTO, MANUAL }
+    /**
+     * UNSUPPORTED: nothing can be set. AUTO: metering before going manual. MANUAL: fast shutter by
+     * hand. AUTO_ONLY / AUTO_LOCKED: no manual sensor; auto-exposure metering, then held locked.
+     */
+    private enum class Mode { UNSUPPORTED, AUTO, MANUAL, AUTO_ONLY, AUTO_LOCKED }
 
     @Volatile private var mode = Mode.UNSUPPORTED
     @Volatile private var autoExposureNs = 0L
@@ -74,6 +86,11 @@ class ShutterControl {
     private var frameDurationNs = DEFAULT_FRAME_DURATION_NS
 
     private var control: Camera2CameraControl? = null
+    private var camera: androidx.camera.core.Camera? = null
+    /** Focus is locked once per attach. */
+    private var focusLocked = false
+    /** AUTO_LOCKED: since when the picture has been off its locked brightness, or 0. */
+    private var driftSinceMs = 0L
     private var exposureRange: android.util.Range<Long>? = null
     private var isoRange: android.util.Range<Int>? = null
     private var attachedAtMs = 0L
@@ -94,6 +111,9 @@ class ShutterControl {
      */
     fun attach(camera: androidx.camera.core.Camera, fps: Int = 30) {
         frameDurationNs = frameDurationFor(fps)
+        this.camera = camera
+        focusLocked = false
+        driftSinceMs = 0L
         sceneFlicker = CameraMetadata.STATISTICS_SCENE_FLICKER_NONE
         // A rebind keeps the same camera, and with it any hand-set exposure from before:
         // start from automatic so there is something to meter.
@@ -103,13 +123,15 @@ class ShutterControl {
         val manual = caps?.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR) == true
         exposureRange = info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
         isoRange = info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+        control = Camera2CameraControl.from(camera.cameraControl)
+        attachedAtMs = System.currentTimeMillis()
+        autoConverged = false
         if (!manual || exposureRange == null || isoRange == null) {
-            mode = Mode.UNSUPPORTED
-            status = "auto (no manual sensor)"
-            Log.i(ANALYSIS_TAG, "shutter: phone has no manual sensor control; staying automatic")
+            mode = Mode.AUTO_ONLY
+            status = "auto (metering, then locked)"
+            Log.i(ANALYSIS_TAG, "shutter: phone has no manual sensor control; auto-exposure, locked once settled")
             return
         }
-        control = Camera2CameraControl.from(camera.cameraControl)
         mode = Mode.AUTO
         attachedAtMs = System.currentTimeMillis()
         autoConverged = false
@@ -119,6 +141,7 @@ class ShutterControl {
     /** The camera went away; nothing to undo — a new session starts automatic. */
     fun detach() {
         control = null
+        camera = null
         mode = Mode.UNSUPPORTED
     }
 
@@ -126,9 +149,40 @@ class ShutterControl {
      * The analysis frame's mean brightness (0..255), every frame or every few. Drives both the
      * switch to a fast shutter and keeping the picture's brightness steady afterwards.
      */
-    fun onLuma(mean: Double, nowMs: Long) {
+    fun onLuma(mean: Double, nowMs: Long, ballInFlight: Boolean = false) {
         when (mode) {
             Mode.UNSUPPORTED -> return
+            Mode.AUTO_ONLY -> {
+                if (nowMs - attachedAtMs < SETTLE_MS || !autoConverged) return
+                lumaRef = mean.coerceIn(40.0, 200.0)
+                if (lockAuto(true)) {
+                    mode = Mode.AUTO_LOCKED
+                    driftSinceMs = 0L
+                    status = "auto, locked"
+                    lockFocusOnce()
+                }
+            }
+            Mode.AUTO_LOCKED -> {
+                if (mean <= 1.0) return
+                val off = relockNeeded(lumaRef, mean)
+                if (!off) {
+                    driftSinceMs = 0L
+                    return
+                }
+                if (ballInFlight) return
+                if (driftSinceMs == 0L) {
+                    driftSinceMs = nowMs
+                    return
+                }
+                if (nowMs - driftSinceMs < RELOCK_AFTER_MS) return
+                // The light really changed, and no ball is in the air: meter again.
+                if (lockAuto(false)) {
+                    mode = Mode.AUTO_ONLY
+                    attachedAtMs = nowMs - SETTLE_MS + RELOCK_SETTLE_MS
+                    autoConverged = false
+                    status = "auto (re-metering)"
+                }
+            }
             Mode.AUTO -> {
                 if (nowMs - attachedAtMs < SETTLE_MS || !autoConverged) return
                 if (nowMs - lastStepMs < STEP_MS) return
@@ -144,8 +198,10 @@ class ShutterControl {
                 total = t.toDouble() * g
                 mode = Mode.MANUAL
                 apply("from auto 1/${1_000_000_000L / t} s ISO $g")
+                lockFocusOnce()
             }
             Mode.MANUAL -> {
+                if (ballInFlight) return
                 if (nowMs - lastStepMs < STEP_MS) return
                 lastStepMs = nowMs
                 if (mean <= 1.0) return
@@ -174,6 +230,7 @@ class ShutterControl {
             .setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, shutterNs)
             .setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, iso)
             .setCaptureRequestOption(CaptureRequest.SENSOR_FRAME_DURATION, frameDurationNs)
+            .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, true)
             .build()
         runCatching { c.setCaptureRequestOptions(options) }
             .onFailure {
@@ -184,6 +241,39 @@ class ShutterControl {
             }
         status = "1/${1_000_000_000L / shutterNs} s · ISO $iso · ${1_000_000_000L / frameDurationNs} fps" + flickerNote()
         if (why != null) Log.i(ANALYSIS_TAG, "shutter: $status ($why)")
+    }
+
+    /** Auto-exposure and white balance held ([lock]) or let go, on a phone without manual control. */
+    private fun lockAuto(lock: Boolean): Boolean {
+        val c = control ?: return false
+        val options = CaptureRequestOptions.Builder()
+            .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, lock)
+            .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, lock)
+            .build()
+        return runCatching { c.setCaptureRequestOptions(options) }
+            .onFailure {
+                Log.w(ANALYSIS_TAG, "shutter: exposure lock refused; staying automatic", it)
+                mode = Mode.UNSUPPORTED
+                status = "auto (lock refused)"
+            }.isSuccess
+    }
+
+    /**
+     * Focus locked once, at the middle of the picture (mid-pitch), and left there: a lens hunting
+     * mid-delivery shifts the whole frame. Kept until the camera is bound again.
+     */
+    private fun lockFocusOnce() {
+        if (focusLocked) return
+        val cam = camera ?: return
+        focusLocked = true
+        runCatching {
+            val point = androidx.camera.core.SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(0.5f, 0.5f)
+            val action = androidx.camera.core.FocusMeteringAction.Builder(point, androidx.camera.core.FocusMeteringAction.FLAG_AF)
+                .disableAutoCancel()
+                .build()
+            cam.cameraControl.startFocusAndMetering(action)
+            Log.i(ANALYSIS_TAG, "shutter: focus locked mid-picture")
+        }.onFailure { Log.w(ANALYSIS_TAG, "shutter: focus lock refused", it) }
     }
 
     private fun flickerNote(): String = when (sceneFlicker) {
@@ -207,6 +297,16 @@ class ShutterControl {
         /** Above this, a budget sensor's noise survives the blur and starts to look like motion. */
         const val MAX_ISO = 1600
         const val SETTLE_MS = 1_500L
+        /** A locked auto-exposure is re-metered after the light stays this far off this long. */
+        const val RELOCK_AFTER_MS = 2_000L
+        /** A re-meter waits this long for auto-exposure to settle again. */
+        const val RELOCK_SETTLE_MS = 600L
+        /** Brightness off by more than this factor either way counts as the light changing. */
+        const val RELOCK_RATIO = 1.35
+
+        /** Whether [mean] has drifted far enough from [ref] to need metering again. */
+        fun relockNeeded(ref: Double, mean: Double): Boolean =
+            ref > 0 && mean > 0 && (mean / ref > RELOCK_RATIO || ref / mean > RELOCK_RATIO)
         const val STEP_MS = 500L
     }
 }
