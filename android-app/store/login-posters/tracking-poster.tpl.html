@@ -1,0 +1,73 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Ball tracking poster</title><style>
+__BASE__
+body{background:#06100C;color:#fff}
+.stage{background:
+ radial-gradient(620px 460px at -60px 560px, rgba(255,240,200,.16), transparent 70%),
+ radial-gradient(620px 460px at 1140px 560px, rgba(255,240,200,.16), transparent 70%),
+ linear-gradient(#0A1512 0%, #0B1A14 40%, #06100C 100%)}
+.eyebrow{color:rgba(255,255,255,.72)} .eyebrow i{background:#4D8BFF}
+h1 span{color:#7FB0FF}
+.sub{color:rgba(255,255,255,.70)}
+svg.pitch{position:absolute;left:0;top:0}
+.card{position:absolute;border-radius:28px}
+.speed{left:124px;top:930px;width:430px;padding:30px 34px;background:#fff;color:#0B1220;transform:rotate(-3deg);box-shadow:0 40px 70px rgba(0,0,0,.55)}
+.speed .k{font-size:19px;font-weight:700;letter-spacing:.22em;color:#6B7689}
+.speed .v{margin-top:8px;font-size:104px;font-weight:800;letter-spacing:-.05em;line-height:1}
+.speed .v small{font-size:32px;font-weight:700;color:#6B7689;letter-spacing:0;margin-left:8px}
+.speed .row{margin-top:18px;display:flex;align-items:center;gap:12px;font-size:22px;font-weight:600;color:#3A465A}
+.speed .row b{width:12px;height:12px;border-radius:50%;background:#2563EB}
+.stat{right:124px;width:300px;padding:22px 26px;background:rgba(255,255,255,.10);border:1.5px solid rgba(255,255,255,.22);backdrop-filter:blur(8px)}
+.stat .k{font-size:18px;font-weight:700;letter-spacing:.2em;color:rgba(255,255,255,.65)}
+.stat .v{margin-top:6px;font-size:44px;font-weight:800;letter-spacing:-.03em}
+.stat .v small{font-size:22px;font-weight:600;color:rgba(255,255,255,.65);margin-left:6px;letter-spacing:0}
+.s1{top:880px;transform:rotate(2deg)} .s2{top:1040px;transform:rotate(2deg)}
+.tag{position:absolute;left:590px;top:672px;font-size:20px;font-weight:800;letter-spacing:.16em;color:#0B1220;background:#FFD35C;padding:8px 14px;border-radius:10px}
+</style></head><body><div class="stage">
+<svg class="pitch" width="1080" height="1920" viewBox="0 0 1080 1920">
+ <defs>
+  <linearGradient id="turf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#14402A"/><stop offset="1" stop-color="#06100C"/></linearGradient>
+  <linearGradient id="clay" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#B89366"/><stop offset=".7" stop-color="#7A5C3C"/><stop offset="1" stop-color="#3B2C1D"/></linearGradient>
+  <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#06100C" stop-opacity="0"/><stop offset="1" stop-color="#06100C"/></linearGradient>
+  <linearGradient id="trail" gradientUnits="userSpaceOnUse" x1="0" y1="1010" x2="0" y2="556"><stop offset="0" stop-color="#4D8BFF" stop-opacity=".15"/><stop offset="1" stop-color="#CFE0FF"/></linearGradient>
+ </defs>
+ <!-- outfield wedge -->
+ <polygon points="330,540 750,540 1260,1600 -180,1600" fill="url(#turf)"/>
+ <!-- the strip, bowler's-end view -->
+ <polygon points="470,560 610,560 800,1500 280,1500" fill="url(#clay)"/>
+ <!-- good-length band -->
+ <polygon points="481,640 599,640 615,720 465,720" fill="#4D8BFF" opacity=".22"/>
+ <!-- creases -->
+ <g stroke="#fff" stroke-opacity=".8" stroke-width="3">
+  <line x1="462" y1="585" x2="618" y2="585"/>
+  <line x1="372" y1="1200" x2="708" y2="1200"/>
+  <line x1="412" y1="1150" x2="412" y2="1300"/><line x1="668" y1="1150" x2="668" y2="1300"/>
+ </g>
+ <!-- far stumps -->
+ <g fill="#F4E9D8"><rect x="526" y="520" width="6" height="64" rx="2"/><rect x="537" y="520" width="6" height="64" rx="2"/><rect x="548" y="520" width="6" height="64" rx="2"/></g>
+ <rect x="524" y="516" width="32" height="5" rx="2" fill="#F4E9D8"/>
+ <!-- ball path: release high and near, pitches on a good length, carries to the stumps -->
+ <path d="M612,1010 Q585,820 548,690 Q540,620 541,556" fill="none" stroke="url(#trail)" stroke-width="10" stroke-linecap="round"/>
+ <ellipse cx="548" cy="692" rx="26" ry="9" fill="none" stroke="#FFD35C" stroke-width="4"/>
+ <circle cx="548" cy="690" r="7" fill="#FFD35C"/>
+ <circle cx="541" cy="552" r="9" fill="#fff"/>
+ <circle cx="541" cy="552" r="20" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="3"/>
+ <rect x="0" y="1150" width="1080" height="300" fill="url(#turf)" opacity="0"/>
+ <rect x="0" y="1040" width="1080" height="420" fill="url(#fade)"/><rect x="0" y="1458" width="1080" height="470" fill="#06100C"/>
+ <rect x="0" y="1080" width="1080" height="130" fill="#06100C" opacity=".0"/>
+</svg>
+<div class="tag">PITCHED HERE</div>
+
+<div class="copy">
+ <div class="eyebrow"><i></i>BALL TRACKING · ON YOUR PHONE</div>
+ <h1>Find out how<br><span>fast you bowl.</span></h1>
+ <div class="sub">Film a delivery. Haraan tracks the ball.</div>
+</div>
+
+<div class="card speed">
+ <div class="k">RELEASE SPEED</div>
+ <div class="v">128<small>km/h</small></div>
+ <div class="row"><b></b>Good length · on the stumps</div>
+</div>
+<div class="card stat s1"><div class="k">SWING</div><div class="v">14<small>cm in</small></div></div>
+<div class="card stat s2"><div class="k">BOUNCE</div><div class="v">6.1<small>m out</small></div></div>
+</div></body></html>

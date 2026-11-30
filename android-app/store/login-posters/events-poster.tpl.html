@@ -1,0 +1,75 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Events poster</title><style>
+__BASE__
+body{background:#0C0A1A;color:#fff}
+.stage{background:
+ radial-gradient(900px 600px at 540px 1080px, rgba(120,80,255,.35), transparent 70%),
+ linear-gradient(#0B0E1F 0%, #120C2A 45%, #0C0A1A 100%)}
+.eyebrow{color:rgba(255,255,255,.72)} .eyebrow i{background:#A78BFA}
+h1 span{color:#C4B5FD}
+.sub{color:rgba(255,255,255,.70)}
+/* stage beams from the two top corners only */
+.beam{position:absolute;top:-200px;width:300px;height:1500px;transform-origin:50% 0;
+ background:linear-gradient(rgba(255,240,220,.20), rgba(255,240,220,0) 85%);filter:blur(18px)}
+.beam.l{left:-60px;transform:rotate(-24deg)} .beam.r{right:-60px;transform:rotate(24deg)}
+.stageband{position:absolute;left:0;right:0;top:1010px;height:10px;background:linear-gradient(90deg,transparent,rgba(255,220,180,.55),transparent);filter:blur(4px)}
+svg.crowd{position:absolute;left:0;top:1030px}
+/* vertical entry pass */
+.pass{position:absolute;left:300px;top:520px;width:480px;height:640px;transform:rotate(-4deg);
+ filter:drop-shadow(0 40px 50px rgba(0,0,0,.6));
+ -webkit-mask:radial-gradient(circle at 0 430px,transparent 24px,#000 25px) left/51% 100% no-repeat,
+              radial-gradient(circle at 100% 430px,transparent 24px,#000 25px) right/51% 100% no-repeat}
+.pass .top{position:absolute;left:0;right:0;top:0;height:430px;border-radius:30px 30px 0 0;
+ background:linear-gradient(150deg,#7C5CFF 0%,#4F46E5 45%,#2A1F8F 100%);padding:40px 42px}
+.pass .bot{position:absolute;left:0;right:0;top:430px;bottom:0;border-radius:0 0 30px 30px;background:#fff;color:#0B1220;padding:34px 42px}
+.pass .dash{position:absolute;left:34px;right:34px;top:428px;border-top:3px dashed rgba(255,255,255,.55);z-index:2}
+.k{font-size:20px;font-weight:700;letter-spacing:.26em;color:rgba(255,255,255,.75)}
+.live{display:inline-flex;align-items:center;gap:10px;font-size:20px;font-weight:800;letter-spacing:.2em;padding:8px 16px;border-radius:999px;background:rgba(255,255,255,.16)}
+.live b{width:10px;height:10px;border-radius:50%;background:#FF4D6D}
+.ttl{margin-top:26px;font-size:50px;font-weight:800;line-height:1.04;letter-spacing:-.02em}
+.when{margin-top:22px;font-size:26px;font-weight:600;color:rgba(255,255,255,.85)}
+.grid{position:absolute;left:42px;right:42px;bottom:36px;display:flex;justify-content:space-between}
+.grid div{font-size:18px;font-weight:700;letter-spacing:.18em;color:rgba(255,255,255,.6)}
+.grid b{display:block;margin-top:6px;font-size:34px;letter-spacing:-.01em;color:#fff}
+.bars{display:flex;align-items:flex-end;gap:0;height:92px}
+.scan{margin-top:14px;display:flex;justify-content:space-between;font-size:20px;font-weight:700;color:#6B7689;letter-spacing:.12em}
+.ok{position:absolute;left:560px;top:470px;transform:rotate(-4deg);z-index:3;display:flex;align-items:center;gap:12px;background:#00C853;color:#fff;
+ font-size:24px;font-weight:800;letter-spacing:.06em;padding:14px 24px 14px 18px;border-radius:999px;box-shadow:0 20px 40px rgba(0,0,0,.45)}
+</style></head><body><div class="stage">
+<div class="beam l"></div><div class="beam r"></div>
+<div class="stageband"></div>
+<svg class="crowd" width="1080" height="890" id="crowd"></svg>
+
+<div class="copy">
+ <div class="eyebrow"><i></i>CONCERTS · COMEDY · MATCHES</div>
+ <h1>The show starts<br><span>at the gate.</span></h1>
+ <div class="sub">Tickets land in the app. Show the pass, walk in.</div>
+</div>
+
+<div class="pass"><div class="dash"></div>
+ <div class="top">
+  <div class="live"><b></b>LIVE SHOW</div>
+  <div class="ttl">Stand-up night</div>
+  <div class="when">Saturday · 8:00 PM</div>
+  <div class="grid"><div>ROW<b>F</b></div><div>SEAT<b>12</b></div><div>GATE<b>B</b></div></div>
+ </div>
+ <div class="bot">
+  <div class="bars" id="bars"></div>
+  <div class="scan"><span>SCAN AT GATE</span><span>ADMIT 1</span></div>
+ </div>
+</div>
+<div class="ok"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Entry pass ready</div>
+</div>
+<script>
+let s=7;const r=()=>(s=(s*16807)%2147483647)/2147483647;
+const b=document.getElementById('bars');
+for(let i=0;i<58;i++){const d=document.createElement('i');const w=r()<.35?6:3;
+ d.style.cssText=`display:block;width:${w}px;height:100%;background:${i%2?'#fff':'#0B1220'};margin-right:${r()<.5?2:1}px`;b.appendChild(d)}
+const c=document.getElementById('crowd');let h='';
+for(let row=0;row<3;row++){const y=60+row*70,sz=26+row*10;
+ for(let x=-20;x<1100;x+=sz*1.6+r()*20){const yy=y+r()*16,op=.55+row*.2;
+  h+=`<circle cx="${x}" cy="${yy}" r="${sz*.45}" fill="#05040C" opacity="${op}"/>`+
+     `<rect x="${x-sz*.8}" y="${yy+sz*.4}" width="${sz*1.6}" height="300" rx="${sz*.6}" fill="#05040C" opacity="${op}"/>`;
+  if(r()<.07) h+=`<rect x="${x+sz*.3}" y="${yy-sz*1.7}" width="${sz*.28}" height="${sz*.5}" rx="3" fill="#FFF3D6" opacity=".85"/>`;}}
+c.innerHTML=h+'<rect x="0" y="260" width="1080" height="630" fill="#05040C"/>';
+</script>
+</body></html>

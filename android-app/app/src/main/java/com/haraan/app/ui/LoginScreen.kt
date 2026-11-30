@@ -66,6 +66,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.painterResource
 import com.haraan.app.data.ApiConfig
 import kotlinx.coroutines.Dispatchers
@@ -210,6 +212,9 @@ private val GapL = 24.dp
 // of the height the keyboard takes. So: short screens get a tighter rhythm, text growth
 // is capped where it would break fixed controls, and the card scrolls rather than
 // pushing its button under the keyboard.
+
+/** How far the poster runs on under the card, so its rounded top corners show image, not Ink. */
+private val CardOverlap = 32.dp
 
 /** Below this the card uses the tighter spacing — 360x640-class phones and enlarged display sizes. */
 private val CompactHeight = 700.dp
@@ -373,10 +378,14 @@ private fun LoginScreenBody(
     }
     val hasRemote = remotePosters.isNotEmpty()
     val posterCount = if (hasRemote) remotePosters.size else localPosters.size
+    // Top edge of the landing card, in this screen's pixels; 0 until first measured.
+    var heroBottomPx by remember { mutableIntStateOf(0) }
+    var boxTopInRoot by remember { mutableFloatStateOf(0f) }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
+            .onGloballyPositioned { boxTopInRoot = it.positionInRoot().y }
             .background(Ink)
     ) {
         // Height class for this handset, read from the space the screen actually has.
@@ -397,14 +406,27 @@ private fun LoginScreenBody(
                 pagerState.animateScrollToPage(pagerState.currentPage + 1)
             }
         }
-        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+        // The poster owns the space ABOVE the landing card, not the whole screen.
+        // Cropping a 9:16 poster to a full 20:9 screen sliced ~100px off each side
+        // (headlines touched the edge) and then hid the bottom third behind the card.
+        // Sized to the hero instead, a 9:16 poster fills the width exactly on every
+        // phone taller than 16:9 and only its bottom tucks under the card. Measured
+        // from the landing card only, so the keyboard step growing the card doesn't
+        // make the poster jump; the overlap fills in behind the card's round corners.
+        val density = LocalDensity.current
+        val heroModifier = if (heroBottomPx > 0) {
+            Modifier.fillMaxWidth().height(with(density) { heroBottomPx.toDp() } + CardOverlap)
+        } else {
+            Modifier.fillMaxSize()
+        }
+        HorizontalPager(state = pagerState, modifier = heroModifier) { page ->
             val actualPage = page % posterCount.coerceAtLeast(1)
             // Static poster — no Ken-Burns zoom (fixed in place, by request). The
             // carousel still slides between posters; only the per-poster zoom is gone.
             val imgModifier = Modifier.fillMaxSize()
-            // Anchor the crop to the TOP: the card covers the lower ~45% of the screen,
-            // and posters put their subject's face in the upper half. Centre-cropping
-            // pushed faces behind the card and sliced them at the card edge.
+            // Anchor the crop to the TOP: whatever doesn't fit is the poster's bottom,
+            // which sits behind the card anyway. Posters keep text and faces in the
+            // top ~55% (see android-app/store/login-posters/build.py).
             if (hasRemote) {
                 AsyncImage(
                     model = remotePosters[actualPage],
@@ -503,9 +525,18 @@ private fun LoginScreenBody(
                 }
             }
 
+            val isLanding = uiState.stage == LoginStage.EnterCredentials &&
+                !isDetailsInputVisible && !isPhoneInputVisible && !imeVisible
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
+                    // Before graphicsLayer, so the entrance slide isn't measured.
+                    .onGloballyPositioned { c ->
+                        if (isLanding) {
+                            val top = (c.positionInRoot().y - boxTopInRoot).toInt()
+                            if (top > 0 && top != heroBottomPx) heroBottomPx = top
+                        }
+                    }
                     // Bounded in the phone/OTP step (see the anchor above); wraps its
                     // content everywhere else so the landing keeps its short sheet over
                     // the hero.

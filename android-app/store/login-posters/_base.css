@@ -1,0 +1,13 @@
+@font-face{font-family:PJ;src:url(__F__/plusjakartasans_medium.ttf);font-weight:500}
+@font-face{font-family:PJ;src:url(__F__/plusjakartasans_semibold.ttf);font-weight:600}
+@font-face{font-family:PJ;src:url(__F__/plusjakartasans_bold.ttf);font-weight:700}
+@font-face{font-family:PJ;src:url(__F__/plusjakartasans_extrabold.ttf);font-weight:800}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1080px;height:1920px;overflow:hidden;font-family:PJ,sans-serif}
+.stage{position:absolute;inset:0;overflow:hidden}
+.copy{position:absolute;left:124px;right:124px;top:150px;z-index:5}
+.eyebrow{display:flex;align-items:center;gap:18px;font-size:24px;font-weight:700;letter-spacing:.32em}
+.eyebrow i{display:block;width:44px;height:2px;background:currentColor}
+h1{margin-top:28px;font-size:86px;line-height:1.0;font-weight:800;letter-spacing:-.028em}
+.sub{margin-top:26px;font-size:30px;line-height:1.35;font-weight:500;max-width:800px}
+.abs{position:absolute}

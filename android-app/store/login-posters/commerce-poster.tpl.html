@@ -1,0 +1,117 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Commerce poster</title><style>
+@font-face{font-family:PJ;src:url(__F__/plusjakartasans_regular.ttf);font-weight:400}
+@font-face{font-family:PJ;src:url(__F__/plusjakartasans_medium.ttf);font-weight:500}
+@font-face{font-family:PJ;src:url(__F__/plusjakartasans_semibold.ttf);font-weight:600}
+@font-face{font-family:PJ;src:url(__F__/plusjakartasans_bold.ttf);font-weight:700}
+@font-face{font-family:PJ;src:url(__F__/plusjakartasans_extrabold.ttf);font-weight:800}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1080px;height:1920px;overflow:hidden;background:#0A0E14;font-family:PJ,sans-serif;color:#fff}
+.stage{position:absolute;inset:0;background:
+ radial-gradient(640px 480px at -80px 520px, rgba(255,240,200,.22), transparent 70%),
+ radial-gradient(640px 480px at 1160px 520px, rgba(255,240,200,.22), transparent 70%),
+ linear-gradient(#0B1322 0%, #0A1220 30%, #0A0E14 100%)}
+svg.turf{position:absolute;left:0;top:0}
+.copy{position:absolute;left:84px;top:140px;right:84px}
+.eyebrow{display:flex;align-items:center;gap:18px;font-size:24px;font-weight:700;letter-spacing:.32em;color:rgba(255,255,255,.72)}
+.eyebrow i{display:block;width:44px;height:2px;background:#4D8BFF}
+h1{margin-top:28px;font-size:98px;line-height:1.0;font-weight:800;letter-spacing:-.028em}
+h1 span{color:#7FB0FF}
+.sub{margin-top:26px;font-size:32px;line-height:1.35;font-weight:500;color:rgba(255,255,255,.70);max-width:780px}
+.evt{position:absolute;left:530px;top:590px;width:500px;height:300px;border-radius:26px;transform:rotate(7deg);
+ background:linear-gradient(140deg,#3B7BFF,#2563EB 45%,#0A2A93);box-shadow:0 40px 80px rgba(0,0,0,.55);padding:38px 40px;overflow:hidden}
+.evt .cut{position:absolute;left:330px;width:40px;height:40px;border-radius:50%;background:#16492D}
+.evt .cut.t{top:-20px}.evt .cut.b{bottom:-20px}
+.evt .dash{position:absolute;left:349px;top:30px;bottom:30px;border-left:3px dashed rgba(255,255,255,.35)}
+.evt .k{font-size:20px;font-weight:700;letter-spacing:.26em;color:rgba(255,255,255,.75)}
+.evt .t{margin-top:16px;font-size:38px;font-weight:800;letter-spacing:-.02em;line-height:1.08;max-width:280px}
+.evt .m{position:absolute;left:40px;bottom:36px;font-size:24px;font-weight:600;color:rgba(255,255,255,.85)}
+.evt .adm{position:absolute;right:20px;top:0;bottom:0;width:110px;display:flex;align-items:center;justify-content:center}
+.evt .adm b{transform:rotate(-90deg);white-space:nowrap;font-size:26px;font-weight:800;letter-spacing:.2em}
+.pass{position:absolute;left:70px;top:800px;width:700px;height:400px;border-radius:30px;transform:rotate(-5deg);
+ background:#FFFFFF;color:#0B1220;box-shadow:0 50px 100px rgba(0,0,0,.6);overflow:hidden}
+.pass .cut{position:absolute;left:477px;width:46px;height:46px;border-radius:50%;background:#16492D}
+.pass .cut.t{top:-23px}.pass .cut.b{bottom:-23px}
+.pass .dash{position:absolute;left:499px;top:36px;bottom:36px;border-left:3px dashed #D5DCE8}
+.pass .l{position:absolute;left:44px;top:42px;width:430px}
+.row{display:flex;align-items:center;gap:16px}
+.mark{width:64px;height:64px;border-radius:18px;background:linear-gradient(140deg,#4D8BFF,#2563EB 50%,#0A2A93);display:flex;align-items:center;justify-content:center;flex:none}
+.lbl{font-size:19px;font-weight:700;letter-spacing:.22em;color:#6B7689}
+.venue{font-size:28px;font-weight:700;margin-top:4px}
+.time{margin-top:44px;font-size:60px;font-weight:800;letter-spacing:-.04em;line-height:1;white-space:nowrap}
+.time small{font-size:26px;font-weight:700;letter-spacing:0;color:#6B7689;margin:0 10px 0 6px}
+.date{margin-top:16px;font-size:28px;font-weight:600;color:#3A465A}
+.chips{margin-top:30px;display:flex;gap:12px}
+.chip{font-size:22px;font-weight:700;padding:10px 18px;border-radius:999px;background:#EEF3FF;color:#2563EB}
+.pass .r{position:absolute;left:522px;right:0;top:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+.ok{width:82px;height:82px;border-radius:50%;background:#00C853;display:flex;align-items:center;justify-content:center}
+.paid{font-size:24px;font-weight:800;letter-spacing:.24em;color:#00A344}
+.upi{font-size:20px;font-weight:600;color:#6B7689}
+
+.pass{-webkit-mask:radial-gradient(circle at 500px 0,transparent 23px,#000 24px) top/100% 51% no-repeat,radial-gradient(circle at 500px 100%,transparent 23px,#000 24px) bottom/100% 51% no-repeat;filter:drop-shadow(0 40px 50px rgba(0,0,0,.55));box-shadow:none}
+.evt{-webkit-mask:radial-gradient(circle at 350px 0,transparent 20px,#000 21px) top/100% 51% no-repeat,radial-gradient(circle at 350px 100%,transparent 20px,#000 21px) bottom/100% 51% no-repeat}
+.cut{display:none}
+
+/* phone-safe: tall phones crop ~100px each side, keep content in x 120-960 */
+.copy{left:124px;right:124px;top:150px}
+h1{font-size:86px}
+.sub{font-size:30px}
+.pass{left:118px;top:820px;transform:rotate(-5deg) scale(.88);transform-origin:0 0}
+.evt{left:520px;top:610px;transform:rotate(7deg) scale(.82);transform-origin:0 0}
+</style></head><body><div class="stage">
+<svg class="turf" width="1080" height="1920" viewBox="0 -110 1080 1920">
+ <defs>
+  <linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1E7A43"/><stop offset=".55" stop-color="#145A31"/><stop offset="1" stop-color="#0A0E14"/></linearGradient>
+  <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0A0E14" stop-opacity="0"/><stop offset="1" stop-color="#0A0E14"/></linearGradient>
+  <clipPath id="c"><polygon points="250,560 830,560 1180,1380 -100,1380"/></clipPath>
+ </defs>
+ <polygon points="250,560 830,560 1180,1380 -100,1380" fill="url(#g)"/>
+ <g clip-path="url(#c)" fill="#fff" opacity=".07">
+  <polygon points="250,560 366,560 158,1380 -100,1380"/>
+  <polygon points="482,560 598,560 670,1380 414,1380"/>
+  <polygon points="714,560 830,560 1180,1380 926,1380"/>
+ </g>
+ <g stroke="#fff" stroke-opacity=".5" stroke-width="4" fill="none">
+  <polygon points="282,590 798,590 1080,1300 0,1300"/>
+  <line x1="540" y1="590" x2="540" y2="1300"/>
+  <line x1="190" y1="860" x2="890" y2="860"/>
+  <ellipse cx="540" cy="860" rx="150" ry="52"/>
+ </g>
+ <g stroke="#9FB3CC" stroke-opacity=".35" stroke-width="3">
+  <line x1="250" y1="560" x2="250" y2="470"/><line x1="830" y1="560" x2="830" y2="470"/>
+  <line x1="250" y1="470" x2="830" y2="470"/>
+ </g>
+ <g stroke="#9FB3CC" stroke-opacity=".12" stroke-width="2">__NET__
+  <line x1="250" y1="500" x2="830" y2="500"/><line x1="250" y1="530" x2="830" y2="530"/>
+ </g>
+ 
+ <rect x="0" y="1040" width="1080" height="440" fill="url(#fade)"/>
+</svg>
+
+<div class="copy">
+ <div class="eyebrow"><i></i>TURFS · NETS · EVENTS</div>
+ <h1>Book the court.<br><span>Show up and play.</span></h1>
+ <div class="sub">Pick a slot. Pay by UPI. Walk in.</div>
+</div>
+
+<div class="evt"><div class="cut t"></div><div class="cut b"></div><div class="dash"></div>
+ <div class="k">EVENT PASS</div>
+ <div class="t">Finals night under the lights</div>
+ 
+ <div class="adm"><b>ADMIT 2</b></div>
+</div>
+
+<div class="pass"><div class="cut t"></div><div class="cut b"></div><div class="dash"></div>
+ <div class="l">
+  <div class="row"><div class="mark"><svg width="34" height="40" viewBox="0 0 87.1 100"><path fill="#fff" d="__H__"/></svg></div>
+   <div><div class="lbl">SLOT BOOKED</div><div class="venue">Box cricket · Court 2</div></div></div>
+  <div class="time">7:00<small>PM</small>– 8:00<small>PM</small></div>
+  <div class="date">Saturday · 60 min</div>
+  <div class="chips"><span class="chip">Floodlit</span><span class="chip">10 players</span></div>
+ </div>
+ <div class="r">
+  <div class="ok"><svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+  <div class="paid">PAID</div>
+  <div class="upi">via UPI</div>
+ </div>
+</div>
+</div></body></html>

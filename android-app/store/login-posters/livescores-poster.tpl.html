@@ -1,0 +1,83 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Live scores poster</title><style>
+__BASE__
+body{background:#0A0E14;color:#fff}
+.stage{background:
+ radial-gradient(640px 480px at -80px 520px, rgba(255,240,200,.22), transparent 70%),
+ radial-gradient(640px 480px at 1160px 520px, rgba(255,240,200,.22), transparent 70%),
+ linear-gradient(#0B1322 0%, #0A1220 30%, #0A0E14 100%)}
+.eyebrow{color:rgba(255,255,255,.72)} .eyebrow i{background:#4D8BFF}
+h1 span{color:#7FB0FF}
+.sub{color:rgba(255,255,255,.70)}
+svg.ground{position:absolute;left:0;top:0}
+
+/* commentary card, behind (same role as the event pass on the booking poster) */
+.comm{position:absolute;left:500px;top:500px;width:440px;height:270px;border-radius:26px;transform:rotate(7deg) scale(.9);transform-origin:0 0;
+ background:linear-gradient(140deg,#3B7BFF,#2563EB 45%,#0A2A93);box-shadow:0 40px 80px rgba(0,0,0,.55);padding:34px 36px}
+.comm .o{display:flex;align-items:center;gap:14px;font-size:22px;font-weight:800;letter-spacing:.18em;color:rgba(255,255,255,.8)}
+.comm .o b{display:inline-flex;align-items:center;justify-content:center;width:52px;height:52px;border-radius:50%;background:#fff;color:#2563EB;font-size:28px;letter-spacing:0}
+.comm .l{margin-top:22px;font-size:36px;font-weight:800;line-height:1.12;letter-spacing:-.01em;max-width:300px}
+
+/* scorebug, front: the app's soft-blue LiveScoreCard */
+.bug{position:absolute;left:118px;top:770px;width:720px;border-radius:30px;transform:rotate(-4deg) scale(.88);transform-origin:0 0;
+ background:linear-gradient(160deg,#F3F7FF,#E2ECFE);color:#0F2A5C;box-shadow:0 50px 100px rgba(0,0,0,.6);padding:34px 40px 30px}
+.top{display:flex;align-items:center;justify-content:space-between}
+.live{display:inline-flex;align-items:center;gap:10px;font-size:20px;font-weight:800;letter-spacing:.2em;color:#E11D48}
+.live b{width:12px;height:12px;border-radius:50%;background:#E11D48;box-shadow:0 0 0 6px rgba(225,29,72,.15)}
+.fmt{font-size:22px;font-weight:600;color:#5A6E92}
+.bat{margin-top:22px;display:flex;align-items:center;gap:18px}
+.crest{width:62px;height:62px;border-radius:50%;background:#0F2A5C;color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800;flex:none}
+.tn{font-size:30px;font-weight:700}
+.runs{margin-top:14px;font-size:96px;font-weight:800;letter-spacing:-.05em;line-height:1}
+.runs small{font-size:32px;font-weight:700;color:#5A6E92;letter-spacing:0;margin-left:12px}
+.need{margin-top:12px;font-size:28px;font-weight:700;color:#C2410C}
+.field{margin-top:22px;padding-top:18px;border-top:2px solid rgba(15,42,92,.12);display:flex;justify-content:space-between;font-size:24px;font-weight:600;color:#5A6E92}
+.field b{color:#0F2A5C}
+.over{margin-top:20px;display:flex;align-items:center;gap:12px}
+.over span.k{font-size:18px;font-weight:700;letter-spacing:.18em;color:#5A6E92;margin-right:6px}
+.d{width:50px;height:50px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:800;background:#fff;color:#0F2A5C;border:2px solid rgba(15,42,92,.12)}
+.d.six{background:#2563EB;color:#fff;border-color:#2563EB}
+.d.e{background:none;border:2px dashed rgba(15,42,92,.22)}
+</style></head><body><div class="stage">
+<svg class="ground" width="1080" height="1920" viewBox="0 -110 1080 1920">
+ <defs>
+  <radialGradient id="g" cx="50%" cy="40%" r="70%"><stop offset="0" stop-color="#1E7A43"/><stop offset=".7" stop-color="#145A31"/><stop offset="1" stop-color="#0D3A21"/></radialGradient>
+  <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0A0E14" stop-opacity="0"/><stop offset="1" stop-color="#0A0E14"/></linearGradient>
+  <clipPath id="oval"><ellipse cx="540" cy="1000" rx="780" ry="440"/></clipPath>
+ </defs>
+ <!-- the ground, seen from the stand: an oval in perspective -->
+ <ellipse cx="540" cy="1000" rx="780" ry="440" fill="url(#g)"/>
+ <g clip-path="url(#oval)" fill="#fff" opacity=".05">
+  <rect x="-300" y="560" width="1700" height="70"/><rect x="-300" y="700" width="1700" height="90"/>
+  <rect x="-300" y="880" width="1700" height="110"/><rect x="-300" y="1090" width="1700" height="130"/>
+ </g>
+ <!-- boundary rope and 30-yard circle -->
+ <ellipse cx="540" cy="1000" rx="740" ry="410" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="4"/>
+ <ellipse cx="540" cy="960" rx="380" ry="200" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="3" stroke-dasharray="14 12"/>
+ <!-- pitch -->
+ <polygon points="512,820 568,820 590,1080 490,1080" fill="#B89366" opacity=".85"/>
+ <g stroke="#fff" stroke-opacity=".8" stroke-width="3"><line x1="508" y1="838" x2="572" y2="838"/><line x1="494" y1="1056" x2="586" y2="1056"/></g>
+ <!-- sightscreen + stand edge -->
+ <rect x="470" y="540" width="140" height="44" rx="4" fill="#E8EEF7" opacity=".55"/>
+ <rect x="0" y="1060" width="1080" height="420" fill="url(#fade)"/>
+</svg>
+
+<div class="copy">
+ <div class="eyebrow"><i></i>LIVE SCORES · COMMENTARY</div>
+ <h1>Every ball.<br><span>Watch it live.</span></h1>
+ <div class="sub">Follow local matches as they happen.</div>
+</div>
+
+<div class="comm">
+ <div class="o"><b>6</b>19.2 OVERS</div>
+ <div class="l">Over long-on, into the crowd.</div>
+</div>
+
+<div class="bug">
+ <div class="top"><span class="live"><b></b>LIVE</span><span class="fmt">T20 · Final</span></div>
+ <div class="bat"><div class="crest">KK</div><div class="tn">Kadapa Kings</div></div>
+ <div class="runs">168/4<small>19.2 ov</small></div>
+ <div class="need">Need 7 off 4 balls</div>
+ <div class="field"><span>Rayachoti XI</span><b>174/8 (20)</b></div>
+ <div class="over"><span class="k">THIS OVER</span><span class="d">1</span><span class="d six">6</span><span class="d e"></span><span class="d e"></span><span class="d e"></span><span class="d e"></span></div>
+</div>
+</div></body></html>
