@@ -86,7 +86,6 @@ import com.haraan.app.data.SquadMember
 import com.haraan.app.data.TokenStore
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-import kotlin.random.Random
 import com.haraan.app.ui.theme.HaraanColors
 
 // ── palette (mirrors the create-flow tokens) ──
@@ -712,20 +711,28 @@ private fun FlipCoin(
     val rise = 64.dp
     val apexScale = 0.30f          // grows 30% at the apex — rising toward the camera
 
+    val tossRng = remember { java.security.SecureRandom() }
+
     fun toss() {
         if (flipping) return
         scope.launch {
             flipping = true
-            val tails = Random.nextBoolean()
+            // A fair, unpredictable call: OS-seeded SecureRandom, independent of every earlier
+            // flip. Spin count and flight time vary too, so no two tosses look scripted.
+            val rng = tossRng
+            val tails = rng.nextBoolean()
             val land = if (tails) 180f else 0f
-            val target = rotation.value - (rotation.value % 360f) + 360f * 8 + land
+            val turns = 7 + rng.nextInt(4)                 // 7..10 full turns
+            val spinMs = 1560 + rng.nextInt(320)           // 1560..1879 ms
+            val target = rotation.value - (rotation.value % 360f) + 360f * turns + land
             cricketThud(ctx, Thud.TICK)   // the flick off the thumb
 
             kotlinx.coroutines.coroutineScope {
                 // Flight: decelerating climb, accelerating fall — gravity, not a tween.
                 launch {
-                    lift.animateTo(1f, tween(900, easing = androidx.compose.animation.core.CubicBezierEasing(0.33f, 1f, 0.68f, 1f)))
-                    lift.animateTo(0f, tween(820, easing = androidx.compose.animation.core.CubicBezierEasing(0.45f, 0f, 0.9f, 0.55f)))
+                    val upMs = spinMs * 900 / 1720
+                    lift.animateTo(1f, tween(upMs, easing = androidx.compose.animation.core.CubicBezierEasing(0.33f, 1f, 0.68f, 1f)))
+                    lift.animateTo(0f, tween(spinMs - upMs, easing = androidx.compose.animation.core.CubicBezierEasing(0.45f, 0f, 0.9f, 0.55f)))
                 }
                 // Tumble across the whole flight, slowing so the last turns are readable and it
                 // arrives flat exactly as it lands. A faint tick each time a face comes round —
@@ -734,7 +741,7 @@ private fun FlipCoin(
                 var lastTick = 0L
                 rotation.animateTo(
                     targetValue = target,
-                    animationSpec = tween(1720, easing = androidx.compose.animation.core.CubicBezierEasing(0.18f, 0.62f, 0.32f, 1f)),
+                    animationSpec = tween(spinMs, easing = androidx.compose.animation.core.CubicBezierEasing(0.18f, 0.62f, 0.32f, 1f)),
                 ) {
                     val half = (value / 180f).toInt()
                     val now = android.os.SystemClock.uptimeMillis()
