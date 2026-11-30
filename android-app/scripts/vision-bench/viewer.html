@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tracking Bench Viewer</title>
+<style>
+  :root {
+    --bg: #f6f6f4; --panel: #ffffff; --ink: #1b1d21; --muted: #6b7079; --line: #e2e3e0;
+    --truth: #1f9d55; --cand: #c99a06; --live: #2f6fdb; --track: #d63a3a; --false: #e07b12;
+    --hit: #1f9d55; --miss: #d63a3a; --detonly: #e0a40e; --none: #d9dad6; --cursor: #1b1d21;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #141518; --panel: #1c1e22; --ink: #e9eaec; --muted: #9a9fa8; --line: #2c2f35;
+      --none: #34373d; --cursor: #ffffff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .app { display: grid; grid-template-columns: 240px 1fr 300px; height: 100vh; }
+  aside, .side { background: var(--panel); border-right: 1px solid var(--line); overflow: auto; }
+  .side { border-right: 0; border-left: 1px solid var(--line); padding: 14px 16px; }
+  aside h1 { font-size: 13px; margin: 14px 16px 8px; letter-spacing: .02em; }
+  .run { display: flex; justify-content: space-between; gap: 8px; padding: 7px 16px; cursor: pointer; border-left: 3px solid transparent; }
+  .run:hover { background: var(--bg); }
+  .run.on { border-left-color: var(--track); background: var(--bg); }
+  .run small { color: var(--muted); }
+  .pill { font-size: 11px; padding: 0 6px; border-radius: 9px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .pill.bad { color: var(--miss); border-color: currentColor; }
+  main { display: flex; flex-direction: column; min-width: 0; }
+  .stage { flex: 1; display: flex; justify-content: center; align-items: center; min-height: 0; padding: 12px; }
+  canvas#view { height: 100%; max-height: calc(100vh - 150px); aspect-ratio: 9 / 16; background: #000; border-radius: 4px; }
+  .bar { padding: 8px 16px 12px; border-top: 1px solid var(--line); background: var(--panel); }
+  .controls { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+  button, select { font: inherit; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 5px; padding: 3px 10px; cursor: pointer; }
+  label { color: var(--muted); display: inline-flex; gap: 4px; align-items: center; }
+  canvas#timeline { width: 100%; height: 34px; cursor: pointer; display: block; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 16px 0 6px; font-weight: 600; }
+  h2:first-child { margin-top: 0; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 3px 0; border-bottom: 1px solid var(--line); }
+  td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  .key { display: grid; grid-template-columns: 14px 1fr; gap: 4px 8px; align-items: center; color: var(--muted); }
+  .sw { width: 12px; height: 12px; border-radius: 50%; border: 2px solid; }
+  .note { color: var(--muted); font-size: 12px; }
+  @media (max-width: 900px) {
+    .app { grid-template-columns: 1fr; height: auto; }
+    aside { max-height: 180px; border-right: 0; border-bottom: 1px solid var(--line); }
+    .side { border-left: 0; border-top: 1px solid var(--line); }
+    canvas#view { height: auto; width: 100%; max-height: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside><h1>Runs</h1><div id="runs"></div></aside>
+  <main>
+    <div class="stage"><canvas id="view" width="720" height="1280"></canvas></div>
+    <div class="bar">
+      <div class="controls">
+        <button id="play">Play</button>
+        <button id="prev">◀</button><button id="next">▶</button>
+        <select id="speed"><option value="0.125">⅛×</option><option value="0.25" selected>¼×</option><option value="1">1×</option></select>
+        <label><input type="checkbox" id="oCand" checked>candidates</label>
+        <label><input type="checkbox" id="oLive">live head</label>
+        <label><input type="checkbox" id="oPath" checked>trajectory</label>
+        <label><input type="checkbox" id="oFalse" checked>false calls</label>
+        <span class="note" id="where"></span>
+      </div>
+      <canvas id="timeline"></canvas>
+    </div>
+  </main>
+  <div class="side">
+    <h2>This run</h2><table id="metrics"></table>
+    <h2>This frame</h2><table id="frame"></table>
+    <h2>Key</h2>
+    <div class="key">
+      <span class="sw" style="border-color:var(--truth)"></span>truth (hand-checked)
+      <span class="sw" style="border-color:var(--cand)"></span>detector candidate
+      <span class="sw" style="border-color:var(--track);background:var(--track)"></span>delivery track
+      <span class="sw" style="border-color:var(--live)"></span>live tracker head
+      <span class="sw" style="border-color:var(--false)"></span>false call track
+    </div>
+    <h2>Timeline</h2>
+    <div class="key">
+      <span class="sw" style="border-radius:2px;border-color:var(--hit);background:var(--hit)"></span>tracked on the ball
+      <span class="sw" style="border-radius:2px;border-color:var(--detonly);background:var(--detonly)"></span>detector had it, tracker didn't
+      <span class="sw" style="border-radius:2px;border-color:var(--miss);background:var(--miss)"></span>missed entirely
+      <span class="sw" style="border-radius:2px;border-color:var(--none);background:var(--none)"></span>not labelled
+    </div>
+    <p class="note">Ticks: R release · B bounce (truth above, fit below) · S stumps. Keys: space play, ← → step.</p>
+  </div>
+</div>
+<script src="data.js"></script>
+<script>
+const TOL = 0.012, W = 720, H = 1280;
+const runs = window.BENCH || [];
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const view = document.getElementById('view'), g = view.getContext('2d');
+const tl = document.getElementById('timeline'), tg = tl.getContext('2d');
+let cur = null, idx = 0, playing = false, timer = null;
+const imgCache = new Map();
+
+function dist(a, b) { const dx = a[0] - b[0], dy = (a[1] - b[1]) * H / W; return Math.hypot(dx, dy); }
+function status(fr) {
+  if (!fr.truth) return 'none';
+  if (fr.track && dist(fr.track, fr.truth) <= TOL) return 'hit';
+  if (fr.cands.some(c => dist(c, fr.truth) <= TOL)) return 'detonly';
+  return 'miss';
+}
+function summary(r) {
+  const lab = r.frames.filter(f => f.truth);
+  const det = lab.filter(f => f.cands.some(c => dist(c, f.truth) <= TOL)).length;
+  const onL = lab.filter(f => f.track);
+  const hit = onL.filter(f => dist(f.track, f.truth) <= TOL).length;
+  let run = 0, longest = 0;
+  for (const f of lab) { const ok = f.track && dist(f.track, f.truth) <= TOL; run = ok ? 0 : run + 1; longest = Math.max(longest, run); }
+  const pct = (a, b) => b ? Math.round(100 * a / b) + '%' : '–';
+  return { lab: lab.length, det: pct(det, lab.length), rec: pct(hit, lab.length), prec: pct(hit, onL.length), longest: lab.length ? longest : '–' };
+}
+
+function listRuns() {
+  const box = document.getElementById('runs');
+  runs.forEach((r, i) => {
+    const s = summary(r), el = document.createElement('div');
+    const shown = r.match && r.match.shown;
+    el.className = 'run';
+    el.innerHTML = `<div>${r.clip}<br><small>${r.rate}</small></div><div style="text-align:right">` +
+      `<span class="pill ${shown ? '' : 'bad'}">${shown ? 'shown' : 'not shown'}</span><br><small>${s.lab ? 'track ' + s.rec : ''}</small></div>`;
+    el.onclick = () => select(i);
+    box.appendChild(el);
+  });
+}
+
+function select(i) {
+  cur = runs[i]; stop();
+  document.querySelectorAll('.run').forEach((e, k) => e.classList.toggle('on', k === i));
+  const t = cur.truth.release;
+  idx = Math.max(0, t != null ? cur.frames.findIndex(f => f.f >= t) - 5 : 0);
+  const s = summary(cur), m = cur.match;
+  const rows = [
+    ['Delivery found', m ? 'yes' : 'no'], ['Shown to player', m && m.shown ? 'yes' : 'no'],
+    ['Labelled frames', s.lab], ['Detector recall', s.det], ['Track recall', s.rec], ['Track precision', s.prec],
+    ['Longest miss (frames)', s.longest], ['Track points', m ? m.points.length : 0],
+    ['Fit speed (avg km/h)', m && m.groundKmh != null ? m.groundKmh.toFixed(1) : '–'],
+    ['Bounce frame truth / fit', `${cur.truth.bounce ?? '–'} / ${m && m.bounceFrame != null ? m.bounceFrame : '–'}`],
+    ['Verdict', m && m.hitting != null ? (m.hitting ? 'hitting' : 'missing') : '–'],
+    ['False calls', cur.falseCalls.length],
+    ['Ball ms/frame (JVM)', cur.ballMsPerFrame != null ? cur.ballMsPerFrame.toFixed(2) + ' (' + Math.round(1000 / cur.ballMsPerFrame) + ' fps)' : '–'],
+  ];
+  document.getElementById('metrics').innerHTML = rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('');
+  draw();
+}
+
+function image(fr) {
+  const src = `img/${cur.raw}/${fr.f}.jpg`;
+  if (!imgCache.has(src)) { const im = new Image(); im.onload = () => draw(); im.src = src; imgCache.set(src, im); }
+  return imgCache.get(src);
+}
+
+function ring(p, r, col, fill, lw = 3) {
+  g.beginPath(); g.arc(p[0] * W, p[1] * H, r, 0, Math.PI * 2);
+  if (fill) { g.fillStyle = col; g.fill(); } else { g.strokeStyle = col; g.lineWidth = lw; g.stroke(); }
+}
+function path(pts, col, dash) {
+  if (pts.length < 2) return;
+  g.beginPath(); g.setLineDash(dash || []); g.strokeStyle = col; g.lineWidth = 3;
+  pts.forEach((p, k) => k ? g.lineTo(p[1] * W, p[2] * H) : g.moveTo(p[1] * W, p[2] * H));
+  g.stroke(); g.setLineDash([]);
+}
+
+function draw() {
+  if (!cur) return;
+  const fr = cur.frames[idx], im = image(fr);
+  g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+  if (im.complete && im.naturalWidth) g.drawImage(im, 0, 0, W, H);
+  if (on('oFalse')) cur.falseCalls.forEach(c => path(c.points.filter(p => p[0] <= fr.f), css('--false'), [10, 8]));
+  if (on('oPath') && cur.match) {
+    const pts = cur.match.points.filter(p => p[0] <= fr.f);
+    path(pts, css('--track'));
+    const bf = cur.match.bounceFrame;
+    const bp = bf != null && cur.match.points.find(p => p[0] === bf);
+    if (bp && bf <= fr.f) { g.fillStyle = css('--track'); g.font = 'bold 26px system-ui'; g.fillText('B fit', bp[1] * W + 14, bp[2] * H + 8); }
+  }
+  const tb = cur.truth.bounce != null && cur.frames.find(f => f.f === cur.truth.bounce);
+  if (tb && tb.truth && tb.f <= fr.f) { ring(tb.truth, 16, css('--truth'), false, 2); }
+  if (on('oCand')) fr.cands.forEach(c => ring(c, 11, css('--cand'), false, 2));
+  if (fr.truth) ring(fr.truth, 18, css('--truth'));
+  if (on('oLive') && fr.live) ring(fr.live, 7, css('--live'), false, 3);
+  if (fr.track) ring(fr.track, 6, css('--track'), true);
+
+  const st = status(fr), err = fr.truth && fr.track ? (dist(fr.track, fr.truth) * W).toFixed(1) + ' px' : '–';
+  const xy = p => p ? `${p[0].toFixed(3)}, ${p[1].toFixed(3)}` : '–';
+  const label = { hit: 'tracked', detonly: 'detector only', miss: 'MISSED', none: 'not labelled' }[st];
+  document.getElementById('frame').innerHTML = [
+    ['Frame', fr.f], ['Time', (fr.ms / 1000).toFixed(3) + ' s'], ['Status', label],
+    ['Truth x, y', xy(fr.truth)], ['Track x, y', xy(fr.track)], ['Track error', err],
+    ['Candidates', fr.cands.length], ['Live head', xy(fr.live)],
+  ].map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('');
+  document.getElementById('where').textContent = `${cur.clip} · ${cur.rate} · frame ${fr.f}`;
+  drawTimeline();
+}
+
+function drawTimeline() {
+  const dpr = window.devicePixelRatio || 1, w = tl.clientWidth, h = tl.clientHeight;
+  tl.width = w * dpr; tl.height = h * dpr; tg.setTransform(dpr, 0, 0, dpr, 0, 0);
+  tg.clearRect(0, 0, w, h);
+  const n = cur.frames.length, cw = w / n, col = { hit: '--hit', detonly: '--detonly', miss: '--miss', none: '--none' };
+  cur.frames.forEach((f, k) => { tg.fillStyle = css(col[status(f)]); tg.fillRect(k * cw, 12, Math.max(1, cw - (cw > 3 ? 1 : 0)), 12); });
+  const at = frame => { const k = cur.frames.findIndex(f => f.f >= frame); return k < 0 ? null : k * cw + cw / 2; };
+  tg.font = '10px system-ui'; tg.fillStyle = css('--ink');
+  [['R', cur.truth.release], ['B', cur.truth.bounce], ['S', cur.truth.stumps]].forEach(([t, f]) => {
+    if (f == null) return; const x = at(f); if (x == null) return; tg.fillText(t, x - 3, 9);
+  });
+  if (cur.match && cur.match.bounceFrame != null) { const x = at(cur.match.bounceFrame); if (x != null) tg.fillText('B', x - 3, 34); }
+  tg.fillStyle = css('--cursor'); tg.fillRect(idx * cw, 10, Math.max(2, cw), 16);
+}
+
+const on = id => document.getElementById(id).checked;
+function step(d) { if (!cur) return; idx = Math.min(cur.frames.length - 1, Math.max(0, idx + d)); draw(); }
+function stop() { playing = false; clearTimeout(timer); document.getElementById('play').textContent = 'Play'; }
+function tick() {
+  if (!playing || !cur) return;
+  if (idx >= cur.frames.length - 1) return stop();
+  const gap = cur.frames[idx + 1].ms - cur.frames[idx].ms, sp = +document.getElementById('speed').value;
+  step(1); timer = setTimeout(tick, Math.max(8, gap / sp));
+}
+document.getElementById('play').onclick = () => { if (playing) stop(); else { playing = true; document.getElementById('play').textContent = 'Pause'; tick(); } };
+document.getElementById('prev').onclick = () => { stop(); step(-1); };
+document.getElementById('next').onclick = () => { stop(); step(1); };
+document.querySelectorAll('input[type=checkbox]').forEach(c => c.onchange = draw);
+tl.onclick = e => { if (!cur) return; stop(); idx = Math.floor(e.offsetX / tl.clientWidth * cur.frames.length); draw(); };
+addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight') { stop(); step(1); } else if (e.key === 'ArrowLeft') { stop(); step(-1); }
+  else if (e.key === ' ') { e.preventDefault(); document.getElementById('play').click(); }
+});
+addEventListener('resize', () => cur && drawTimeline());
+listRuns();
+if (runs.length) select(0); else document.getElementById('where').textContent = 'No runs in data.js — run the scoreboard, then make_viewer.py.';
+</script>
+</body>
+</html>

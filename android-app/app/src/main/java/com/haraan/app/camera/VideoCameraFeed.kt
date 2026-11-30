@@ -174,7 +174,7 @@ internal class VideoCameraFeed(
          * The footage was not taken by this phone's lens, so its focal length is the one the clip
          * analyser assumes (DeliveryChain), and the scoreboard's numbers are comparable.
          */
-        val INTRINSICS = CameraIntrinsics(1.4, "video file (assumed, as the clip analyser)")
+        val INTRINSICS = CameraIntrinsics(1.4, "video file (assumed, as the clip analyser)", assumed = true)
     }
 }
 

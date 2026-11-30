@@ -22,8 +22,8 @@ android {
         applicationId = "com.haraan.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 82
-        versionName = "1.0.81"
+        versionCode = 83
+        versionName = "1.0.82"
         // Without this, `connectedDebugAndroidTest` builds the androidTest APK and then runs
         // nothing — the androidTest deps below are inert until a runner is named.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -179,16 +179,16 @@ dependencies {
   implementation("org.opencv:opencv:4.12.0")
 
   // ML Kit Pose Detection (fast real-time on-device skeleton tracking)
-  implementation("com.google.mlkit:pose-detection:18.0.0-beta3")
+  implementation("com.google.mlkit:pose-detection:18.0.0-beta5")
 
   // CameraX — a paired phone acting as a match camera records short clips around a
   // delivery. video + view only; no image analysis pipeline is pulled in, because
   // nothing on-device is analysing frames.
-  implementation("androidx.camera:camera-core:1.3.4")
-  implementation("androidx.camera:camera-camera2:1.3.4")
-  implementation("androidx.camera:camera-lifecycle:1.3.4")
-  implementation("androidx.camera:camera-video:1.3.4")
-  implementation("androidx.camera:camera-view:1.3.4")
+  implementation("androidx.camera:camera-core:1.4.2")
+  implementation("androidx.camera:camera-camera2:1.4.2")
+  implementation("androidx.camera:camera-lifecycle:1.4.2")
+  implementation("androidx.camera:camera-video:1.4.2")
+  implementation("androidx.camera:camera-view:1.4.2")
   // Tooling
   debugImplementation(libs.androidx.compose.ui.tooling)
   // Instrumented tests

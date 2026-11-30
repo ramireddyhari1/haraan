@@ -14,6 +14,11 @@ data class CameraIntrinsics(
     val focalFw: Double,
     /** Where the number came from, for the admin screen: "lens calibration", "focal/sensor", "assumed 70°". */
     val source: String,
+    /**
+     * A guess, not a reading of this camera's lens. With both sets of stumps in view the lens
+     * measured from their two widths must win over a guess: see [PitchGround.fromTwoWickets].
+     */
+    val assumed: Boolean = false,
 ) {
     val horizontalFovDeg: Double get() = Math.toDegrees(2.0 * atan(0.5 / focalFw))
 
@@ -48,7 +53,7 @@ data class CameraIntrinsics(
             // hfov is across the sensor's LONG side; a portrait upright frame is the short one.
             val landscapeFocal = 0.5 / tan(Math.toRadians(hfovDeg / 2.0))
             val f = if (aspect < 1f) landscapeFocal / aspect else landscapeFocal
-            return CameraIntrinsics(f, "assumed %.0f°".format(hfovDeg))
+            return CameraIntrinsics(f, "assumed %.0f°".format(hfovDeg), assumed = true)
         }
     }
 }

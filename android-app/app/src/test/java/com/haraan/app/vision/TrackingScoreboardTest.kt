@@ -76,15 +76,55 @@ class TrackingScoreboardTest {
         val falseShown: Int,
         /** Swing / turn the 3D fit kept ("–" = drawn straight). Every bench clip is pace: expect "–". */
         val bend: String = "–",
+        /** DETECTOR recall: labelled frames where any candidate (before tracking) was on the ball. */
+        val detRecall: Double? = null,
+        /** Candidates the detector proposed per analysed in-flight frame that were NOT the ball. */
+        val falseCandsPerFrame: Double? = null,
+        /** Track precision: of the delivery track's points on labelled frames, the share on the ball. */
+        val trackPrecision: Double? = null,
+        /** Longest run of labelled frames in a row with no correct track point (missed-detection gap). */
+        val longestMiss: Int? = null,
+        val p90Px: Double? = null,
+        /** Separate called tracks overlapping this delivery's flight: 1 = identity held, more = fragmented. */
+        val tracksInFlight: Int = 0,
+        /** Ball-tracker time per analysed frame on this machine (JVM, not the phone). */
+        val ballMsPerFrame: Double? = null,
     ) {
         val speedErrPct: Double? get() = if (truthKmh != null && groundKmh != null) (groundKmh - truthKmh) / truthKmh * 100 else null
     }
+
+    /** One analysed frame for the debug viewer: truth, detector candidates, live track head, final track point. */
+    private class FrameRec(
+        val frame: Int,
+        val ms: Double,
+        val truth: Pair<Float, Float>?,
+        val candidates: List<Point2>,
+        val live: Pair<Double, Double>?,
+        val track: Pair<Float, Float>?,
+    )
+
+    private class FrameLog(
+        val clip: String,
+        val rate: String,
+        val labelled: Set<Int>,
+        val frames: List<FrameRec>,
+        val truth: TruthDelivery,
+        val match: CalledDelivery?,
+        val ballMsPerFrame: Double?,
+        val falseTracks: MutableList<CalledDelivery> = ArrayList(),
+    )
+
+    private val frameLog = ArrayList<FrameLog>()
 
     @Test
     fun scoreboard() {
         val dir = File(System.getenv("VISION_BENCH_DIR") ?: "")
         Assume.assumeTrue("VISION_BENCH_DIR not set to the converted clips", dir.isDirectory)
         OpenCvJvm.require()
+        // BENCH_OLD_NIGHT: the tracker without its night handling, for before/after.
+        OpenCvBallTracker.nightHandling = System.getenv("BENCH_OLD_NIGHT") == null
+        // BENCH_DARK_BOOST: the tracker's dark boost on (off in the app; see OpenCvBallTracker.darkBoost).
+        OpenCvBallTracker.darkBoost = System.getenv("BENCH_DARK_BOOST") != null
         val clips = readTruth().filter { File(dir, it.raw).isFile }
         Assume.assumeTrue("no bench clip found in $dir", clips.isNotEmpty())
         val only = System.getenv("BENCH_ONLY")?.split(',')?.toSet()
@@ -277,6 +317,11 @@ class TrackingScoreboardTest {
             focalFw = clip.focal,
             tilt = clip.tilt,
         )
+        // BENCH_NEAR_DX / BENCH_NEAR_SPAN: the bowler's stumps moved (frame widths) / rescaled before the 3D fit.
+        System.getenv("BENCH_NEAR_DX")?.toDouble()?.let { chain.nearShiftFw = it }
+        System.getenv("BENCH_NEAR_SPAN")?.toDouble()?.let { chain.nearSpanScale = it }
+        System.getenv("BENCH_FAR_SPAN")?.toDouble()?.let { chain.farSpanScale = it }
+        System.getenv("BENCH_DROP_TAIL_MS")?.toLong()?.let { chain.dropTailMs = it }
         // BENCH_DEBUG: every candidate and track the ball tracker holds, frame by frame.
         if (System.getenv("BENCH_DEBUG") != null) chain.ballDebug = { line -> println("[${clip.id} $rate] ball $line") }
         // Live: the ball is armed this long before the first release; before it, stumps only.
@@ -284,13 +329,17 @@ class TrackingScoreboardTest {
             clip.deliveries.firstNotNullOfOrNull { it.releaseFrame }?.let { r -> frames.first { it.first == r }.second - mode.armLeadMs }
         }
         var armed = armMs == null
-        fun read(at: Int) {
+        fun read(at: Int, ms: Double) {
             f.seek(at * frameBytes)
             f.readFully(y)
             f.readFully(u)
+            NIGHT?.apply(y, u, ms, at)
         }
         val called = ArrayList<CalledDelivery>()
         val analysed = HashSet<Int>()
+        // Per analysed frame: what the detector proposed, before tracking (detector recall, JSON).
+        val candidatesAt = HashMap<Int, List<Point2>>()
+        val liveTrackAt = HashMap<Int, Pair<Double, Double>>()
         try {
             // Warm-up as the clip screen does: thirty a second, stumps only, until the corridor can be built.
             val warmStep = maxOf(1, (frames.size / ((frames.last().second - frames.first().second) / 1000.0) / 30.0).roundToInt())
@@ -300,17 +349,22 @@ class TrackingScoreboardTest {
                     if (p.size < 2) null else Frame(p[0].toInt(), p[1].toDouble(), line)
                 }.filter { it.first < frames.first().first && it.second >= frames.first().second - s * 1000 }
                 for (k in before.indices step warmStep) {
-                    read(before[k].line)
+                    read(before[k].line, before[k].second)
                     chain.warm(y, u, before[k].second.toLong())
                 }
             }
             for (k in 0 until minOf(frames.size, WARM_UP_MAX_FRAMES * warmStep) step warmStep) {
-                read(frames[k].line)
+                read(frames[k].line, frames[k].second)
+                // BENCH_DUMP=<frame>: that warm-up frame as the stumps finder gets it (after any correction), PGM.
+                val dumpAt = System.getenv("BENCH_DUMP")?.toIntOrNull()
+                if (dumpAt == frames[k].first) File(System.getenv("BENCH_DUMP_DIR") ?: ".", "${clip.id}-f$dumpAt-raw.pgm").writeBytes("P5 ${ClipFrames.SENSOR_W} ${ClipFrames.SENSOR_H} 255\n".toByteArray() + y)
                 chain.warm(y, u, frames[k].second.toLong())
+                if (System.getenv("BENCH_FRAMES") != null) println("[${clip.id} warm] f${frames[k].first} defl=${chain.deflickeredFrames} near=${chain.bowlersEnd?.let { "%.4f".format(it.base.x) }} lock=${chain.currentLock?.state}")
+                if (dumpAt == frames[k].first) File(System.getenv("BENCH_DUMP_DIR") ?: ".", "${clip.id}-f$dumpAt-fixed.pgm").writeBytes("P5 ${ClipFrames.SENSOR_W} ${ClipFrames.SENSOR_H} 255\n".toByteArray() + y)
                 if (chain.readyToTrack()) break
             }
             for (k in frames.indices step step) {
-                read(frames[k].line)
+                read(frames[k].line, frames[k].second)
                 if (!armed) {
                     if (frames[k].second < armMs!!) {
                         chain.warm(y, u, frames[k].second.toLong())
@@ -321,18 +375,21 @@ class TrackingScoreboardTest {
                 }
                 analysed += frames[k].first
                 // Without a reset the flight held is called again every frame: keep one per flight.
-                for (d in chain.frame(y, u, frames[k].second.toLong())) {
+                val ts = frames[k].second.toLong()
+                for (d in chain.frame(y, u, ts)) {
                     val start = d.track.first().timestampMs
                     val same = called.indexOfFirst { it.track.first().timestampMs == start }
                     if (same < 0) called += d else if (d.track.size >= called[same].track.size) called[same] = d
                 }
+                candidatesAt[frames[k].first] = chain.ballCandidatesAt(ts)
+                chain.ballTrack().lastOrNull()?.takeIf { it.timestampMs == ts }?.let { liveTrackAt[frames[k].first] = it.x.toDouble() to it.y.toDouble() }
                 if (System.getenv("BENCH_FRAMES") != null) {
                     val l = chain.currentLock
                     val c = chain.currentCorridor
                     val t = chain.ballTrack().lastOrNull()
                     val truth = clip.balls[frames[k].first]
                     println(
-                        "[${clip.id} $rate] f${frames[k].first} lock=${l?.state}/${l?.isMeasurable} held=${l?.heldFrames} jit=${l?.let { "%.4f/%.4f sub=${it.subPixel} m=${it.method}".format(it.jitter, WicketTracker.measurableJitter(it.span)) }} steady=${chain.measuringLock?.let { "%s/%s %.4f/%.4f span=%.4f".format(it.state, it.isMeasurable, it.jitter, WicketTracker.measurableJitter(it.span), it.span) }} base=${l?.anchor?.base?.let { "%.3f,%.3f".format(it.x, it.y) }} " +
+                        "[${clip.id} $rate] f${frames[k].first} defl=${chain.deflickeredFrames} near=${chain.bowlersEnd?.let { "%.4f".format(it.base.x) }} lock=${l?.state}/${l?.isMeasurable} held=${l?.heldFrames} jit=${l?.let { "%.4f/%.4f sub=${it.subPixel} m=${it.method}".format(it.jitter, WicketTracker.measurableJitter(it.span)) }} steady=${chain.measuringLock?.let { "%s/%s %.4f/%.4f span=%.4f".format(it.state, it.isMeasurable, it.jitter, WicketTracker.measurableJitter(it.span), it.span) }} base=${l?.anchor?.base?.let { "%.3f,%.3f".format(it.x, it.y) }} " +
                             "corr=${c?.joinToString(",") { "%.2f".format(it) }} track=${chain.ballTrack().size} last=${t?.let { "%.3f,%.3f@%d".format(it.x, it.y, it.timestampMs) }} " +
                             "truth=${truth?.let { "%.3f,%.3f".format(it.first, it.second) }}",
                     )
@@ -379,6 +436,32 @@ class TrackingScoreboardTest {
                 null
             }
             val flight = match?.flight
+            // The extra measures (detector vs tracker, precision, gaps, fragmentation).
+            fun distFw(a: Pair<Double, Double>, b: Pair<Float, Float>): Double {
+                val dx = a.first - b.first
+                val dy = (a.second - b.second) * ClipFrames.UPRIGHT_H / ClipFrames.UPRIGHT_W
+                return kotlin.math.sqrt(dx * dx + dy * dy)
+            }
+            val labelled = clip.balls.filterKeys { it in analysed }.toSortedMap()
+            val tol = LABEL_TOLERANCE_FW.toDouble()
+            val detHits = labelled.count { (f, p) -> candidatesAt[f].orEmpty().any { c -> distFw(c.x to c.y, p) <= tol } }
+            val inFlight = analysed.filter { f -> val ms = msOf[f]!!; ms >= startMs && ms <= endMs }
+            val falseCands = inFlight.sumOf { f ->
+                val p = clip.balls[f]
+                candidatesAt[f].orEmpty().count { c -> p == null || distFw(c.x to c.y, p) > tol }
+            }
+            val trackOnLabels = labelled.mapNotNull { (f, p) -> detections[f]?.let { d -> distFw(d.first.toDouble() to d.second.toDouble(), p) } }
+            var run = 0
+            var longest = 0
+            for ((f, p) in labelled) {
+                val ok = detections[f]?.let { d -> distFw(d.first.toDouble() to d.second.toDouble(), p) <= tol } == true
+                run = if (ok) 0 else run + 1
+                longest = maxOf(longest, run)
+            }
+            val errsPx = trackOnLabels.sorted().map { it * ClipFrames.UPRIGHT_W }
+            frameLog += FrameLog(clip.id, rate, labelled.keys, analysed.sorted().map { f ->
+                FrameRec(f, msOf[f]!!, clip.balls[f], candidatesAt[f].orEmpty(), liveTrackAt[f], detections[f])
+            }, truth, match, if (analysed.isEmpty()) null else chain.ballNs / 1e6 / analysed.size)
             rows += Row(
                 clip = clip.id,
                 rate = rate,
@@ -395,6 +478,13 @@ class TrackingScoreboardTest {
                 falseCalls = 0,
                 falseShown = 0,
                 bend = flight?.let { bendOf(it) } ?: "–",
+                detRecall = if (labelled.isEmpty()) null else detHits.toDouble() / labelled.size,
+                falseCandsPerFrame = if (inFlight.isEmpty()) null else falseCands.toDouble() / inFlight.size,
+                trackPrecision = if (trackOnLabels.isEmpty()) null else trackOnLabels.count { it <= tol }.toDouble() / trackOnLabels.size,
+                longestMiss = if (labelled.isEmpty()) null else longest,
+                p90Px = errsPx.getOrNull(((errsPx.size - 1) * 0.9).roundToInt()),
+                tracksInFlight = called.count { d -> d.track.first().timestampMs <= endMs && d.track.last().timestampMs >= startMs },
+                ballMsPerFrame = if (analysed.isEmpty()) null else chain.ballNs / 1e6 / analysed.size,
             )
         }
         // Everything called that matched no delivery is a false call; only shown ones reach a player.
@@ -405,7 +495,11 @@ class TrackingScoreboardTest {
                 last.clip, last.rate, last.found, last.shown, last.points, last.recall, last.medianPx, last.truthKmh,
                 last.truthTolPct, last.groundKmh, last.bounceErrFrames, last.hitting,
                 falseCalls = extra.size, falseShown = extra.count { it.path != null }, bend = last.bend,
+                detRecall = last.detRecall, falseCandsPerFrame = last.falseCandsPerFrame, trackPrecision = last.trackPrecision,
+                longestMiss = last.longestMiss, p90Px = last.p90Px, tracksInFlight = last.tracksInFlight, ballMsPerFrame = last.ballMsPerFrame,
             )
+            // Calls that matched no delivery go in the frame log too, so the viewer can show them.
+            frameLog.lastOrNull { it.clip == clip.id && it.rate == rate }?.falseTracks?.addAll(extra)
         }
         return rows
     }
@@ -422,6 +516,8 @@ class TrackingScoreboardTest {
         val sb = StringBuilder()
         sb.appendLine("# Tracking scoreboard")
         sb.appendLine()
+        if (System.getenv("BENCH_OLD_NIGHT") != null) sb.appendLine("**Tracker night handling OFF** (`BENCH_OLD_NIGHT`): the old behaviour.").appendLine()
+        System.getenv("BENCH_NIGHT")?.let { sb.appendLine("**NIGHT SIMULATED** (`BENCH_NIGHT=$it`): daylight clips with floodlight flicker, lower light and sensor noise added.").appendLine() }
         sb.appendLine("Truth: `src/test/resources/vision-bench/truth.txt`, checked by eye. Speed truth is the average release-to-stumps speed (18.5 m), compared with the fit's average (`groundKmh`).")
         sb.appendLine()
         sb.appendLine("| clip | rate | found | shown | pts | ball recall | median err px | truth km/h | fit km/h | err % | bounce err fr | hitting | false calls (shown) | bend |")
@@ -475,9 +571,63 @@ class TrackingScoreboardTest {
                 sb.appendLine("| ${h.clip} | ${h.seconds} | ${h.stateAfter} | ${if (h.steadyKept) "yes" else "**no**"} | ${if (h.shown) "yes" else "**no**"} | ${h.kmh?.let { "%.1f".format(it) } ?: "–"} |")
             }
         }
+        sb.appendLine()
+        sb.appendLine("## Detector vs tracker")
+        sb.appendLine()
+        sb.appendLine("Detector recall = a candidate on the ball before tracking (what a better tracker could at best keep). " +
+            "Track recall/precision = the delivery's final track on labelled frames. Tolerance %.1f px at 720 wide.".format(LABEL_TOLERANCE_FW * ClipFrames.UPRIGHT_W))
+        sb.appendLine()
+        sb.appendLine("| clip | rate | detector recall | false cands / frame | track recall | track precision | longest miss (frames) | median / p90 px | tracks in flight | ball ms/frame (JVM) |")
+        sb.appendLine("|---|---|---|---|---|---|---|---|---|---|")
+        fun pc(v: Double?) = v?.let { "%.0f%%".format(it * 100) } ?: "–"
+        for (r in rows) {
+            sb.appendLine(
+                "| ${r.clip} | ${r.rate} | ${pc(r.detRecall)} | ${d(r.falseCandsPerFrame, 2)} | ${pc(r.recall)} | ${pc(r.trackPrecision)} | " +
+                    "${r.longestMiss ?: "–"} | ${d(r.medianPx)} / ${d(r.p90Px)} | ${r.tracksInFlight} | ${d(r.ballMsPerFrame, 2)} |",
+            )
+        }
         val out = File("build/reports/vision-bench").apply { mkdirs() }
         File(out, "scoreboard.md").writeText(sb.toString())
+        writeFrameLog(File(out, "frames.json"))
         println(sb)
+    }
+
+    /**
+     * Every analysed frame of every run, for `scripts/vision-bench/viewer.html`: truth, the
+     * detector's candidates, the live track head and the final delivery track, plus each call.
+     * Hand-written JSON: org.json is an empty stub in JVM unit tests.
+     */
+    private fun writeFrameLog(file: File) {
+        fun n(v: Double?) = v?.let { if (it.isFinite()) "%.5f".format(java.util.Locale.ROOT, it) else "null" } ?: "null"
+        fun xy(p: Pair<Number, Number>?) = p?.let { "[${n(it.first.toDouble())},${n(it.second.toDouble())}]" } ?: "null"
+        fun str(v: String) = "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        fun call(d: CalledDelivery, frameOf: (Long) -> Int): String {
+            val f = d.flight
+            return "{\"points\":[" + d.track.joinToString(",") { "[${frameOf(it.timestampMs)},${n(it.x.toDouble())},${n(it.y.toDouble())}]" } + "]," +
+                "\"shown\":${d.path != null},\"hitting\":${d.path?.hitting},\"groundKmh\":${n(f?.groundKmh)}," +
+                "\"bounceFrame\":${f?.let { frameOf(it.bounceMs.toLong()) }}}"
+        }
+        val sb = StringBuilder("[")
+        frameLog.forEachIndexed { i, log ->
+            if (i > 0) sb.append(",\n")
+            fun frameOf(ms: Long): Int = log.frames.minByOrNull { abs(it.ms - ms) }?.frame ?: -1
+            sb.append("{\"clip\":${str(log.clip)},\"rate\":${str(log.rate)},")
+            sb.append("\"truth\":{\"release\":${log.truth.releaseFrame},\"stumps\":${log.truth.stumpsFrame},\"bounce\":${log.truth.bounceFrame}},")
+            sb.append("\"labelled\":${log.labelled.size},\"ballMsPerFrame\":${n(log.ballMsPerFrame)},")
+            sb.append("\"match\":${log.match?.let { call(it, ::frameOf) }},")
+            sb.append("\"falseCalls\":[" + log.falseTracks.joinToString(",") { call(it, ::frameOf) } + "],")
+            sb.append("\"frames\":[")
+            log.frames.forEachIndexed { k, r ->
+                if (k > 0) sb.append(',')
+                sb.append("{\"f\":${r.frame},\"ms\":${n(r.ms)},\"truth\":${xy(r.truth)},\"cands\":[")
+                sb.append(r.candidates.joinToString(",") { "[${n(it.x)},${n(it.y)}]" })
+                sb.append("],\"live\":${xy(r.live)},\"track\":${xy(r.track)}}")
+            }
+            sb.append("]}")
+        }
+        sb.append("]\n")
+        file.writeText(sb.toString())
+        println("frame log: ${file.absolutePath}")
     }
 
     /** A frame of the clip: its index in the video, its time, and its place in the raw file. */
@@ -544,7 +694,58 @@ class TrackingScoreboardTest {
         return clips
     }
 
+    /**
+     * NIGHT, SIMULATED (`BENCH_NIGHT=level=0.6,flicker=0.5,noise=5,readout=20`). No night clip is
+     * labelled yet, so the daylight clips are turned into what a phone sees under floodlights:
+     *  - level: the picture's brightness kept by gain (1 = as filmed),
+     *  - flicker: depth of the 100 Hz pulse of lights on 50 Hz mains (0..1), caught by a fast
+     *    shutter row by row as the sensor reads out top to bottom over `readout` ms — rolling
+     *    bands, which in a portrait picture run as vertical stripes,
+     *  - noise: grey levels (sigma) of sensor noise from the raised gain.
+     * Motion blur from a longer shutter is NOT simulated. A stand-in until real night clips are
+     * labelled, never a replacement for them.
+     */
+    private class Night(val level: Double, val flicker: Double, val noise: Double, val readoutMs: Double) {
+        private val rowGain = DoubleArray(ClipFrames.SENSOR_H)
+        fun apply(y: ByteArray, u: ByteArray, ms: Double, seed: Int) {
+            val w = ClipFrames.SENSOR_W
+            val h = ClipFrames.SENSOR_H
+            for (r in 0 until h) {
+                val t = ms / 1000.0 + r * readoutMs / 1000.0 / h
+                rowGain[r] = level * (1 - flicker * (0.5 + 0.5 * kotlin.math.cos(2 * Math.PI * 100 * t)))
+            }
+            val rnd = java.util.Random(seed * 7919L + 17)
+            for (r in 0 until h) {
+                val g = rowGain[r]
+                val base = r * w
+                for (c in 0 until w) {
+                    val v = (y[base + c].toInt() and 0xff) * g + (if (noise > 0) rnd.nextGaussian() * noise else 0.0)
+                    y[base + c] = v.roundToInt().coerceIn(0, 255).toByte()
+                }
+            }
+            // The half-size chroma plane: the same bands, scaling colour around grey.
+            val uw = w / 2
+            for (r in 0 until h / 2) {
+                val g = rowGain[(r * 2).coerceAtMost(h - 1)]
+                for (c in 0 until uw) {
+                    val k = r * uw + c
+                    val v = 128 + ((u[k].toInt() and 0xff) - 128) * g
+                    u[k] = v.roundToInt().coerceIn(0, 255).toByte()
+                }
+            }
+        }
+
+        companion object {
+            fun fromEnv(): Night? {
+                val spec = System.getenv("BENCH_NIGHT") ?: return null
+                val k = spec.split(',').filter { '=' in it }.associate { it.substringBefore('=').trim() to it.substringAfter('=').trim().toDouble() }
+                return Night(k["level"] ?: 0.6, k["flicker"] ?: 0.5, k["noise"] ?: 5.0, k["readout"] ?: 20.0)
+            }
+        }
+    }
+
     private companion object {
+        val NIGHT = Night.fromEnv()
         val LIVE_MODES = listOf(
             LiveMode("live: armed 2 s before", 2_000, 1.5, false),
             LiveMode("live: armed 0.5 s before", 500, 1.5, false),

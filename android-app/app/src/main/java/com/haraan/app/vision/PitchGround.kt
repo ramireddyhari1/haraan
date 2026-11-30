@@ -432,9 +432,21 @@ class PitchGround private constructor(
             widthPx: Int,
             heightPx: Int,
             bowlersEnd: BowlersEnd,
-        ): PitchGround? =
-            solveHeight(lock, camera, widthPx, heightPx, bowlersEnd.base)
+        ): PitchGround? {
+            /*
+             * A GUESSED LENS NEVER BEATS A MEASURED ONE. The lens from the two widths was the
+             * fallback only; but a guess can "succeed" by accident at a contrived height. On the
+             * 4K bench clips (no lens known, 1.4 guessed; the widths say ~1.65) the guess could
+             * not solve them — until the batter's stumps read 1.5 % narrower (a darker frame),
+             * when it suddenly could, and the speed fell off a cliff: 98 -> 86 km/h, and the other
+             * clip was not shown at all (2026-11-28). A lens the camera reported still comes first.
+             */
+            if (camera.assumed) {
+                lensFromSpans(lock, bowlersEnd)?.let { solveHeight(lock, it, widthPx, heightPx, bowlersEnd.base) }?.let { return it }
+            }
+            return solveHeight(lock, camera, widthPx, heightPx, bowlersEnd.base)
                 ?: lensFromSpans(lock, bowlersEnd)?.let { solveHeight(lock, it, widthPx, heightPx, bowlersEnd.base) }
+        }
 
         /**
          * THE LENS, FROM THE TWO SETS' SIZES. Both sets are the Laws' width, so how much

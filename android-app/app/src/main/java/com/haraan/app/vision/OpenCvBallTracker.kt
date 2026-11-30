@@ -5,6 +5,8 @@ import org.opencv.android.OpenCVLoader
 import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
+import org.opencv.core.MatOfFloat
+import org.opencv.core.MatOfInt
 import org.opencv.core.MatOfPoint
 import org.opencv.core.MatOfPoint2f
 import org.opencv.core.Point
@@ -156,8 +158,33 @@ class OpenCvBallTracker(
     var lastCandidates: List<Point2> = emptyList()
         private set
 
+    /**
+     * The frame [lastCandidates] belongs to. The list is left as it was on a frame that never
+     * reached the candidate step (no older frame yet, camera shake, nothing moving), so a reader
+     * that needs THIS frame's candidates — the scoreboard's detector recall — checks this first.
+     */
+    @Volatile
+    var lastCandidatesMs: Long = Long.MIN_VALUE
+        private set
+
     /** True while analysing a corridor rather than the whole frame. */
     fun corridorActive(): Boolean = corridor != null
+
+    /*
+     * NIGHT. Under floodlights the picture flickers in bands ([BandFlicker]) and the raised gain
+     * lifts sensor noise toward the fixed motion floor. Both are handled only when they are
+     * measured, so a daylight frame goes through exactly as before.
+     */
+    /** The sensor's readout lines are the analysed picture's columns (portrait from a landscape sensor). */
+    private var linesAreColumns = true
+    private var scratchPrevBytes: ByteArray? = null
+    private var scratchCurBytes: ByteArray? = null
+    /** Frames whose flicker bands were measured and taken out, for the admin readout. */
+    private var deflickeredFrames = 0
+    /** This frame's motion floor: [MIN_MOTION_DIFF], higher when the sensor is noisy, lower when the scene is dark. */
+    private var motionFloor = MIN_MOTION_DIFF
+    /** The whole frame's mean brightness (0..255), sampled; 255 until measured, so nothing is lowered. */
+    private var sceneMean = 255.0
     private var scratchLuma: Mat? = null
     private var scratchPacked: ByteArray? = null
 
@@ -253,6 +280,7 @@ class OpenCvBallTracker(
             }
             areaScale = detail * detail
             bodyMargin = (4 * detail).toInt()
+            if (nightHandling) sceneMean = sampledMean(luma, width, height, rowStride)
             val gray = toGray(luma, width, height, rowStride, turn) ?: return null
             framesSeen++
             frameGapMs = lastFrameMs?.let { timestampMs - it } ?: 0L
@@ -277,9 +305,12 @@ class OpenCvBallTracker(
                 return null
             }
 
-            val sighting = detect(prev, gray, timestampMs)
-            learnBackground(gray)
-            recent.addLast(timestampMs to gray)
+            // Under flicker this frame is brought to the older one's brightness, and kept that
+            // way: the next frame is compared with it, and the empty scene is learned from it.
+            val frame = if (nightHandling) deflicker(prev, gray) else gray
+            val sighting = detect(prev, frame, timestampMs)
+            learnBackground(frame)
+            recent.addLast(timestampMs to frame)
             // Keep only what a later frame could still be compared with.
             while (recent.size > 1 && timestampMs - recent[1].first >= DIFF_SPAN_MS) recent.removeFirst().second.release()
 
@@ -347,6 +378,7 @@ class OpenCvBallTracker(
         }
         scratchLuma!!.put(0, 0, packed)
 
+        linesAreColumns = turn == 90 || turn == 270
         val upW = if (turn == 90 || turn == 270) height else width
         val upH = if (turn == 90 || turn == 270) width else height
         frameAspect = upW.toFloat() / upH
@@ -529,6 +561,10 @@ class OpenCvBallTracker(
         val diff = Mat()
         Core.absdiff(prev, cur, diff)
 
+        // Dark boost (off by default, see [darkBoost]): floor and following cap come down with the light.
+        val dark = darkScale()
+        motionFloor = if (nightHandling) max(noiseFloor(diff), MIN_MOTION_DIFF * dark) else MIN_MOTION_DIFF
+        val followCap = max(CORRIDOR_MAX_MOTION_DIFF * dark, motionFloor)
         val mask = Mat()
         // Otsu picks the threshold from this frame's own histogram, so the same code holds
         // in flat evening light and harsh midday sun. A fixed number does not travel.
@@ -544,9 +580,9 @@ class OpenCvBallTracker(
          * Real motion — a ball, a bat, a leg — differs by tens of grey levels, so a floor
          * well above the noise and well below any ball is the right floor.
          */
-        if (otsu < MIN_MOTION_DIFF) {
-            Imgproc.threshold(diff, mask, MIN_MOTION_DIFF, 255.0, Imgproc.THRESH_BINARY)
-        } else if (following() && otsu > CORRIDOR_MAX_MOTION_DIFF) {
+        if (otsu < motionFloor) {
+            Imgproc.threshold(diff, mask, motionFloor, 255.0, Imgproc.THRESH_BINARY)
+        } else if (following() && otsu > followCap) {
             /*
              * ...AND IN A CORRIDOR IT SPLITS AT THE WRONG PLACE. With the batter and the
              * bowler moving in the same frame Otsu put the line at 35-53 grey levels; the far
@@ -558,7 +594,7 @@ class OpenCvBallTracker(
              * being followed: everywhere else the extra specks started false tracks that
              * kept real deliveries from being confirmed.
              */
-            Imgproc.threshold(diff, mask, CORRIDOR_MAX_MOTION_DIFF, 255.0, Imgproc.THRESH_BINARY)
+            Imgproc.threshold(diff, mask, followCap, 255.0, Imgproc.THRESH_BINARY)
         }
         diff.release()
 
@@ -736,6 +772,7 @@ class OpenCvBallTracker(
         }
 
         lastCandidates = candidates.map { Point2(it.x.toDouble(), it.y.toDouble()) }
+        lastCandidatesMs = timestampMs
         if (candidates.isEmpty()) {
             handleMissOnNoCandidate(timestampMs)
             return null
@@ -872,8 +909,16 @@ class OpenCvBallTracker(
                     }
 
                     // Area stability check
-                    val areaRatio = max(cand.area, confirmed.lastPoint.area) /
-                        max(1.0, min(cand.area, confirmed.lastPoint.area))
+                    /*
+                     * Sizes compared with AREA_QUANTUM added to both: a far, dim ball is a pixel or
+                     * two above the threshold, and 8 against 2 is rounding, not a different object.
+                     * At night (simulated, 2026-11-29) the 30 fps yorker reappeared after one missed
+                     * frame at area 2 after 8, was refused, and a new track threw away its first
+                     * four points: 78 km/h for 95. Bigger blobs barely notice the allowance.
+                     */
+                    val quantum = if (darkScale() < 1.0) AREA_QUANTUM else 0.0
+                    val areaRatio = (max(cand.area, confirmed.lastPoint.area) + quantum) /
+                        (max(1.0, min(cand.area, confirmed.lastPoint.area)) + quantum)
                     if (areaRatio > 3.2) {
                         rejectedSize++
                         continue
@@ -1257,7 +1302,76 @@ class OpenCvBallTracker(
         rejectedStationary = rejectedStationary,
         rejectedCluster = rejectedCluster,
         trackingState = trackingState.name,
+        deflickeredFrames = deflickeredFrames,
+        motionFloor = motionFloor,
     )
+
+    /**
+     * [cur] with any floodlight bands taken out against [prev] (see [BandFlicker]) — a new Mat,
+     * [cur] released — or [cur] itself when there are none, which is every daylight frame.
+     */
+    private fun deflicker(prev: Mat, cur: Mat): Mat {
+        if (prev.size() != cur.size() || !prev.isContinuous || !cur.isContinuous) return cur
+        val w = cur.cols()
+        val h = cur.rows()
+        val n = w * h
+        val pb = scratchPrevBytes?.takeIf { it.size == n } ?: ByteArray(n).also { scratchPrevBytes = it }
+        val cb = scratchCurBytes?.takeIf { it.size == n } ?: ByteArray(n).also { scratchCurBytes = it }
+        prev.get(0, 0, pb)
+        cur.get(0, 0, cb)
+        if (BandFlicker.correct(pb, cb, w, h, linesAreColumns) == null) return cur
+        val out = Mat(h, w, CvType.CV_8UC1)
+        out.put(0, 0, cb)
+        cur.release()
+        deflickeredFrames++
+        return out
+    }
+
+    /**
+     * The motion floor for this difference: [MIN_MOTION_DIFF], raised to [NOISE_FLOOR_K] times
+     * the difference's median when the sensor is noisy (high gain at night). Most of any frame
+     * is still, so the median difference IS the noise; a ball differs by tens of grey levels.
+     */
+    private fun noiseFloor(diff: Mat): Double {
+        val hist = Mat()
+        try {
+            Imgproc.calcHist(listOf(diff), MatOfInt(0), Mat(), hist, MatOfInt(256), MatOfFloat(0f, 256f))
+            val half = diff.rows().toDouble() * diff.cols() / 2
+            var acc = 0.0
+            for (v in 0 until 256) {
+                acc += hist.get(v, 0)[0]
+                if (acc >= half) return max(MIN_MOTION_DIFF, NOISE_FLOOR_K * (v + 0.5)).coerceAtMost(MAX_NOISE_FLOOR)
+            }
+            return MIN_MOTION_DIFF
+        } finally {
+            hist.release()
+        }
+    }
+
+    /*
+     * A DARK SCENE, A DIMMER BALL. Everything that moves differs from what it covers by a share of
+     * the light. Under simulated floodlights 40 % darker than day, the far ball's difference fell
+     * below the following cap of 22 (Otsu sat around it) and made no blob at all from 270 ms
+     * before the stumps: the 30 fps yorker read 83 km/h for 95 (2026-11-29). So in a dark frame
+     * the floor and the cap come down with the light, never below half; at [BRIGHT_SCENE_MEAN]
+     * and above — every daylight bench clip (132-168) — the scale is exactly 1. The noise floor
+     * still applies on top, so the threshold never drops into the sensor's noise.
+     */
+    private fun darkScale(): Double = if (!nightHandling || !darkBoost) 1.0 else (sceneMean / BRIGHT_SCENE_MEAN).coerceIn(MIN_DARK_SCALE, 1.0)
+
+    /** Mean of every 16th pixel of every 8th row: the scene's brightness, cheaply. */
+    private fun sampledMean(luma: ByteArray, width: Int, height: Int, rowStride: Int): Double {
+        var sum = 0L
+        var n = 0
+        var y = 0
+        while (y < height) {
+            val base = y * rowStride
+            var x = 0
+            while (x < width && base + x < luma.size) { sum += luma[base + x].toInt() and 0xff; n++; x += 16 }
+            y += 8
+        }
+        return if (n == 0) 255.0 else sum.toDouble() / n
+    }
 
     private class Presence(val fraction: Double, val cx: Double, val cy: Double)
 
@@ -1281,7 +1395,7 @@ class OpenCvBallTracker(
         val bgRoi = Mat(bg, roi)
         try {
             Core.absdiff(curRoi, bgRoi, diff)
-            Imgproc.threshold(diff, fg, MIN_MOTION_DIFF, 255.0, Imgproc.THRESH_BINARY)
+            Imgproc.threshold(diff, fg, motionFloor, 255.0, Imgproc.THRESH_BINARY)
             val on = Core.countNonZero(fg)
             // Fraction of the ORIGINAL box (not the padded one) that is occupied now.
             val fraction = on.toDouble() / max(1, box.width * box.height)
@@ -1311,7 +1425,7 @@ class OpenCvBallTracker(
         val still = Mat()
         try {
             Core.absdiff(gray, bg8, diff)
-            Imgproc.threshold(diff, still, MIN_MOTION_DIFF, 255.0, Imgproc.THRESH_BINARY_INV)
+            Imgproc.threshold(diff, still, motionFloor, 255.0, Imgproc.THRESH_BINARY_INV)
             val rate = if (backgroundFrames < BACKGROUND_WARMUP_FRAMES) 0.5 else BACKGROUND_LEARN_RATE
             Imgproc.accumulateWeighted(gray, bg, rate, still)
             bg.convertTo(bg8, CvType.CV_8U)
@@ -1400,6 +1514,39 @@ class OpenCvBallTracker(
                 return ok
             }
         }
+
+        /**
+         * Night handling ([deflicker], [noiseFloor]) on. Off only for the scoreboard's
+         * before/after comparison (`BENCH_OLD_NIGHT`).
+         */
+        @Volatile
+        var nightHandling = true
+
+        /**
+         * DARK BOOST — OFF until real night footage decides. In a dark frame it lowers the motion
+         * floor and following cap with the light ([darkScale]) and lets a confirmed track accept a
+         * tiny blob after a big one ([AREA_QUANTUM]). On the simulated night (2026-11-29) it took the
+         * 4K yorker from 88 / 83 to 97 / 94 km/h at 60 / 30 fps and night recall from ~45 % to ~80 %;
+         * but on the 464 px WhatsApp net clips it let compression noise in (net03 137 km/h, net08
+         * 130, a daylight net01 turned "+8.9°") and lost 1-2 deliveries. Bench: `BENCH_DARK_BOOST=1`.
+         */
+        @Volatile
+        var darkBoost = false
+
+        /** Motion floor = this × the median frame difference, when that beats [MIN_MOTION_DIFF]. */
+        const val NOISE_FLOOR_K = 5.0
+
+        /** Never above this: a floor this high would erase a far ball too. */
+        const val MAX_NOISE_FLOOR = 30.0
+
+        /** Frames at least this bright (mean grey) keep the full floor and cap; darker ones lower both in proportion. */
+        const val BRIGHT_SCENE_MEAN = 130.0
+
+        /** ...but never below this share of them. */
+        const val MIN_DARK_SCALE = 0.5
+
+        /** Added to both sizes before a confirmed track compares them: a blob of 1-3 units is mostly rounding. */
+        const val AREA_QUANTUM = 2.0
 
         /** Below this a candidate is sensor noise; above it, it is a person or a shadow. */
         const val MIN_AREA_PX = 14.0

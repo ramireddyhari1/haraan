@@ -31,7 +31,17 @@ import kotlin.math.pow
  *
  * WHICH PHONES. Only those whose camera offers MANUAL_SENSOR, which is most mid-range and up
  * and many budget ones. Without it the camera stays fully automatic and nothing changes.
- * Nothing here touches frame rate: the frame duration is pinned at the session's 30 fps.
+ *
+ * FRAME RATE. With auto-exposure off, the frame duration this sends IS the frame rate. It was a
+ * constant 33.3 ms, so a camera bound at 60 fps fell to 30 the moment this took over — which by
+ * day often never happened (bright sun already gives a fast shutter) and at night always did,
+ * ~1.5 s after binding, after the frame-rate meter had already read 60. It now follows the rate
+ * the camera was bound at ([attach]), and the shutter can never be longer than one frame of it.
+ *
+ * FLICKER. Lights on 50 Hz mains pulse at 100 Hz; with auto-exposure off the camera's own
+ * anti-banding is off too. The camera's flicker reading ([sceneFlicker]) is kept from the auto
+ * phase and shown in the readout; the bands themselves are taken out of the picture before the
+ * ball tracker compares frames (vision/BandFlicker), which keeps the fast shutter the ball needs.
  */
 @androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
 class ShutterControl {
@@ -44,6 +54,7 @@ class ShutterControl {
             val iso = result.get(CaptureResult.SENSOR_SENSITIVITY) ?: return
             autoExposureNs = t
             autoIso = iso
+            result.get(CaptureResult.STATISTICS_SCENE_FLICKER)?.let { sceneFlicker = it }
             autoConverged = result.get(CaptureResult.CONTROL_AE_STATE) == CameraMetadata.CONTROL_AE_STATE_CONVERGED
         }
     }
@@ -54,6 +65,13 @@ class ShutterControl {
     @Volatile private var autoExposureNs = 0L
     @Volatile private var autoIso = 0
     @Volatile private var autoConverged = false
+
+    /** The camera's reading of light flicker while it metered: NONE, 50 Hz or 60 Hz (CameraMetadata). */
+    @Volatile var sceneFlicker: Int = CameraMetadata.STATISTICS_SCENE_FLICKER_NONE
+        private set
+
+    /** One frame at the rate the camera was bound at; see FRAME RATE above. */
+    private var frameDurationNs = DEFAULT_FRAME_DURATION_NS
 
     private var control: Camera2CameraControl? = null
     private var exposureRange: android.util.Range<Long>? = null
@@ -70,8 +88,13 @@ class ShutterControl {
     @Volatile var status: String = "—"
         private set
 
-    /** The bound camera. Reads whether it can be driven by hand; leaves it automatic if not. */
-    fun attach(camera: androidx.camera.core.Camera) {
+    /**
+     * The bound camera, at [fps] (the rate it was bound at). Reads whether it can be driven by
+     * hand; leaves it automatic if not.
+     */
+    fun attach(camera: androidx.camera.core.Camera, fps: Int = 30) {
+        frameDurationNs = frameDurationFor(fps)
+        sceneFlicker = CameraMetadata.STATISTICS_SCENE_FLICKER_NONE
         // A rebind keeps the same camera, and with it any hand-set exposure from before:
         // start from automatic so there is something to meter.
         runCatching { Camera2CameraControl.from(camera.cameraControl).clearCaptureRequestOptions() }
@@ -140,16 +163,17 @@ class ShutterControl {
         val er = exposureRange ?: return
         val ir = isoRange ?: return
         val isoCap = minOf(ir.upper, MAX_ISO).coerceAtLeast(ir.lower)
-        total = total.coerceIn(er.lower.toDouble() * ir.lower, MAX_SHUTTER_NS.toDouble() * isoCap)
+        val longest = longestShutterNs(frameDurationNs)
+        total = total.coerceIn(er.lower.toDouble() * ir.lower, longest.toDouble() * isoCap)
         var t = maxOf(FAST_SHUTTER_NS.toDouble(), total / isoCap)
-        t = t.coerceIn(er.lower.toDouble(), minOf(er.upper, MAX_SHUTTER_NS).toDouble())
+        t = t.coerceIn(er.lower.toDouble(), minOf(er.upper, longest).toDouble())
         shutterNs = t.toLong()
         iso = (total / t).toInt().coerceIn(ir.lower, isoCap)
         val options = CaptureRequestOptions.Builder()
             .setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_OFF)
             .setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, shutterNs)
             .setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, iso)
-            .setCaptureRequestOption(CaptureRequest.SENSOR_FRAME_DURATION, FRAME_DURATION_NS)
+            .setCaptureRequestOption(CaptureRequest.SENSOR_FRAME_DURATION, frameDurationNs)
             .build()
         runCatching { c.setCaptureRequestOptions(options) }
             .onFailure {
@@ -158,16 +182,28 @@ class ShutterControl {
                 status = "auto (manual refused)"
                 return
             }
-        status = "1/${1_000_000_000L / shutterNs} s · ISO $iso"
+        status = "1/${1_000_000_000L / shutterNs} s · ISO $iso · ${1_000_000_000L / frameDurationNs} fps" + flickerNote()
         if (why != null) Log.i(ANALYSIS_TAG, "shutter: $status ($why)")
     }
 
-    private companion object {
+    private fun flickerNote(): String = when (sceneFlicker) {
+        CameraMetadata.STATISTICS_SCENE_FLICKER_50HZ -> " · 50 Hz lights"
+        CameraMetadata.STATISTICS_SCENE_FLICKER_60HZ -> " · 60 Hz lights"
+        else -> ""
+    }
+
+    internal companion object {
         /** 1/1000 s: a 120 km/h ball moves 3 cm, a quarter of its own width at 6 m. */
         const val FAST_SHUTTER_NS = 1_000_000L
-        /** Never longer than a frame at 30 fps. */
+        /** Never longer than a frame at 30 fps, whatever the rate. */
         const val MAX_SHUTTER_NS = 33_000_000L
-        const val FRAME_DURATION_NS = 33_333_333L
+        const val DEFAULT_FRAME_DURATION_NS = 33_333_333L
+
+        /** One frame at [fps]; anything outside 1..240 is treated as 30. */
+        fun frameDurationFor(fps: Int): Long = if (fps in 1..240) 1_000_000_000L / fps else DEFAULT_FRAME_DURATION_NS
+
+        /** The longest shutter a frame of [frameDurationNs] allows: 95 % of it (readout needs the rest), and never past 1/30 s. */
+        fun longestShutterNs(frameDurationNs: Long): Long = minOf(MAX_SHUTTER_NS, frameDurationNs * 95 / 100)
         /** Above this, a budget sensor's noise survives the blur and starts to look like motion. */
         const val MAX_ISO = 1600
         const val SETTLE_MS = 1_500L

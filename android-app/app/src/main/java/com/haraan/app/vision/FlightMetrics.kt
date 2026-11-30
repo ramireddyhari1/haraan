@@ -189,7 +189,8 @@ data class FlightMetrics(
              * is lowest on the screen where it meets them. On a 4K yorker the first sighting in
              * the outline put the line 80 ms early — a tenth off the speed.
              */
-            val at = inside.maxByOrNull { it.y } ?: return arrivingAt(run, base, span, base.y - tall - ballMargin * frameAspect)
+            val at = inside.maxByOrNull { it.y }
+                ?: return arrivingAt(run, base, span, base.y - tall - ballMargin * frameAspect, base.y + ballMargin * frameAspect)
             /*
              * ...AND IT CAME DOWN TO THERE. A ball rising off a good length comes into the
              * outline from BELOW it in the picture, metres short of the line: pinned there, a
@@ -209,12 +210,27 @@ data class FlightMetrics(
          * km/h pitching mid-pitch, for ~67 pitching at the stumps. When its last sightings
          * come steadily down the picture onto the stumps' line, the moment it reaches their
          * top is carried forward from them — a few frames at most.
+         *
+         * ...OR ITS SIDE. A yorker can be lost already level with the stumps but a hair wide of
+         * their outline, still closing in: under simulated floodlight flicker (2026-11-28) the 4K
+         * yorker's last point was 0.4 px outside it, the arrival was missed, and the fit drifted
+         * from 98 to 70 km/h pitching 4.6 m up. The arrival is the moment the steady motion takes
+         * it inside the outline — down past the top AND across into the width — and never for a
+         * ball moving away from the stumps across the picture.
          */
-        private fun arrivingAt(run: List<BallSighting>, base: Point2, span: Double, topY: Double): Double? {
+        private fun arrivingAt(run: List<BallSighting>, base: Point2, span: Double, topY: Double, bottomY: Double): Double? {
             if (run.size < ARRIVE_FIT_POINTS) return null
-            val tail = run.takeLast(ARRIVE_FIT_POINTS)
-            // Coming steadily down the picture, every step.
-            if (tail.zipWithNext().any { (a, b) -> b.y <= a.y || b.timestampMs <= a.timestampMs }) return null
+            /*
+             * The last stretch of FLIGHT TIME, not the last few points: four points are 100 ms at
+             * 30 fps but 25 ms at 120, too short to read a sideways speed from — the 120 fps
+             * yorker's carry then landed far past the stumps and read 80 km/h for 98.
+             */
+            val lastTs = run.last().timestampMs
+            val tail = run.takeLastWhile { lastTs - it.timestampMs <= ARRIVE_FIT_WINDOW_MS }
+                .let { if (it.size >= ARRIVE_FIT_POINTS) it else run.takeLast(ARRIVE_FIT_POINTS) }
+            // Coming steadily down the picture: never back up by more than a pixel's jitter, and down overall.
+            if (tail.zipWithNext().any { (a, b) -> b.y < a.y - ARRIVE_Y_JITTER || b.timestampMs <= a.timestampMs }) return null
+            if (tail.last().y <= tail.first().y) return null
             val t0 = tail.first().timestampMs.toDouble()
             fun slope(v: (BallSighting) -> Double): Pair<Double, Double> {
                 val n = tail.size
@@ -227,16 +243,34 @@ data class FlightMetrics(
             val (kx, cx) = slope { it.x.toDouble() }
             if (ky <= 0) return null
             val last = tail.last()
-            if (last.y >= topY) return null
-            val atMs = (topY - cy) / ky
-            val ahead = atMs - (last.timestampMs - t0)
+            val lastMs = (last.timestampMs - t0).toDouble()
+            val half = span * 1.1
+            // When it comes down past their top (now, if it already has).
+            val downMs = if (last.y >= topY) lastMs else (topY - cy) / ky
+            // When it comes across into their width (now, if it already is) — only if heading in.
+            val off = last.x - base.x
+            val acrossMs = when {
+                kotlin.math.abs(off) <= half -> lastMs
+                kx == 0.0 || (kx > 0) == (off > 0) -> return null
+                // From the last REAL point at the fitted speed, not from the fitted line: at 30 fps
+                // the line through four points already sat inside while the ball itself was still
+                // 0.4 px out, and the arrival came out "in the past" and was refused (IMG_6056, dimmed).
+                else -> lastMs + (base.x + kotlin.math.sign(off) * half - last.x) / kx
+            }
+            val atMs = maxOf(downMs, acrossMs)
+            val ahead = atMs - lastMs
             if (ahead <= 0 || ahead > MAX_ARRIVE_AHEAD_MS) return null
-            // ...and on their line when it gets there.
-            if (kotlin.math.abs(kx * atMs + cx - base.x) > span * 1.1) return null
+            // ...and inside their outline when it gets there: not past their foot, not wide.
+            if (ky * atMs + cy > bottomY) return null
+            if (kotlin.math.abs(kx * atMs + cx - base.x) > half * 1.0001) return null
             return t0 + atMs
         }
 
         private const val ARRIVE_FIT_POINTS = 4
+        /** The stretch of flight the arrival is carried from: about four frames at 30 fps. */
+        private const val ARRIVE_FIT_WINDOW_MS = 100L
+        /** A step back up the picture smaller than this is a sighting's jitter (about a pixel), not a rise. */
+        private const val ARRIVE_Y_JITTER = 0.001f
         /** About three frames at 30 a second: past that it is a guess, not a carry. */
         private const val MAX_ARRIVE_AHEAD_MS = 110.0
 

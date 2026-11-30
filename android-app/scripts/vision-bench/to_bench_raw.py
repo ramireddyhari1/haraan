@@ -6,14 +6,23 @@ OUT.idx holds one line per written frame: "<frame index> <presentation time ms>"
 times are the file's own — an iPhone 120 fps clip opens at 60 — never count/duration.
 
 usage: python to_bench_raw.py SRC OUT [FROM TO]
+       python to_bench_raw.py SRC OUT --ranges 1300-1499,2150-2349,...
+
+--ranges writes only those frame windows into one raw (the .idx keeps each frame's index in
+the video, which is all the scoreboard reads), so a long net session costs a few hundred MB
+instead of ~8 GB.
 """
 import sys
 import cv2
 import numpy as np
 
 src, out = sys.argv[1], sys.argv[2]
-first = int(sys.argv[3]) if len(sys.argv) > 3 else 0
-last = int(sys.argv[4]) if len(sys.argv) > 4 else 10**9
+if len(sys.argv) > 4 and sys.argv[3] == "--ranges":
+    ranges = [tuple(int(v) for v in r.split("-")) for r in sys.argv[4].split(",")]
+else:
+    ranges = [(int(sys.argv[3]) if len(sys.argv) > 3 else 0, int(sys.argv[4]) if len(sys.argv) > 4 else 10**9)]
+first = min(a for a, _ in ranges)
+last = max(b for _, b in ranges)
 
 cap = cv2.VideoCapture(src)
 if not cap.isOpened():
@@ -25,7 +34,7 @@ with open(out, "wb") as raw, open(out + ".idx", "w") as idx:
         if not ok:
             break
         ms = cap.get(cv2.CAP_PROP_POS_MSEC)
-        if i >= first:
+        if any(a <= i <= b for a, b in ranges):
             h, w = frame.shape[:2]
             if w > h:  # stored sideways and not turned by the reader
                 frame = cv2.rotate(frame, cv2.ROTATE_90_CLOCKWISE)

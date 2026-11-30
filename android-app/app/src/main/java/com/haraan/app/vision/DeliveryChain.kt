@@ -51,7 +51,7 @@ class DeliveryChain(
     private val wickets = WicketTracker()
     private val ball = OpenCvBallTracker().also { it.setDetail(ballDetail) }
     private val ballStep = BallStep(ball, keepLooking = !resetAfterCall)
-    private val camera = focalFw?.let { CameraIntrinsics(it, "lens calibration") } ?: CameraIntrinsics(ASSUMED_FOCAL_FW, "assumed")
+    private val camera = focalFw?.let { CameraIntrinsics(it, "lens calibration") } ?: CameraIntrinsics(ASSUMED_FOCAL_FW, "assumed", assumed = true)
     private val still = FrameMotion(0f, 0f, 1f, 0f, 30, 32)
     private val nearEnd = BowlersEndFilter()
     private val steadyLock = SteadyWicket()
@@ -91,13 +91,29 @@ class DeliveryChain(
         set(value) { ball.debug = value }
 
     /** A warm-up frame: the stumps alone, every one, before the ball is looked for. */
-    fun warm(y: ByteArray, u: ByteArray, ts: Long) = feedStumps(y, u, ts)
+    fun warm(y: ByteArray, u: ByteArray, ts: Long) {
+        deflicker(y, u)
+        feedStumps(y, u, ts)
+    }
+
+    /** Floodlight bands out of this frame before the stumps or the ball see it ([FrameDeflicker]). */
+    private val flicker = FrameDeflicker()
+
+    /** Frames whose floodlight bands were taken out, for the scoreboard. */
+    val deflickeredFrames: Int get() = flicker.corrected
+
+    private fun deflicker(y: ByteArray, u: ByteArray) {
+        if (!OpenCvBallTracker.nightHandling) return
+        val cw = ClipFrames.SENSOR_W / 2
+        flicker.process(y, ClipFrames.SENSOR_W, ClipFrames.SENSOR_H, ClipFrames.SENSOR_W, u, cw, ClipFrames.SENSOR_H / 2, cw, 1)
+    }
 
     /** Whether the stumps are held well enough to build the corridor the ball is searched in. */
     fun readyToTrack(): Boolean = deliveryCorridor(steadyLock.value() ?: lock, camera, ClipFrames.UPRIGHT_W, aspect) != null
 
     /** One analysed frame. Returns the deliveries called on it (usually none, at most two). */
     fun frame(y: ByteArray, u: ByteArray, ts: Long): List<CalledDelivery> {
+        deflicker(y, u)
         // Stumps thirty a second until confirmed, then ten a second. Stumps do not move:
         // every frame of a 120 fps clip was a fifth of the whole wait.
         if (ts - lastStumpsMs >= if (lock?.state == WicketTrackState.CONFIRMED) STUMPS_EVERY_MS else STUMPS_SEARCH_EVERY_MS) {
@@ -129,6 +145,12 @@ class DeliveryChain(
     val currentLock: WicketLock? get() = lock
     val currentCorridor: FloatArray? get() = ballStep.corridor
 
+    /**
+     * Bench: what the ball DETECTOR proposed on frame [ts], before any tracking — empty when
+     * that frame never reached the candidate step. Detector recall is scored from this.
+     */
+    fun ballCandidatesAt(ts: Long): List<Point2> = if (ball.lastCandidatesMs == ts) ball.lastCandidates else emptyList()
+
     /** The ball tracker's current track, for the scoreboard. */
     fun ballTrack(): List<BallSighting> = ball.track()
 
@@ -158,10 +180,23 @@ class DeliveryChain(
         stumpsNs += System.nanoTime() - t0
     }
 
+    /** Bench only: move / rescale the bowler's stumps before the ground is solved, to measure how much the speed leans on them. */
+    internal var nearShiftFw = 0.0
+    internal var nearSpanScale = 1.0
+    /** Bench only: the batter's stumps' span rescaled, and the track's last this-many ms dropped, before the fit. */
+    internal var farSpanScale = 1.0
+    internal var dropTailMs = 0L
+
     /** A called delivery, fitted in 3D through the ground the stumps give; null when too short. */
-    private fun call(track: List<BallSighting>, lock: WicketLock, calledMs: Long): CalledDelivery? {
+    private fun call(fullTrack: List<BallSighting>, fullLock: WicketLock, calledMs: Long): CalledDelivery? {
+        val track = if (dropTailMs > 0 && fullTrack.isNotEmpty()) fullTrack.filter { it.timestampMs <= fullTrack.last().timestampMs - dropTailMs } else fullTrack
+        val lock = if (farSpanScale == 1.0) fullLock else fullLock.anchor.let { a ->
+            val mx = (a.baseLeft.x + a.baseRight.x) / 2
+            fullLock.copy(anchor = a.copy(baseLeft = Point2(mx + (a.baseLeft.x - mx) * farSpanScale, a.baseLeft.y), baseRight = Point2(mx + (a.baseRight.x - mx) * farSpanScale, a.baseRight.y)))
+        }
         if (track.size < FlightEnd.MIN_FLIGHT_POINTS) return null
-        val ground = PitchGround.best(lock, camera, ClipFrames.UPRIGHT_W, ClipFrames.UPRIGHT_H, tilt = tilt, bowlersEnd = bowlersEnd)
+        val near = bowlersEnd?.let { b -> if (nearShiftFw == 0.0 && nearSpanScale == 1.0) b else b.copy(base = Point2(b.base.x + nearShiftFw, b.base.y), spanFw = b.spanFw * nearSpanScale) }
+        val ground = PitchGround.best(lock, camera, ClipFrames.UPRIGHT_W, ClipFrames.UPRIGHT_H, tilt = tilt, bowlersEnd = near)
             ?.pitchCamera(ClipFrames.UPRIGHT_W, ClipFrames.UPRIGHT_H)
         val m = ground?.let { FlightMetrics.of(track, aspect, quad = null, wicket = lock, ground = it, ball = ballType ?: BallDrag.LEATHER) }
         val f = m?.flight3d

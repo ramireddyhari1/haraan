@@ -147,5 +147,9 @@ data class VisionDiagnostics(
     val rejectedStationary: Int = 0,
     val rejectedCluster: Int = 0,
     val trackingState: String = "LOST",
+    /** Frames whose floodlight flicker bands were taken out ([BandFlicker]). */
+    val deflickeredFrames: Int = 0,
+    /** The last frame's motion floor in grey levels: 12 by day, higher on a noisy night sensor. */
+    val motionFloor: Double = 12.0,
 )
 

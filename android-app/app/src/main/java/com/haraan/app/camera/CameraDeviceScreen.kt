@@ -1079,6 +1079,8 @@ private fun CameraMode(
     val deviceRoll by rememberDeviceRoll(enabled = showAdminPanel)
     /** Holds the shutter fast while filming; see [ShutterControl]. */
     val shutter = remember { ShutterControl() }
+    /** Takes floodlight flicker bands out of each analysed frame before stumps and ball see it. */
+    val liveFlicker = remember { com.haraan.app.vision.FrameDeflicker() }
     // The phone's own gravity says nothing about footage another camera took.
     if (videoFeed == null) rememberDeviceTiltFeed()
 
@@ -1511,6 +1513,14 @@ private fun CameraMode(
                         val out = chromaScratch?.takeIf { it.size == n } ?: ByteArray(n).also { chromaScratch = it }
                         ub.get(out)
                         out
+                    }
+                    // Night: floodlight bands out before anything compares frames (vision/BandFlicker).
+                    if (com.haraan.app.vision.OpenCvBallTracker.nightHandling) {
+                        liveFlicker.process(
+                            bytes, image.width, image.height, plane.rowStride,
+                            chroma, image.width / 2, image.height / 2,
+                            uPlane?.rowStride ?: 0, uPlane?.pixelStride ?: 1,
+                        )
                     }
 
                     /*
@@ -2799,6 +2809,7 @@ private fun CameraMode(
                         extraRows = listOf(
                             "ground" to groundSummary(wicketLock, cameraIntrinsics, uprightWidthPx, uprightAspect),
                             "shutter" to shutter.status,
+                            "flicker fixed" to "${liveFlicker.corrected} frames",
                             "ball res" to "×%.1f".format(vision.detail()),
                         ),
                         camera = cameraIntrinsics,
@@ -6521,7 +6532,7 @@ private fun bindCamera(
                     "camera bound ($videoQuality): ${sizeName(rung.quality)} at ${rung.fps} fps (${if (listed) "listed" else "not listed — timing it"}), supported " +
                         b.second.cameraInfo.supportedFrameRateRanges.joinToString(),
                 )
-                shutter.attach(b.second)
+                shutter.attach(b.second, rung.fps)
                 analysis?.let { onReady(b.first, it, rung.fps, sizeName(rung.quality)) }
                 meter?.onMeasured = { measured ->
                     ContextCompat.getMainExecutor(context).execute {
@@ -6537,7 +6548,7 @@ private fun bindCamera(
             // Nothing on the ladder bound: whatever the camera will do, rather than no camera.
             val any = bindWith(null, Quality.FHD, exact = false) ?: return
             android.util.Log.i(ANALYSIS_TAG, "camera bound ($videoQuality): no ladder step bound; camera's own default")
-            shutter.attach(any.second)
+            shutter.attach(any.second, 30)
             analysis?.let { onReady(any.first, it, 30, "1080p") }
         }
         climb(0)
