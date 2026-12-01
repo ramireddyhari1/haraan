@@ -4,6 +4,9 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
@@ -11,7 +14,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -21,28 +23,57 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.CardMembership
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.FastForward
+import androidx.compose.material.icons.outlined.LocalOffer
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.SlowMotionVideo
+import androidx.compose.material.icons.outlined.TrackChanges
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.AutoGraph
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.ConfirmationNumber
+import androidx.compose.material.icons.outlined.EmojiEvents
+import androidx.compose.material.icons.outlined.EventAvailable
+import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Scoreboard
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.SportsCricket
+import androidx.compose.material.icons.outlined.Stadium
+import androidx.compose.material.icons.outlined.SupportAgent
+import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -51,11 +82,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -73,92 +110,70 @@ import com.haraan.app.data.membership.PlanFeature
 import com.haraan.app.ui.Feel
 import com.haraan.app.ui.pressable
 import com.haraan.app.ui.theme.HaraanColors
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
- * The material a plan is made of. Free (and any paid plan the app has no mark for) is slate on
- * white; Pro is Haraan navy on white; Hero is onyx through and through with gold. Switching plans
- * springs every one of these, so the panel reads as one object changing, not a card swapped out.
+ * What a plan's member card is made of. Free is pale card stock with slate engraving; Pro is
+ * Haraan navy with silver-blue engraving; Hero is onyx with gold. The engraving is a guilloché
+ * rosette — the security pattern on banknotes and old club cards — drawn, not an image.
  */
 @Immutable
-private data class PlanPalette(
-    val band: List<Color>,
-    val body: Color,
-    val text: Color,
-    val sub: Color,
-    val muted: Color,
-    val rule: Color,
-    val accent: Color,
+private data class CardStock(
+    val base: List<Color>,
+    val engrave: Color,
+    val ink: Color,
+    val soft: Color,
+    val foil: Color,
     val edge: Color,
     val shadow: Color,
+    /** The plan's colour on the white page below the card. */
+    val accent: Color,
 )
 
-private val SlatePalette = PlanPalette(
-    band = listOf(Color(0xFF4A5A70), Color(0xFF2C3849), Color(0xFF161D29)),
-    body = HaraanColors.Surface,
-    text = HaraanColors.TextPrimary,
-    sub = HaraanColors.TextSecondary,
-    muted = Color(0xFFB4BFCC),
-    rule = HaraanColors.Hairline,
-    accent = HaraanColors.EventsBlue,
-    edge = HaraanColors.BorderLight,
+private val FreeStock = CardStock(
+    base = listOf(Color(0xFFFBFCFE), Color(0xFFEEF2F7), Color(0xFFE2E8F0)),
+    engrave = Color(0xFF64748B).copy(alpha = 0.13f),
+    ink = HaraanColors.TextPrimary,
+    soft = HaraanColors.TextSecondary,
+    foil = HaraanColors.TextPrimary,
+    edge = Color(0xFFD5DCE6),
     shadow = Color(0xFF0F172A),
+    accent = HaraanColors.EventsBlue,
 )
 
-private val ProPalette = SlatePalette.copy(
-    band = MemberTierStyles.Pro.band,
-    accent = Color(0xFF2563EB),
-    edge = MemberTierStyles.Pro.rim,
+private val ProStock = CardStock(
+    base = MemberTierStyles.Pro.band,
+    engrave = MemberTierStyles.Pro.metal.copy(alpha = 0.16f),
+    ink = Color.White,
+    soft = Color.White.copy(alpha = 0.62f),
+    foil = MemberTierStyles.Pro.metal,
+    edge = Color.White.copy(alpha = 0.10f),
     shadow = Color(0xFF102A66),
+    accent = Color(0xFF1E40AF),
 )
 
-private val HeroPalette = PlanPalette(
-    band = MemberTierStyles.Hero.band,
-    body = Color(0xFF14120E),
-    text = Color(0xFFF5F2EC),
-    sub = Color(0xFFA39C92),
-    muted = Color(0xFF59534B),
-    rule = Color(0x17FFFFFF),
-    accent = Color(0xFFD9AE55),
-    edge = Color(0xFF4A3A1C),
-    shadow = Color(0xFF000000),
+private val HeroStock = CardStock(
+    base = MemberTierStyles.Hero.band,
+    engrave = MemberTierStyles.Hero.metal.copy(alpha = 0.17f),
+    ink = Color(0xFFF7F2E8),
+    soft = Color(0xFFF7F2E8).copy(alpha = 0.58f),
+    foil = MemberTierStyles.Hero.metal,
+    edge = MemberTierStyles.Hero.metal.copy(alpha = 0.22f),
+    shadow = Color.Black,
+    accent = MemberTierStyles.Hero.accent,
 )
+
+private fun stockOf(tier: MemberTier): CardStock = when (tier) {
+    MemberTier.PRO -> ProStock
+    MemberTier.HERO -> HeroStock
+    MemberTier.REGULAR -> FreeStock
+}
 
 private fun tierOf(plan: CataloguePlan): MemberTier =
     if (plan.rank > 0) MemberTier.fromBadge(plan.code) else MemberTier.REGULAR
-
-private fun paletteOf(tier: MemberTier): PlanPalette = when (tier) {
-    MemberTier.PRO -> ProPalette
-    MemberTier.HERO -> HeroPalette
-    MemberTier.REGULAR -> SlatePalette
-}
-
-/** Every colour of the palette, sprung toward [target] together. */
-@Composable
-private fun animatePalette(target: PlanPalette): PlanPalette {
-    val spec = spring<Color>(stiffness = Spring.StiffnessMediumLow)
-    return PlanPalette(
-        band = target.band.mapIndexed { i, color -> animateColorAsState(color, spec, label = "band$i").value },
-        body = animateColorAsState(target.body, spec, label = "body").value,
-        text = animateColorAsState(target.text, spec, label = "text").value,
-        sub = animateColorAsState(target.sub, spec, label = "sub").value,
-        muted = animateColorAsState(target.muted, spec, label = "muted").value,
-        rule = animateColorAsState(target.rule, spec, label = "rule").value,
-        accent = animateColorAsState(target.accent, spec, label = "accent").value,
-        edge = animateColorAsState(target.edge, spec, label = "edge").value,
-        shadow = animateColorAsState(target.shadow, spec, label = "shadow").value,
-    )
-}
-
-/** The lit top edge of a dark surface — it reads as a physical object catching light. */
-private fun Modifier.edgeLight(alpha: Float = 0.16f): Modifier = drawWithContent {
-    drawContent()
-    drawLine(
-        brush = Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = alpha), Color.Transparent)),
-        start = Offset(0f, 0.5f),
-        end = Offset(size.width, 0.5f),
-        strokeWidth = 1.dp.toPx(),
-    )
-}
 
 /** "₹99" + "/month", "₹0" for the free plan, or null when the plan isn't on sale at [interval]. */
 private fun priceOf(plan: CataloguePlan, interval: String): Pair<String, String?>? {
@@ -167,11 +182,21 @@ private fun priceOf(plan: CataloguePlan, interval: String): Pair<String, String?
     return MembershipFormat.rupees(price.amountPaise) to MembershipFormat.perInterval(price.interval)
 }
 
+/** The one date printed on the member's own card, as a card would print it. Null when there's none. */
+private fun cardFact(m: Membership): Pair<String, String>? {
+    if (m.attention == "payment_failed") return "STATUS" to "Paused"
+    val sub = m.subscription ?: return null
+    return when {
+        sub.provider == "admin" -> MembershipFormat.date(sub.endsAt)?.let { "VALID TILL" to it }
+        sub.cancelAtPeriodEnd -> MembershipFormat.date(sub.endsAt)?.let { "ENDS" to it }
+        else -> MembershipFormat.date(sub.renewsAt)?.let { "RENEWS" to it }
+    }
+}
+
 /**
- * The plans as one control and one panel. Tap a plan and the switcher's pill slides to it, the
- * panel's material changes to that plan's, and each line's value turns over in place — so the
- * difference between plans is something you watch happen. Every name, figure and price is the
- * server's; a plan that isn't on sale says so once.
+ * The plans as a hand of member cards: swipe (or tap a name) and the next card turns into place,
+ * the page below takes on that plan's colour, and every benefit line turns over to that plan's
+ * figure. Every name, figure and price is the server's.
  */
 @Composable
 fun PlanShowcase(
@@ -181,6 +206,8 @@ fun PlanShowcase(
     signedIn: Boolean,
     selectedCode: String?,
     onSelect: (String) -> Unit,
+    holderName: String?,
+    terms: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (plans.isEmpty()) return
@@ -189,114 +216,194 @@ fun PlanShowcase(
     val currentCode = membership?.plan?.code ?: plans.firstOrNull { it.isCurrent }?.code
     val isCurrent = membership != null && selected.code == currentCode
 
-    // The member's own plan follows their real standing — a paused plan is shown plain, never in
-    // its premium material. Any other plan wears its own.
-    val tier = if (isCurrent) MemberTier.planOf(membership) else tierOf(selected)
-    val palette = animatePalette(paletteOf(tier))
+    val pager = rememberPagerState(initialPage = selectedIndex) { plans.size }
+    val view = LocalView.current
+
+    // A swipe settles on a card → that plan is the selection.
+    LaunchedEffect(pager.settledPage) {
+        val code = plans.getOrNull(pager.settledPage)?.code ?: return@LaunchedEffect
+        if (code != selectedCode) {
+            view.performHapticFeedback(Feel.SELECT)
+            onSelect(code)
+        }
+    }
+    // A selection made elsewhere (a name tapped, a locked app icon) → turn to that card.
+    LaunchedEffect(selectedIndex) {
+        if (pager.currentPage != selectedIndex && !pager.isScrollInProgress) pager.animateScrollToPage(selectedIndex)
+    }
+
+    val cardTier = { p: CataloguePlan ->
+        if (membership != null && p.code == currentCode) MemberTier.planOf(membership) else tierOf(p)
+    }
+    val accent by animateColorAsState(
+        stockOf(cardTier(selected)).accent,
+        spring(stiffness = Spring.StiffnessMediumLow),
+        label = "plan-accent",
+    )
 
     Column(modifier.fillMaxWidth()) {
-        PlanSwitcher(
-            plans = plans,
-            selectedIndex = selectedIndex,
-            currentCode = currentCode.takeIf { membership != null },
-            interval = interval,
-            indicator = palette,
-            onSelect = onSelect,
-        )
-        Spacer(Modifier.height(16.dp))
-        PlanPanel(
-            plans = plans,
-            plan = selected,
-            tier = tier,
-            palette = palette,
-            interval = interval,
-            isCurrent = isCurrent,
-            membership = membership,
-            // Compare with what the member has; a guest has nothing to compare with.
-            yours = plans.firstOrNull { it.code == currentCode }?.features?.takeIf { signedIn && membership != null && !isCurrent },
-            afterCancel = MembershipFormat.ctaFor(selected, membership, interval, signedIn) == MembershipFormat.Cta.IncludedAfterCancel,
-        )
+        HorizontalPager(
+            state = pager,
+            contentPadding = PaddingValues(horizontal = 28.dp),
+            pageSpacing = 14.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) { page ->
+            val plan = plans[page]
+            MemberCard(
+                plan = plan,
+                tier = cardTier(plan),
+                interval = interval,
+                isCurrent = membership != null && plan.code == currentCode,
+                membership = membership,
+                holderName = holderName,
+                pager = pager,
+                page = page,
+            )
+        }
+
+        Spacer(Modifier.height(18.dp))
+        PlanNames(plans, selectedIndex, currentCode.takeIf { membership != null }, accent, onSelect)
+
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            Spacer(Modifier.height(18.dp))
+            terms()
+
+            AnimatedVisibility(
+                visible = isCurrent && membership != null,
+                enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                exit = shrinkVertically(spring(stiffness = Spring.StiffnessMedium)) + fadeOut(tween(120)),
+            ) {
+                membership?.let { CurrentPlanDetails(it, accent) }
+            }
+
+            Spacer(Modifier.height(24.dp))
+            Benefits(
+                plans = plans,
+                plan = selected,
+                accent = accent,
+                yours = plans.firstOrNull { it.code == currentCode }?.features?.takeIf { signedIn && membership != null && !isCurrent },
+                afterCancel = MembershipFormat.ctaFor(selected, membership, interval, signedIn) == MembershipFormat.Cta.IncludedAfterCancel,
+            )
+        }
     }
 }
 
-@Composable
-private fun PlanSwitcher(
-    plans: List<CataloguePlan>,
-    selectedIndex: Int,
-    currentCode: String?,
-    interval: String,
-    indicator: PlanPalette,
-    onSelect: (String) -> Unit,
-) {
-    // Prices ride in the switcher only when some paid plan is actually on sale; otherwise every
-    // segment would carry the same non-answer.
-    val showPrices = plans.any { !it.isDefault && MembershipFormat.priceFor(it, interval) != null }
-    val outer = RoundedCornerShape(20.dp)
-    val inner = RoundedCornerShape(16.dp)
+// ─────────────────────────────── The card ───────────────────────────────
 
-    BoxWithConstraints(
+@Composable
+private fun MemberCard(
+    plan: CataloguePlan,
+    tier: MemberTier,
+    interval: String,
+    isCurrent: Boolean,
+    membership: Membership?,
+    holderName: String?,
+    pager: PagerState,
+    page: Int,
+) {
+    val stock = stockOf(tier)
+    val shape = RoundedCornerShape(20.dp)
+    // Light catches the card once as it arrives, then only moves when the card does.
+    val sweep = remember { Animatable(-0.6f) }
+    LaunchedEffect(Unit) { sweep.animateTo(1.6f, tween(1500, delayMillis = 250, easing = FastOutSlowInEasing)) }
+
+    val offsetOf = { (pager.currentPage - page) + pager.currentPageOffsetFraction }
+
+    Box(
         Modifier
             .fillMaxWidth()
-            .height(if (showPrices) 64.dp else 54.dp)
-            .shadow(6.dp, outer, ambientColor = Color(0x140F172A), spotColor = Color(0x1F0F172A))
-            .clip(outer)
-            .background(HaraanColors.Surface)
-            .border(1.dp, HaraanColors.BorderLight, outer)
-            .padding(4.dp),
+            .graphicsLayer {
+                val o = offsetOf().coerceIn(-1f, 1f)
+                rotationY = o * 14f
+                cameraDistance = 14f * density
+                val s = 1f - 0.07f * abs(o)
+                scaleX = s; scaleY = s
+                alpha = 1f - 0.35f * abs(o)
+            }
+            .aspectRatio(1.586f)
+            .shadow(22.dp, shape, ambientColor = stock.shadow.copy(alpha = 0.18f), spotColor = stock.shadow.copy(alpha = 0.38f))
+            .clip(shape)
+            .background(Brush.linearGradient(stock.base, start = Offset.Zero, end = Offset.Infinite))
+            .guilloche(stock.engrave)
+            .drawWithContent {
+                drawContent()
+                // A soft band of light across the laminate, carried by the swipe.
+                val x = (sweep.value + offsetOf() * 0.8f) * size.width
+                val band = size.width * 0.45f
+                drawRect(
+                    Brush.linearGradient(
+                        listOf(Color.Transparent, Color.White.copy(alpha = if (tier == MemberTier.REGULAR) 0.55f else 0.10f), Color.Transparent),
+                        start = Offset(x - band, 0f),
+                        end = Offset(x + band, size.height),
+                    ),
+                )
+            }
+            .border(1.dp, stock.edge, shape)
+            .semantics { contentDescription = "${plan.name} membership card" + if (isCurrent) ", your plan" else "" },
     ) {
-        val slot = maxWidth / plans.size
-        // Near-critically damped, like the bottom nav's pill: it glides and settles, never wobbles.
-        val x by animateDpAsState(
-            targetValue = slot * selectedIndex,
-            animationSpec = spring(dampingRatio = 0.8f, stiffness = 480f),
-            label = "plan-pill-x",
-        )
-        Box(
-            Modifier
-                .offset(x = x)
-                .width(slot)
-                .fillMaxHeight()
-                .shadow(8.dp, inner, ambientColor = indicator.shadow.copy(alpha = 0.25f), spotColor = indicator.shadow.copy(alpha = 0.45f))
-                .clip(inner)
-                .background(Brush.linearGradient(indicator.band))
-                .edgeLight(0.22f),
-        )
-        Row(Modifier.fillMaxSize()) {
-            plans.forEachIndexed { i, plan ->
-                val on = i == selectedIndex
-                val ink by animateColorAsState(if (on) Color.White else HaraanColors.TextPrimary, label = "seg-ink")
-                val soft by animateColorAsState(if (on) Color.White.copy(alpha = 0.72f) else HaraanColors.TextSecondary, label = "seg-soft")
-                val isYours = plan.code == currentCode
-                Column(
-                    Modifier
-                        .pressable(haptic = if (on) null else Feel.SELECT) { if (!on) onSelect(plan.code) }
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .semantics {
-                            role = Role.Tab
-                            selected = on
-                            contentDescription = plan.name + if (isYours) ", your plan" else ""
-                        },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        MemberTierStyles.of(tierOf(plan))?.let {
-                            Image(painterResource(it.mark), contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(6.dp))
+        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MemberTierStyles.of(tier)?.let {
+                    Image(painterResource(it.mark), contentDescription = null, modifier = Modifier.size(34.dp))
+                    Spacer(Modifier.width(10.dp))
+                }
+                Spacer(Modifier.weight(1f))
+                Text("HARAAN", color = stock.soft, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.2.sp)
+            }
+
+            Spacer(Modifier.weight(1f))
+            Text(plan.name, color = stock.ink, fontSize = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp, lineHeight = 32.sp)
+            if (isCurrent) {
+                Spacer(Modifier.height(2.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(stock.foil))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Your plan", color = stock.foil, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Spacer(Modifier.weight(1f))
+
+            Row(verticalAlignment = Alignment.Bottom) {
+                val name = holderName?.trim()?.takeIf { it.isNotEmpty() && isCurrent }
+                val price = priceOf(plan, interval)
+                val gifted = isCurrent && membership?.subscription?.provider == "admin"
+                Column(Modifier.weight(1f)) {
+                    when {
+                        name == null && gifted -> {
+                            CardLabel("PLAN", stock)
+                            Text("Complimentary", color = stock.foil, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         }
-                        Text(plan.name, color = ink, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        if (isYours) {
-                            Spacer(Modifier.width(5.dp))
-                            Box(Modifier.size(5.dp).clip(CircleShape).background(if (on) Color.White.copy(alpha = 0.8f) else HaraanColors.EventsBlue))
+                        name != null -> {
+                            CardLabel("MEMBER", stock)
+                            Text(
+                                name.uppercase(), color = stock.foil, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.4.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        price != null -> {
+                            CardLabel("PRICE", stock)
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                Text(price.first, color = stock.ink, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                                price.second?.let {
+                                    Text(it, color = stock.soft, fontSize = 12.sp, modifier = Modifier.padding(start = 2.dp, bottom = 2.dp))
+                                }
+                            }
+                        }
+                        else -> {
+                            CardLabel("PRICE", stock)
+                            Text("Not on sale yet", color = stock.soft, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         }
                     }
-                    if (showPrices) {
+                }
+                val fact = if (isCurrent) membership?.let(::cardFact) else null
+                if (fact != null) {
+                    Spacer(Modifier.width(12.dp))
+                    Column(horizontalAlignment = Alignment.End) {
+                        CardLabel(fact.first, stock)
                         Text(
-                            priceOf(plan, interval)?.let { (amount, per) -> amount + (per ?: "") } ?: "Not on sale",
-                            color = soft,
-                            fontSize = 11.sp,
-                            maxLines = 1,
+                            fact.second.uppercase(),
+                            color = if (fact.second == "Paused") HaraanColors.Danger else stock.ink,
+                            fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp,
                         )
                     }
                 }
@@ -306,134 +413,237 @@ private fun PlanSwitcher(
 }
 
 @Composable
-private fun PlanPanel(
+private fun CardLabel(text: String, stock: CardStock) {
+    Text(text, color = stock.soft, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
+}
+
+/**
+ * Banknote engraving: a rosette of phase-shifted rings off the right edge and a fan of wave lines
+ * along the bottom. Paths are built once per size, so swiping never rebuilds them.
+ */
+private fun Modifier.guilloche(color: Color): Modifier = drawWithCache {
+    val w = size.width
+    val h = size.height
+    val rosette = Path()
+    val cx = w * 0.84f
+    val cy = h * 0.42f
+    val r = h * 0.66f
+    val steps = 220
+    for (k in 0 until 26) {
+        val base = r * (0.42f + 0.019f * k)
+        for (i in 0..steps) {
+            val t = (i.toFloat() / steps) * 2f * PI.toFloat()
+            val rr = base + r * 0.06f * sin(9f * t + k * 0.24f)
+            val x = cx + rr * cos(t)
+            val y = cy + rr * sin(t)
+            if (i == 0) rosette.moveTo(x, y) else rosette.lineTo(x, y)
+        }
+    }
+    val waves = Path()
+    for (k in 0 until 12) {
+        val y0 = h * 0.70f + k * h * 0.024f
+        for (i in 0..120) {
+            val x = w * i / 120f
+            val y = y0 + sin((x / w) * 2f * PI.toFloat() * 1.6f + k * 0.38f) * h * 0.035f
+            if (i == 0) waves.moveTo(x, y) else waves.lineTo(x, y)
+        }
+    }
+    val hair = Stroke(width = 0.6.dp.toPx())
+    onDrawBehind {
+        drawPath(rosette, color, style = hair)
+        drawPath(waves, color.copy(alpha = color.alpha * 0.75f), style = hair)
+    }
+}
+
+/** The plans by name under the cards — a control you can tap as well as swipe. */
+@Composable
+private fun PlanNames(
+    plans: List<CataloguePlan>,
+    selectedIndex: Int,
+    currentCode: String?,
+    accent: Color,
+    onSelect: (String) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+        plans.forEachIndexed { i, plan ->
+            val on = i == selectedIndex
+            val ink by animateColorAsState(if (on) HaraanColors.TextPrimary else HaraanColors.TextMuted, label = "name-ink")
+            val bar by animateDpAsState(if (on) 18.dp else 0.dp, spring(dampingRatio = 0.7f, stiffness = 500f), label = "name-bar")
+            val isYours = plan.code == currentCode
+            Column(
+                Modifier
+                    .pressable(haptic = if (on) null else Feel.SELECT) { if (!on) onSelect(plan.code) }
+                    .padding(horizontal = 14.dp, vertical = 4.dp)
+                    .semantics {
+                        role = Role.Tab
+                        selected = on
+                        contentDescription = plan.name + if (isYours) ", your plan" else ""
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(plan.name, color = ink, fontSize = 15.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold)
+                    if (isYours) {
+                        Spacer(Modifier.width(5.dp))
+                        Box(Modifier.size(5.dp).clip(CircleShape).background(HaraanColors.EventsBlue))
+                    }
+                }
+                Spacer(Modifier.height(5.dp))
+                Box(Modifier.width(bar).height(3.dp).clip(CircleShape).background(accent))
+            }
+        }
+    }
+}
+
+// ─────────────────────────────── Benefits ───────────────────────────────
+
+private fun iconFor(key: String): ImageVector = when (key) {
+    "ads.hidden" -> Icons.Outlined.Block
+    "ai.career_read" -> Icons.Outlined.AutoGraph
+    "ai.delivery_review" -> Icons.Outlined.SlowMotionVideo
+    "account.devices" -> Icons.Outlined.Devices
+    "matches.see_viewers" -> Icons.Outlined.Visibility
+    "matches.shot_plotting" -> Icons.Outlined.TrackChanges
+    "matches.shot_types" -> Icons.Outlined.SportsCricket
+    "matches.live_commentary" -> Icons.Outlined.Mic
+    "app.icon_pro", "app.icon_hero" -> Icons.Outlined.Apps
+    "events.early_access" -> Icons.Outlined.ConfirmationNumber
+    "venues.priority_booking_days" -> Icons.Outlined.EventAvailable
+    "rewards.ad_unlock_skip" -> Icons.Outlined.FastForward
+    "rewards.member_programs" -> Icons.Outlined.CardMembership
+    "rewards.offers_per_match" -> Icons.Outlined.LocalOffer
+    "rewards.bonus_xp_boost" -> Icons.Outlined.Bolt
+    "tournaments.active_hosted" -> Icons.Outlined.EmojiEvents
+    "matches.camera_angles" -> Icons.Outlined.Videocam
+    "insights.advanced_sports" -> Icons.Outlined.Insights
+    "tracking.clip_upload" -> Icons.Outlined.CloudUpload
+    "tracking.bowling_sessions" -> Icons.Outlined.Speed
+    "profile.member_badge" -> Icons.Outlined.Verified
+    "support.priority" -> Icons.Outlined.SupportAgent
+    else -> when (MemberArea.of(key)) {
+        MemberArea.EVERYWHERE -> Icons.Outlined.Public
+        MemberArea.EVENTS -> Icons.Outlined.ConfirmationNumber
+        MemberArea.PULSE -> if (key.contains("book") || key.contains("priority")) Icons.Outlined.EventAvailable else Icons.Outlined.Stadium
+        MemberArea.ACTIONBOARD -> Icons.Outlined.Scoreboard
+        MemberArea.ACCOUNT -> Icons.Outlined.Person
+    }
+}
+
+/**
+ * What the plan gets you, one line each: what it is, where you feel it, and this plan's figure.
+ * Lines this plan doesn't include are gathered into one quiet sentence at the end instead of a
+ * column of dashes, so the list is the plan, not a spreadsheet of what's missing.
+ */
+@Composable
+private fun Benefits(
     plans: List<CataloguePlan>,
     plan: CataloguePlan,
-    tier: MemberTier,
-    palette: PlanPalette,
-    interval: String,
-    isCurrent: Boolean,
-    membership: Membership?,
+    accent: Color,
     yours: List<PlanFeature>?,
     afterCancel: Boolean,
 ) {
-    val shape = RoundedCornerShape(22.dp)
     val sections = PlanSheet.of(plan.features, yours)
+    val lacks = sections.flatMap { it.rows }.filterNot { it.included }
+    val described = plan.features.associate { it.key to it.description?.takeIf { d -> d.isNotBlank() } }
     val order = { code: String -> plans.indexOfFirst { it.code == code } }
 
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .shadow(18.dp, shape, ambientColor = palette.shadow.copy(alpha = 0.10f), spotColor = palette.shadow.copy(alpha = 0.22f))
-            .clip(shape)
-            .background(palette.body)
-            .border(1.dp, palette.edge, shape),
-    ) {
-        // ── Band: the plan's name and promise, turning over in the direction you moved ──
-        Box(Modifier.fillMaxWidth().background(Brush.linearGradient(palette.band)).edgeLight()) {
-            AnimatedContent(
-                targetState = plan,
-                contentKey = { it.code },
-                transitionSpec = {
-                    val up = order(targetState.code) > order(initialState.code)
-                    (slideInVertically(tween(280)) { h -> if (up) h / 4 else -h / 4 } + fadeIn(tween(220)))
-                        .togetherWith(slideOutVertically(tween(200)) { h -> if (up) -h / 4 else h / 4 } + fadeOut(tween(140)))
-                        .using(SizeTransform(clip = false))
-                },
-                label = "plan-band",
-            ) { p ->
-                val showing = p.code == plan.code
-                BandContent(p, if (showing) tier else tierOf(p), interval, isCurrent = isCurrent && showing)
+    Column(Modifier.fillMaxWidth().animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))) {
+        AnimatedContent(
+            targetState = plan,
+            contentKey = { it.code },
+            transitionSpec = {
+                val up = order(targetState.code) > order(initialState.code)
+                (slideInVertically(tween(260)) { h -> if (up) h / 3 else -h / 3 } + fadeIn(tween(220)))
+                    .togetherWith(slideOutVertically(tween(180)) { h -> if (up) -h / 3 else h / 3 } + fadeOut(tween(120)))
+                    .using(SizeTransform(clip = false))
+            },
+            label = "benefits-head",
+        ) { p ->
+            Column {
+                Text(
+                    if (p.isDefault) "What's free" else "What ${p.name} gets you",
+                    color = HaraanColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp,
+                )
+                p.tagline?.takeIf { it.isNotBlank() }?.let {
+                    Spacer(Modifier.height(3.dp))
+                    Text(it, color = HaraanColors.TextSecondary, fontSize = 13.5.sp, lineHeight = 19.sp)
+                }
             }
         }
 
-        // ── Your plan, when you're looking at it: where you stand and what you've used ──
-        AnimatedVisibility(
-            visible = isCurrent && membership != null,
-            enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-            exit = shrinkVertically(spring(stiffness = Spring.StiffnessMedium)) + fadeOut(tween(120)),
-        ) {
-            membership?.let { CurrentPlanDetails(it, palette) }
-        }
-
-        // ── Sheet: lines stay put, values turn over in place ──
-        Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp)) {
-            sections.forEachIndexed { index, section ->
+        // One card per place in Haraan you'd feel it, so a long plan reads as four short lists.
+        sections.forEach { section ->
+            val has = section.rows.filter { it.included }
+            if (has.isEmpty()) return@forEach
+            key(section.area) {
                 Text(
-                    section.area.title,
-                    color = palette.sub,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(top = if (index == 0) 18.dp else 22.dp, bottom = 2.dp),
+                    section.area.title.uppercase(),
+                    color = HaraanColors.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp,
+                    modifier = Modifier.padding(top = 18.dp, bottom = 8.dp, start = 2.dp),
                 )
-                section.rows.forEachIndexed { i, row ->
-                    key(row.key) {
-                        if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
-                        SheetRow(row, palette)
+                val shape = RoundedCornerShape(18.dp)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(HaraanColors.Surface)
+                        .border(1.dp, HaraanColors.BorderLight, shape)
+                        .padding(horizontal = 16.dp),
+                ) {
+                    has.forEachIndexed { i, row ->
+                        key(row.key) {
+                            if (i > 0) Box(Modifier.padding(start = 38.dp).fillMaxWidth().height(1.dp).background(HaraanColors.Hairline))
+                            BenefitRow(row, described[row.key], accent)
+                        }
                     }
                 }
             }
-            if (afterCancel) {
-                Spacer(Modifier.height(12.dp))
-                Text("You'd move here if you cancel.", color = palette.sub, fontSize = 12.sp)
-            }
         }
-    }
-}
 
-@Composable
-private fun BandContent(plan: CataloguePlan, tier: MemberTier, interval: String, isCurrent: Boolean) {
-    Row(
-        Modifier.fillMaxWidth().padding(20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        MemberTierStyles.of(tier)?.let {
-            Image(painterResource(it.mark), contentDescription = null, modifier = Modifier.size(46.dp))
-            Spacer(Modifier.width(14.dp))
-        }
-        Column(Modifier.weight(1f)) {
-            Text(plan.name, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
-            plan.tagline?.takeIf { it.isNotBlank() }?.let {
-                Spacer(Modifier.height(3.dp))
-                Text(it, color = Color.White.copy(alpha = 0.72f), fontSize = 13.sp, lineHeight = 18.sp)
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        val price = priceOf(plan, interval)
-        when {
-            isCurrent -> Text(
-                "Your plan",
-                color = Color.White,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.14f))
-                    .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-                    .padding(horizontal = 11.dp, vertical = 5.dp),
+        if (lacks.isNotEmpty()) {
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "Not in ${plan.name}: " + lacks.joinToString(", ") { it.name } + ".",
+                color = HaraanColors.TextMuted, fontSize = 12.5.sp, lineHeight = 18.sp,
             )
-            price != null -> Column(horizontalAlignment = Alignment.End) {
-                Text(price.first, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp)
-                price.second?.let { Text(it, color = Color.White.copy(alpha = 0.64f), fontSize = 11.5.sp) }
-            }
-            else -> Text("Not on sale yet", color = Color.White.copy(alpha = 0.64f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        }
+        if (afterCancel) {
+            Spacer(Modifier.height(8.dp))
+            Text("You'd move here if you cancel.", color = HaraanColors.TextSecondary, fontSize = 12.5.sp)
         }
     }
 }
 
 @Composable
-private fun SheetRow(row: PlanSheetRow, palette: PlanPalette) {
-    val name by animateColorAsState(if (row.included) palette.text else palette.muted, label = "row-name")
+private fun BenefitRow(row: PlanSheetRow, description: String?, accent: Color) {
     // Holds the last comparison while it collapses, so the words don't vanish mid-exit.
     var caption by remember { mutableStateOf(row.yours) }
     if (row.yours != null) caption = row.yours
+    // What a benefit actually does opens under its name on tap, so the list stays scannable.
+    var open by remember { mutableStateOf(false) }
 
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier
+            .then(if (description != null) Modifier.pressable(haptic = Feel.SELECT) { open = !open } else Modifier)
+            .fillMaxWidth()
+            .heightIn(min = 54.dp)
+            .padding(vertical = 15.dp),
+        verticalAlignment = Alignment.Top,
     ) {
+        Icon(iconFor(row.key), contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Text(row.name, color = name, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(row.name, color = HaraanColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp)
+            AnimatedVisibility(
+                visible = open && description != null,
+                enter = expandVertically(tween(220)) + fadeIn(tween(220)),
+                exit = shrinkVertically(tween(160)) + fadeOut(tween(100)),
+            ) {
+                Text(
+                    description.orEmpty(), color = HaraanColors.TextSecondary, fontSize = 13.sp, lineHeight = 18.sp,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
             AnimatedVisibility(
                 visible = row.yours != null,
                 enter = expandVertically(tween(220)) + fadeIn(tween(220)),
@@ -441,10 +651,10 @@ private fun SheetRow(row: PlanSheetRow, palette: PlanPalette) {
             ) {
                 Text(
                     caption.orEmpty(),
-                    color = if (row.gain) palette.accent else palette.sub,
+                    color = if (row.gain) accent else HaraanColors.TextMuted,
                     fontSize = 12.sp,
                     fontWeight = if (row.gain) FontWeight.SemiBold else FontWeight.Normal,
-                    modifier = Modifier.padding(top = 1.dp),
+                    modifier = Modifier.padding(top = 3.dp),
                 )
             }
         }
@@ -452,69 +662,68 @@ private fun SheetRow(row: PlanSheetRow, palette: PlanPalette) {
         AnimatedContent(
             targetState = row.value,
             transitionSpec = {
-                (slideInVertically(tween(240)) { it / 2 } + fadeIn(tween(200)) + scaleIn(tween(240), initialScale = 0.9f))
+                (slideInVertically(tween(240)) { it / 2 } + fadeIn(tween(200)))
                     .togetherWith(slideOutVertically(tween(160)) { -it / 2 } + fadeOut(tween(120)))
                     .using(SizeTransform(clip = false))
             },
-            contentAlignment = Alignment.CenterEnd,
-            label = "row-value",
-        ) { value -> ValueMark(value, palette) }
-    }
-}
-
-@Composable
-private fun ValueMark(value: String?, palette: PlanPalette) {
-    if (value == null) {
-        Box(Modifier.size(22.dp).semantics { contentDescription = "Not included" }, contentAlignment = Alignment.Center) {
-            Box(Modifier.width(10.dp).height(1.5.dp).clip(CircleShape).background(palette.muted))
-        }
-        return
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (value != "Included") {
-            Text(value, color = palette.accent, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            Spacer(Modifier.width(9.dp))
-        }
-        Box(
-            Modifier.size(22.dp).clip(CircleShape).background(palette.accent.copy(alpha = 0.14f))
-                .semantics { contentDescription = "Included" },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Default.Check, contentDescription = null, tint = palette.accent, modifier = Modifier.size(13.dp))
-        }
-    }
-}
-
-/** Where the member stands on the plan they're looking at: renewal, sport picks, quota used. */
-@Composable
-private fun CurrentPlanDetails(m: Membership, palette: PlanPalette) {
-    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp)) {
-        // A problem with the plan is stated above the plans instead; here it would repeat.
-        if (m.attention == null) {
-            Text(MembershipFormat.statusLine(m), color = palette.sub, fontSize = 13.5.sp, lineHeight = 19.sp)
-        }
-        m.scheduledChange?.let { change ->
-            val on = MembershipFormat.date(change.startsAt)
-            if (on != null && change.plan.name != null) {
-                Spacer(Modifier.height(6.dp))
-                Text("Switching to ${change.plan.name} on $on.", color = palette.accent, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            contentAlignment = Alignment.TopEnd,
+            label = "benefit-value",
+        ) { value ->
+            if (value == null || value == "Included") {
+                Icon(
+                    Icons.Default.Check, contentDescription = "Included", tint = accent,
+                    modifier = Modifier.padding(top = 1.dp).size(20.dp),
+                )
+            } else {
+                Text(value, color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
+        }
+    }
+}
+
+// ─────────────────────────── Your plan, in use ───────────────────────────
+
+/** Where the member stands on their own plan: sport picks and quota used. The date is on the card. */
+@Composable
+private fun CurrentPlanDetails(m: Membership, accent: Color) {
+    val showStatus = m.attention == null && cardFact(m) == null
+    val usage = m.entitlements.mapNotNull { f -> MembershipFormat.usageLine(f)?.let { f to it } }
+    val change = m.scheduledChange?.let { c ->
+        val on = MembershipFormat.date(c.startsAt)
+        if (on != null && c.plan.name != null) "Switching to ${c.plan.name} on $on." else null
+    }
+    if (!showStatus && change == null && m.insightSports == null && usage.isEmpty()) return
+
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        Modifier
+            .padding(top = 16.dp)
+            .fillMaxWidth()
+            .clip(shape)
+            .background(HaraanColors.Surface)
+            .border(1.dp, HaraanColors.BorderLight, shape)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        if (showStatus) {
+            Text(MembershipFormat.statusLine(m), color = HaraanColors.TextSecondary, fontSize = 13.5.sp, lineHeight = 19.sp, modifier = Modifier.padding(vertical = 12.dp))
+        }
+        change?.let {
+            Text(it, color = accent, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(vertical = 12.dp))
         }
 
         m.insightSports?.let { sports ->
-            Spacer(Modifier.height(14.dp))
             Row(
                 Modifier
                     .pressable { MembershipNav.openInsightSports() }
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(palette.rule)
-                    .padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                    .padding(vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Icon(Icons.Outlined.Insights, null, tint = accent, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Advanced insights", color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Text(InsightSportPicker.summary(sports), color = palette.sub, fontSize = 12.5.sp)
+                    Text("Advanced insights", color = HaraanColors.TextPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text(InsightSportPicker.summary(sports), color = HaraanColors.TextSecondary, fontSize = 12.5.sp)
                 }
                 Text(
                     when (sports.mode) {
@@ -522,33 +731,36 @@ private fun CurrentPlanDetails(m: Membership, palette: PlanPalette) {
                         "all" -> "View"
                         else -> "See sports"
                     },
-                    color = palette.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                 )
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = accent, modifier = Modifier.size(18.dp))
             }
         }
 
-        m.entitlements.forEach { f ->
-            val line = MembershipFormat.usageLine(f) ?: return@forEach
-            Spacer(Modifier.height(14.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(f.name, color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                Text(line, color = palette.sub, fontSize = 12.5.sp)
-            }
-            val limit = f.limit
-            if (!f.unlimited && limit != null && limit > 0) {
-                Spacer(Modifier.height(7.dp))
-                val fraction = ((f.used ?: 0).toFloat() / limit).coerceIn(0f, 1f)
-                Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(palette.rule)) {
-                    if (fraction > 0f) {
-                        Box(
-                            Modifier.fillMaxWidth(fraction).height(5.dp).clip(CircleShape)
-                                .background(if (fraction >= 1f) HaraanColors.Warning else palette.accent),
-                        )
+        val anyAbove = showStatus || change != null || m.insightSports != null
+        usage.forEachIndexed { i, (f, line) ->
+            if (i > 0 || anyAbove) Box(Modifier.fillMaxWidth().height(1.dp).background(HaraanColors.Hairline))
+            Column(Modifier.padding(vertical = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(iconFor(f.key), null, tint = accent, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(14.dp))
+                    Text(f.name, color = HaraanColors.TextPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text(line, color = HaraanColors.TextSecondary, fontSize = 12.5.sp)
+                }
+                val limit = f.limit
+                if (!f.unlimited && limit != null && limit > 0) {
+                    Spacer(Modifier.height(9.dp))
+                    val fraction = ((f.used ?: 0).toFloat() / limit).coerceIn(0f, 1f)
+                    Box(Modifier.padding(start = 36.dp).fillMaxWidth().height(5.dp).clip(CircleShape).background(HaraanColors.Hairline)) {
+                        if (fraction > 0f) {
+                            Box(
+                                Modifier.fillMaxWidth(fraction).height(5.dp).clip(CircleShape)
+                                    .background(if (fraction >= 1f) HaraanColors.Warning else accent),
+                            )
+                        }
                     }
                 }
             }
         }
-        Spacer(Modifier.height(4.dp))
     }
 }

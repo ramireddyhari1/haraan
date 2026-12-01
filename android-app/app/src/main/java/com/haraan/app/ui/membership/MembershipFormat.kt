@@ -120,7 +120,11 @@ object MembershipFormat {
         // Units are stored plural ("angles", "sports"); one of them reads singular.
         else -> listOfNotNull(
             f.limit.toString(),
-            f.unit?.let { u -> if (f.limit == 1 && u.endsWith("s") && ' ' !in u) u.dropLast(1) else u },
+            // "1 days earlier" → "1 day earlier": the counted noun is the unit's first word.
+            f.unit?.let { u ->
+                val noun = u.substringBefore(' ')
+                if (f.limit == 1 && noun.length > 1 && noun.endsWith("s")) noun.dropLast(1) + u.substring(noun.length) else u
+            },
         ).joinToString(" ")
     }
 

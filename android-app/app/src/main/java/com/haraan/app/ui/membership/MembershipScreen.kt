@@ -102,6 +102,20 @@ fun MembershipScreen(
 
     LaunchedEffect(Unit) { vm.enter() }
 
+    // The name printed on the member's own card: the signed-in account's, as the app stores it.
+    var holderName by remember {
+        mutableStateOf(
+            prefillName.takeIf { it.isNotBlank() }
+                ?: runCatching { com.haraan.app.data.AccountStore.active(context)?.name }.getOrNull()?.takeIf { it.isNotBlank() },
+        )
+    }
+    LaunchedEffect(state.signedIn) {
+        if (!state.signedIn || holderName != null) return@LaunchedEffect
+        val token = com.haraan.app.data.TokenStore.getSignedInToken(context) ?: return@LaunchedEffect
+        holderName = runCatching { com.haraan.app.data.AccountRepository().fetchAccount(token).name }
+            .getOrNull()?.takeIf { it.isNotBlank() }
+    }
+
     // Coming back from the sign-in wall: reload as the member they now are.
     val signedInNow = com.haraan.app.data.TokenStore.isSignedIn(com.haraan.app.data.TokenStore.getToken(context))
     LaunchedEffect(signedInNow) {
@@ -152,31 +166,24 @@ fun MembershipScreen(
                     // The "Plans" heading's position: after the result card and attention banner, when shown.
                     val resultShown = state.checkout.let { it is CheckoutPhase.Succeeded || it == CheckoutPhase.StillConfirming }
                     val plansHeading = (if (resultShown) 1 else 0) + (if (state.membership?.attention != null) 1 else 0)
+                    // The cards run edge to edge, so the list has no side padding of its own; every
+                    // other block brings its own 16dp.
+                    val side = Modifier.padding(horizontal = 16.dp)
                     LazyColumn(
                         Modifier.fillMaxSize(),
                         state = listState,
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = if (trayShown) 120.dp else 24.dp),
+                        contentPadding = PaddingValues(top = 12.dp, bottom = if (trayShown) 120.dp else 24.dp),
                     ) {
                         state.checkout.let { phase ->
                             if (phase is CheckoutPhase.Succeeded || phase == CheckoutPhase.StillConfirming) {
-                                item { ResultCard(phase, onDismiss = vm::dismissResult); Spacer(Modifier.height(14.dp)) }
+                                item { Column(side) { ResultCard(phase, onDismiss = vm::dismissResult); Spacer(Modifier.height(14.dp)) } }
                             }
                         }
 
-                        // Where the member stands now lives inside their plan's panel. Only a problem
-                        // with the plan is lifted above everything, so it can't be scrolled past.
+                        // Where the member stands now is printed on their card. Only a problem with
+                        // the plan is lifted above everything, so it can't be scrolled past.
                         state.membership?.takeIf { it.attention != null }?.let { m ->
-                            item { AttentionBanner(m); Spacer(Modifier.height(20.dp)) }
-                        }
-
-                        item {
-                            Text("Plans", color = Text1, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp)
-                            Spacer(Modifier.height(12.dp))
-                            val terms = MembershipFormat.terms(state.plans)
-                            if (terms.size > 1) {
-                                TermSelector(terms, state.interval, state.plans, vm::selectInterval)
-                                Spacer(Modifier.height(12.dp))
-                            }
+                            item { Column(side) { AttentionBanner(m); Spacer(Modifier.height(16.dp)) } }
                         }
 
                         item(key = "plans") {
@@ -187,10 +194,17 @@ fun MembershipScreen(
                                 signedIn = state.signedIn,
                                 selectedCode = state.selectedPlan,
                                 onSelect = vm::selectPlan,
+                                holderName = holderName,
+                                terms = {
+                                    val terms = MembershipFormat.terms(state.plans)
+                                    if (terms.size > 1) TermSelector(terms, state.interval, state.plans, vm::selectInterval)
+                                },
                             )
-                            Spacer(Modifier.height(12.dp))
                             if (!canSellHere && buyable) {
-                                StoreNote(state.catalogue?.checkout?.note)
+                                Column(side) {
+                                    Spacer(Modifier.height(16.dp))
+                                    StoreNote(state.catalogue?.checkout?.note)
+                                }
                             }
                         }
 
@@ -198,7 +212,8 @@ fun MembershipScreen(
                         // Only once the server has said who they are.
                         if (state.membership != null) {
                             item(key = "app-icon") {
-                                Spacer(Modifier.height(20.dp))
+                              Column(side) {
+                                Spacer(Modifier.height(28.dp))
                                 AppIconPicker(
                                     // A locked icon opens the plan that includes it.
                                     onShowPlan = { code ->
@@ -207,15 +222,17 @@ fun MembershipScreen(
                                     },
                                 )
                                 Spacer(Modifier.height(8.dp))
+                              }
                             }
                         }
 
                         if (state.payments.isNotEmpty()) {
-                            item { Spacer(Modifier.height(12.dp)); PaymentHistory(state.payments) }
+                            item { Column(side) { Spacer(Modifier.height(12.dp)); PaymentHistory(state.payments) } }
                         }
 
                         if (state.membership?.subscription?.canCancel == true) {
                             item {
+                              Column(side) {
                                 Spacer(Modifier.height(20.dp))
                                 Text(
                                     if (state.cancelling) "Cancelling…" else "Cancel membership",
@@ -229,6 +246,7 @@ fun MembershipScreen(
                                         .clickable(enabled = !state.cancelling) { confirmCancel = true }
                                         .padding(vertical = 14.dp),
                                 )
+                              }
                             }
                         }
                     }
@@ -308,11 +326,11 @@ internal fun openSubscriptionCheckout(
 @Composable
 private fun Header(onClose: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(Surface).padding(horizontal = 16.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().background(Bg).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(36.dp).clip(CircleShape).background(Color(0xFFEFF2F7)).clickable(onClick = onClose),
+            Modifier.size(38.dp).clip(CircleShape).background(Surface).border(1.dp, Stroke, CircleShape).clickable(onClick = onClose),
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Text1, modifier = Modifier.size(18.dp)) }
         Spacer(Modifier.width(12.dp))
