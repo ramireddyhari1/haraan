@@ -541,6 +541,34 @@ class PlayerRepository(
     }
 
   /**
+   * Stop (or restart) a player's posts in my Home feed. Returns the state the server
+   * settled on, or null when the call failed so the bell can roll back.
+   */
+  suspend fun setFeedMuted(token: String, playerId: String, muted: Boolean): Boolean? =
+    withContext(Dispatchers.IO) {
+      val encoded = URLEncoder.encode(playerId.trim(), "UTF-8")
+      val connection = (URL("${baseUrl.trimEnd('/')}/api/players/$encoded/feed-mute").openConnection() as HttpURLConnection).apply {
+        requestMethod = "POST"
+        connectTimeout = 10000
+        readTimeout = 10000
+        doOutput = true
+        setRequestProperty("Accept", "application/json")
+        setRequestProperty("Content-Type", "application/json")
+        setRequestProperty("Authorization", "Bearer $token")
+      }
+      try {
+        connection.outputStream.use { it.write(JSONObject().put("muted", muted).toString().toByteArray()) }
+        if (connection.responseCode !in 200..299) return@withContext null
+        val body = BufferedReader(InputStreamReader(connection.inputStream)).use { it.readText() }
+        JSONObject(body).optBoolean("feed_muted", muted)
+      } catch (_: Exception) {
+        null
+      } finally {
+        connection.disconnect()
+      }
+    }
+
+  /**
    * Report a player to the moderation queue. [reason] is one of the machine keys the
    * server accepts (spam / harassment / fake_profile / inappropriate / cheating /
    * other) — the human wording lives in the app so it can change without a deploy.

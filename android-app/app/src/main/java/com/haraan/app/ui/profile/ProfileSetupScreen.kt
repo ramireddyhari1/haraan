@@ -39,6 +39,12 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.SportsCricket
+import androidx.compose.material.icons.filled.SportsSoccer
+import androidx.compose.material.icons.filled.SportsTennis
+import androidx.compose.material.icons.filled.SportsBasketball
+import androidx.compose.material.icons.filled.SportsVolleyball
+import androidx.compose.material.icons.filled.SportsKabaddi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -287,16 +293,32 @@ private val DISTRICTS_BY_STATE: Map<String, List<String>> = mapOf(
 
 // ActionBoard is multi-sport. The player picks one primary sport, then fills only that sport's
 // fields. Attribute keys here mirror the backend's User::SPORT_REQUIRED_ATTRS.
-private data class Sport(val name: String, val emoji: String)
+//
+// All eight ActionBoard sports. Until 2026-12-01 only the first four were offered, so a
+// volleyball, kabaddi, tennis or table-tennis player had to pick a sport they don't play
+// — and their whole profile then described the wrong sport. Line icons, not emoji: emoji
+// re-render per phone and read as placeholder.
+private data class Sport(val name: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
 
 private val SPORTS = listOf(
-    Sport("Cricket", "🏏"), Sport("Football", "⚽"), Sport("Badminton", "🏸"), Sport("Basketball", "🏀"),
+    Sport("Cricket", Icons.Filled.SportsCricket),
+    Sport("Football", Icons.Filled.SportsSoccer),
+    Sport("Badminton", Icons.Filled.SportsTennis),
+    Sport("Basketball", Icons.Filled.SportsBasketball),
+    Sport("Volleyball", Icons.Filled.SportsVolleyball),
+    Sport("Kabaddi", Icons.Filled.SportsKabaddi),
+    Sport("Tennis", Icons.Filled.SportsTennis),
+    Sport("Table Tennis", Icons.Filled.SportsTennis),
 )
 private val SPORT_REQUIRED: Map<String, List<String>> = mapOf(
     "Cricket" to listOf("role", "batting", "bowling"),
     "Football" to listOf("position", "foot"),
     "Badminton" to listOf("format", "hand"),
     "Basketball" to listOf("position", "hand"),
+    "Volleyball" to listOf("position", "hand"),
+    "Kabaddi" to listOf("role"),
+    "Tennis" to listOf("format", "hand"),
+    "Table Tennis" to listOf("grip", "hand"),
 )
 
 private val PLAYER_ROLES = listOf("Batsman", "Bowler", "All-rounder", "Wicket-keeper")
@@ -310,6 +332,10 @@ private val FOOT_PREFERENCE = listOf("Right", "Left", "Both")
 private val BADMINTON_FORMATS = listOf("Singles", "Doubles", "Both")
 private val HANDEDNESS = listOf("Right", "Left")
 private val BASKETBALL_POSITIONS = listOf("Guard", "Forward", "Center")
+private val VOLLEYBALL_POSITIONS = listOf("Setter", "Outside hitter", "Middle blocker", "Opposite", "Libero")
+private val KABADDI_ROLES = listOf("Raider", "Defender", "All-rounder")
+private val TENNIS_FORMATS = listOf("Singles", "Doubles", "Both")
+private val TT_GRIPS = listOf("Shakehand", "Penhold")
 private val GENDERS = listOf("Male", "Female", "Other")
 // 4ft 10in … 6ft 6in
 private val HEIGHTS = (58..78).map { "${it / 12}ft ${it % 12}in" }
@@ -653,6 +679,34 @@ fun PlayerProfileSetupScreen(
                                 FieldLabel("Dominant hand")
                                 ChipWrap(HANDEDNESS, sportAttrs["hand"].orEmpty()) { sportAttrs["hand"] = it }
                             }
+                            "Volleyball" -> {
+                                FieldLabel("Position")
+                                ChipWrap(VOLLEYBALL_POSITIONS, sportAttrs["position"].orEmpty()) { sportAttrs["position"] = it }
+                                Spacer(Modifier.height(16.dp))
+
+                                FieldLabel("Hitting hand")
+                                ChipWrap(HANDEDNESS, sportAttrs["hand"].orEmpty()) { sportAttrs["hand"] = it }
+                            }
+                            "Kabaddi" -> {
+                                FieldLabel("Role")
+                                ChipWrap(KABADDI_ROLES, sportAttrs["role"].orEmpty()) { sportAttrs["role"] = it }
+                            }
+                            "Tennis" -> {
+                                FieldLabel("Format")
+                                ChipWrap(TENNIS_FORMATS, sportAttrs["format"].orEmpty()) { sportAttrs["format"] = it }
+                                Spacer(Modifier.height(16.dp))
+
+                                FieldLabel("Playing hand")
+                                ChipWrap(HANDEDNESS, sportAttrs["hand"].orEmpty()) { sportAttrs["hand"] = it }
+                            }
+                            "Table Tennis" -> {
+                                FieldLabel("Grip")
+                                ChipWrap(TT_GRIPS, sportAttrs["grip"].orEmpty()) { sportAttrs["grip"] = it }
+                                Spacer(Modifier.height(16.dp))
+
+                                FieldLabel("Playing hand")
+                                ChipWrap(HANDEDNESS, sportAttrs["hand"].orEmpty()) { sportAttrs["hand"] = it }
+                            }
                         }
 
                         // Account privacy — the last thing before "Create profile". Public
@@ -943,7 +997,7 @@ private fun AvatarPicker(photoUri: Uri?, initial: String, onPick: (Uri?) -> Unit
     }
 }
 
-/** Sport selector for step 3 — emoji + name cards in a 2-column grid; the pick drives the
+/** Sport selector for step 3 — icon + name cards in a 2-column grid; the pick drives the
  *  fields shown beneath it. */
 @Composable
 private fun SportPicker(selected: String, onSelect: (String) -> Unit) {
@@ -962,13 +1016,15 @@ private fun SportPicker(selected: String, onSelect: (String) -> Unit) {
                             .padding(horizontal = 14.dp, vertical = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(sport.emoji, fontSize = 20.sp)
+                        Icon(sport.icon, null, tint = if (isSel) Color.White else Blue, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(10.dp))
                         Text(
                             sport.name,
                             color = if (isSel) Color.White else Text1,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
                         if (isSel) Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(18.dp))

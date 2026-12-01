@@ -1,5 +1,6 @@
 package com.haraan.app.ui.profile
 
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,6 +73,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke as DrawStroke
@@ -106,12 +108,21 @@ import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.filled.SportsCricket
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.SportsSoccer
+import androidx.compose.material.icons.filled.SportsBasketball
+import androidx.compose.material.icons.filled.SportsVolleyball
+import androidx.compose.material.icons.filled.SportsKabaddi
+import androidx.compose.material.icons.filled.SportsTennis
+import androidx.compose.material.icons.filled.SportsScore
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -235,6 +246,8 @@ private fun completionStepLabel(key: String): String = when (key) {
     // Badminton
     "format" -> "Singles or doubles"
     "hand" -> "Playing hand"
+    // Table tennis
+    "grip" -> "Set grip"
     // A key this build has no wording for is better shown readably than dropped.
     else -> key.replaceFirstChar { it.uppercase() }
 }
@@ -593,7 +606,90 @@ private fun SettingsInfoRow(title: String, value: String) {
     }
 }
 
+// ─────────────────────────────────────────────────────── Main sport ─────────────
+// The profile front is built around ONE sport: the one the player chose at setup, or —
+// for an account that never chose — the one they have played most. A cricketer sees
+// cricket details, a footballer football details; every other sport they play stays
+// in the Stats tab's switch. (User decision 2026-12-01.)
+
+/** Normalised key: "Table Tennis" → "table_tennis". Null when nothing is known. */
+private fun mainSportKey(p: PlayerProfile): String? {
+    p.primarySport?.trim()?.lowercase()?.replace(' ', '_')?.takeIf { it.isNotBlank() }?.let { return it }
+    val book = p.careerBook?.sports.orEmpty()
+    book.filter { it.matches > 0 }.maxByOrNull { it.matches }?.let { return it.key.lowercase() }
+    // Nothing chosen and nothing played: say nothing. The server's sport_career falls back
+    // to "cricket" for such accounts, and trusting it labelled people who never picked a
+    // sport as cricketers — exactly the cricket-by-default this screen must not do.
+    return null
+}
+
+/** This player's record in their main sport, from the career book. */
+private fun mainSportRecord(p: PlayerProfile): com.haraan.app.data.SportRecord? {
+    val key = mainSportKey(p) ?: return null
+    return p.careerBook?.sports?.firstOrNull { it.key.lowercase().replace(' ', '_') == key }
+}
+
+/** One icon per sport. Football is the round ball, never the American one. */
+private fun sportIcon(key: String?): ImageVector = when (key) {
+    "cricket" -> Icons.Filled.SportsCricket
+    "football" -> Icons.Filled.SportsSoccer
+    "basketball" -> Icons.Filled.SportsBasketball
+    "volleyball" -> Icons.Filled.SportsVolleyball
+    "kabaddi" -> Icons.Filled.SportsKabaddi
+    // Material has one racket glyph; the three racket sports share it honestly.
+    "tennis", "table_tennis", "badminton" -> Icons.Filled.SportsTennis
+    else -> Icons.Filled.SportsScore
+}
+
+private fun sportName(key: String?): String? = when (key) {
+    null -> null
+    "table_tennis" -> "Table Tennis"
+    else -> key.split('_').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+}
+
+/**
+ * What the player said about how they play their main sport, in the order a reader
+ * would ask: cricket "Batsman · Right-hand bat · Off spin"; football "Striker · Left
+ * foot". Comes from setup's sport_attributes, with cricket's older columns as fallback
+ * for accounts made before those existed.
+ */
+private fun mainSportDetails(p: PlayerProfile, key: String?): List<Pair<String, String>> {
+    val a = p.sportAttributes
+    fun pick(vararg pairs: Pair<String, String>) = pairs.mapNotNull { (k, label) ->
+        a[k]?.takeIf { it.isNotBlank() }?.let { label to it }
+    }
+    return when (key) {
+        "cricket" -> buildList {
+            (a["role"] ?: p.playerRole)?.takeIf { it.isNotBlank() }?.let { add("Role" to it) }
+            (a["batting"] ?: p.battingStyle)?.takeIf { it.isNotBlank() }?.let { add("Bats" to it) }
+            (a["bowling"] ?: p.bowlingStyle)?.takeIf { it.isNotBlank() }?.let { add("Bowls" to it) }
+        }
+        "football" -> pick("position" to "Position", "foot" to "Preferred foot")
+        "basketball" -> pick("position" to "Position", "hand" to "Shooting hand")
+        "badminton" -> pick("format" to "Plays", "hand" to "Hand")
+        "volleyball" -> pick("position" to "Position", "hand" to "Hitting hand")
+        "kabaddi" -> pick("role" to "Role")
+        "tennis" -> pick("format" to "Plays", "hand" to "Hand")
+        "table_tennis" -> pick("grip" to "Grip", "hand" to "Hand")
+        // A sport setup doesn't ask anything specific for yet: show whatever it saved.
+        else -> a.entries.filter { it.value.isNotBlank() }
+            .map { (k, v) -> k.replaceFirstChar { it.uppercase() } to v }
+    }
+}
+
 // ─────────────────────────────────────────────────────────── Profile ────────────
+/**
+ * What the screen that opened a profile already knows about the player — a search row
+ * has their photo, name and handle. Painting those at once means the profile arrives
+ * as a person, not a blank page with a spinner that becomes a person a second later.
+ */
+data class ProfilePreview(
+    val name: String,
+    val avatar: String?,
+    val handle: String?,
+    val place: String?,
+)
+
 private sealed interface ProfileState {
     data object Loading : ProfileState
     data class Error(val message: String) : ProfileState
@@ -653,6 +749,13 @@ fun PlayerProfileScreen(
     onOpenTournament: ((tournamentId: String) -> Unit)? = null,
     /** Start the host-a-tournament wizard. Only offered on your own profile. */
     onCreateTournament: (() -> Unit)? = null,
+    /** What the opener already knows, painted while the full profile loads. */
+    preview: ProfilePreview? = null,
+    /**
+     * Stop / restart this player's posts in MY Home feed, returning the settled state
+     * (null = failed, the bell rolls back). Null hides the bell.
+     */
+    onSetFeedMuted: (suspend (Boolean) -> Boolean?)? = null,
 ) {
     var state by remember { mutableStateOf<ProfileState>(ProfileState.Loading) }
     var reloadKey by remember { mutableStateOf(0) }
@@ -691,12 +794,43 @@ fun PlayerProfileScreen(
         refreshing = false
     }
 
+    // A pushed profile (search, leaderboard, feed) slides in from the right like every
+    // other screen you drill into. It used to cut in on the same frame as the tap, which
+    // read as the list behind it glitching rather than as navigating to a person. The
+    // bottom-bar tab (showTopBar = false) is not navigated TO, so it never slides.
+    val enter = remember { androidx.compose.animation.core.Animatable(if (showTopBar) 0f else 1f) }
+    LaunchedEffect(Unit) {
+        if (enter.value < 1f) enter.animateTo(1f, tween(280, easing = FastOutSlowInEasing))
+    }
     Column(
-        modifier = modifier
+        // The caller's modifier (it carries statusBarsPadding) is applied LAST, inside the
+        // background: the sky wash then runs up behind the status bar instead of stopping
+        // under a white strip.
+        modifier = Modifier
             .fillMaxSize()
-            // Flat white, Instagram-style. Content cards carry their own hairline border,
-            // so they still read on white.
+            .graphicsLayer {
+                // Opaque, full-width push: a translucent page sliding over the list would
+                // show both screens' text through each other mid-flight.
+                translationX = (1f - enter.value) * size.width
+            }
+            // White page with the ActionBoard header's sky wash across the top, so the
+            // profile has a top instead of starting in a white void — and reads as the same
+            // app as the board it was opened from. Fixed behind the list: the hero scrolls
+            // up over it, and cards/tabs carry their own white.
             .background(Surface)
+            .drawBehind {
+                val band = 330.dp.toPx().coerceAtMost(size.height)
+                drawRect(
+                    Brush.verticalGradient(
+                        0f to Color(0xFFD9E8FF),
+                        0.55f to Color(0xFFEDF4FF),
+                        1f to Surface,
+                        endY = band,
+                    ),
+                    size = androidx.compose.ui.geometry.Size(size.width, band),
+                )
+            }
+            .then(modifier)
     ) {
         if (showTopBar) {
             // Name the person, not the screen type. "Player Profile" is a label for a
@@ -706,24 +840,64 @@ fun PlayerProfileScreen(
             // The handle is the identity people actually share, so it leads. Most accounts
             // still have none, and a bar reading "@" of nothing helps nobody — those fall
             // back to the display name, and only a profile that hasn't loaded is generic.
+            //
+            // Never the display name, though: the hero directly below prints it in full, so
+            // the bar showed the same name twice — the first copy cut off ("HARIHARAN
+            // REDDY …"). With no handle the bar carries just back and the overflow.
+            //
+            // The bar carries who this is: the @username, or — for the many accounts without
+            // one yet — their name (user decision 2026-12-01: the empty bar read as missing).
             val barTitle = loaded?.username?.takeIf { it.isNotBlank() }?.let { "@$it" }
+                ?: preview?.handle?.takeIf { it.isNotBlank() }?.let { "@$it" }
                 ?: loaded?.name?.takeIf { it.isNotBlank() }
-                ?: "Player Profile"
+                ?: preview?.name?.takeIf { it.isNotBlank() }
+                ?: ""
             // The overflow exists only on somebody ELSE's loaded profile: there is
             // nothing to block or report on your own, and nothing to act on until the
             // profile has said who this is.
             val otherPlayer = loaded != null && loaded.social?.isSelf != true && !isSelf
+            // The bell: "stop seeing their posts". Optimistic, rolls back on failure, and says
+            // what it did — a bell that silently changes icon leaves people unsure.
+            var feedMuted by remember(loaded?.playerId, loaded?.social?.feedMuted) { mutableStateOf(loaded?.social?.feedMuted) }
+            var muteBusy by remember { mutableStateOf(false) }
+            val bellState = if (otherPlayer && onSetFeedMuted != null) feedMuted else null
             TopBar(
                 title = barTitle,
                 leadingIcon = Icons.AutoMirrored.Filled.ArrowBack,
                 onLeading = onBack,
                 verified = loaded?.isVerified == true,
                 onMore = if (otherPlayer) ({ showMore = true }) else null,
+                feedMuted = bellState,
+                onBell = {
+                    val muted = feedMuted
+                    if (!muteBusy && muted != null && onSetFeedMuted != null) {
+                        val next = !muted
+                        val who = loaded?.username?.let { "@$it" } ?: loaded?.name?.ifBlank { null } ?: "this player"
+                        feedMuted = next
+                        muteBusy = true
+                        screenScope.launch {
+                            val settled = onSetFeedMuted(next)
+                            feedMuted = settled ?: muted
+                            muteBusy = false
+                            Toast.makeText(
+                                screenContext,
+                                when (settled) {
+                                    null -> "Couldn't update. Check your connection."
+                                    true -> "You won't see $who's posts in your feed."
+                                    false -> "$who's posts will show in your feed again."
+                                },
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                },
             )
         }
 
         when (val s = state) {
-            is ProfileState.Loading -> CenterBox { CircularProgressIndicator(color = BlueBright) }
+            is ProfileState.Loading ->
+                if (preview != null) ProfileLoadingHeader(preview)
+                else CenterBox { CircularProgressIndicator(color = BlueBright) }
             is ProfileState.Error -> CenterBox {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(s.message, color = Text2, fontSize = 14.sp)
@@ -940,7 +1114,7 @@ private fun ProfileContent(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp),
     ) {
         // Your own handle, as the tappable account chip. Above the hero rather than
         // inside it: the hero describes the player, this switches WHICH player the app
@@ -989,6 +1163,16 @@ private fun ProfileContent(
             )
         }
 
+        // The main sport's own headline figures — runs/average/wickets for a cricketer,
+        // goals/assists for a footballer — straight under the identity, not three taps
+        // away. Only once they have played it: a row of zeros says nothing about anyone.
+        mainSportRecord(p)?.takeIf { it.matches > 0 && mainSportFigures(it).isNotEmpty() }?.let { rec ->
+            item {
+                Spacer(Modifier.height(18.dp))
+                MainSportFigures(rec, onOpenRecord = if (showTabs) ({ selectedTab = 2 }) else null)
+            }
+        }
+
         if (!showTabs) {
             // One purposeful card instead of a rank that says "Unranked", a stat strip
             // of zeros, an XP card at 0 and an empty match list.
@@ -1000,7 +1184,7 @@ private fun ProfileContent(
         // The hero + social block scroll away; the tab switcher pins to the top so the
         // section you're reading is always labelled — the Instagram-style profile.
         item { Spacer(Modifier.height(14.dp)) }
-        stickyHeader { ProfileTabs(selectedTab) { selectedTab = it } }
+        stickyHeader { ProfileTabs(selectedTab, matchesIcon = sportIcon(mainSportKey(p))) { selectedTab = it } }
 
         when (selectedTab) {
             // ── Matches ──────────────────────────────────────────────────────
@@ -1019,8 +1203,16 @@ private fun ProfileContent(
                     }
                 }
             } else {
-                item { Spacer(Modifier.height(6.dp)); SectionTitle("Recent form"); Spacer(Modifier.height(12.dp)); RecentForm(p.recentMatches) }
-                item { Spacer(Modifier.height(20.dp)); SectionTitle("Match history"); Spacer(Modifier.height(12.dp)) }
+                // Form needs a run to say anything. One or two results drew a big card around a
+                // single grey "L" — the emptiest block on the page — repeating the match right
+                // below it. From three, the W/L strip is a real read on the player.
+                if (p.recentMatches.size >= 3) {
+                    item { Spacer(Modifier.height(6.dp)); SectionTitle("Recent form"); Spacer(Modifier.height(12.dp)); RecentForm(p.recentMatches) }
+                }
+                item {
+                    Spacer(Modifier.height(if (p.recentMatches.size >= 3) 20.dp else 6.dp))
+                    SectionTitle("Match history"); Spacer(Modifier.height(12.dp))
+                }
                 items(p.recentMatches.size) { i ->
                     RecentMatchRow(p.recentMatches[i])
                     Spacer(Modifier.height(10.dp))
@@ -1096,7 +1288,7 @@ private fun ProfileContent(
                 item {
                     TabEmpty(
                         "No details yet",
-                        if (isSelf) "Add your playing role, batting and bowling style from Edit profile." else "This player hasn't added any details.",
+                        if (isSelf) "Add how you play your sport from Edit profile." else "This player hasn't added any details.",
                     )
                 }
             } else {
@@ -1283,9 +1475,14 @@ private fun PostGridRow(row: List<PlayerPost>, onDelete: (PlayerPost) -> Unit) {
  * active one. Opaque (white) so list content scrolls cleanly beneath it when pinned.
  */
 @Composable
-private fun ProfileTabs(selected: Int, onSelect: (Int) -> Unit) {
+private fun ProfileTabs(
+    selected: Int,
+    /** The player's main sport — a footballer's Matches tab wore a cricket bat. */
+    matchesIcon: ImageVector = Icons.Filled.SportsScore,
+    onSelect: (Int) -> Unit,
+) {
     val tabs = listOf(
-        "Matches" to Icons.Filled.SportsCricket,
+        "Matches" to matchesIcon,
         "Tournaments" to Icons.Filled.EmojiEvents,
         "Stats" to Icons.Filled.BarChart,
         "About" to Icons.Filled.Person,
@@ -1765,7 +1962,13 @@ private fun hasAnyHistory(p: PlayerProfile): Boolean =
 
 /** Matches in the player's own sport, falling back to cricket's column on an old server. */
 private fun matchesPlayed(p: PlayerProfile): Int =
-    p.sportCareer?.stats?.firstOrNull { it.label == "Matches" }?.value ?: p.careerMatches
+    maxOf(
+        p.sportCareer?.stats?.firstOrNull { it.label == "Matches" }?.value ?: p.careerMatches,
+        // The career counter only moves for some match types (a casual game can be in
+        // the history without touching it), which printed "0 MATCHES" directly above a
+        // played match. The header must never claim fewer matches than the list shows.
+        p.recentMatches.size,
+    )
 
 /**
  * Performance cells for the Career strip — the sport's own figures MINUS Matches,
@@ -1950,9 +2153,11 @@ private fun aboutRows(p: PlayerProfile): List<Pair<String, String>> = buildList 
     p.birthPlace?.takeIf { it.isNotBlank() }?.let { add("Birth Place" to it) }
     p.height?.takeIf { it.isNotBlank() }?.let { add("Height" to it) }
     p.nationality?.takeIf { it.isNotBlank() }?.let { add("Nationality" to it) }
-    p.playerRole?.takeIf { it.isNotBlank() }?.let { add("Role" to it) }
-    p.battingStyle?.takeIf { it.isNotBlank() }?.let { add("Bats" to it) }
-    p.bowlingStyle?.takeIf { it.isNotBlank() }?.let { add("Bowls" to it) }
+    // How they play, in THEIR sport. This was role/batting/bowling for everyone, so a
+    // footballer's About tab could only ever list cricket fields (or nothing).
+    val key = mainSportKey(p)
+    sportName(key)?.let { add("Sport" to it) }
+    addAll(mainSportDetails(p, key))
 }
 
 @Composable
@@ -2016,16 +2221,25 @@ private fun HeroCard(
 ) {
     // Flat, Instagram-style header: avatar left, the three counts on the same row to its
     // right, then name / tier / handle / location as plain text below — no blue card.
-    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.Top) {
             // Avatar. The blue arc is a COMPLETION meter, so it only means something on
             // your own profile — on someone else's it's a progress bar for a chore that
             // isn't yours. There, the ring is a plain hairline that just frames the photo.
             Box(contentAlignment = Alignment.Center) {
+                // A white mount with a soft shadow lifts the photo off the sky band; the old
+                // pale-grey hairline disappeared against it.
+                Box(
+                    Modifier.size(88.dp)
+                        .shadow(10.dp, CircleShape, clip = false,
+                            ambientColor = Color(0xFF1E3A8A).copy(alpha = 0.18f),
+                            spotColor = Color(0xFF1E3A8A).copy(alpha = 0.22f))
+                        .clip(CircleShape).background(Color.White),
+                )
                 Canvas(Modifier.size(92.dp)) {
                     val sw = 3.dp.toPx()
                     drawArc(
-                        color = HaraanColors.Field.copy(alpha = 0.85f),
+                        color = if (isSelf) HaraanColors.Field.copy(alpha = 0.85f) else Color.Transparent,
                         startAngle = -90f, sweepAngle = 360f, useCenter = false,
                         style = DrawStroke(width = sw, cap = StrokeCap.Round),
                     )
@@ -2132,7 +2346,25 @@ private fun HeroCard(
                         )
                     }
                 }
-                Spacer(Modifier.height(16.dp))
+                // Which sport this person plays, and how — read straight off the name, the
+                // way a team sheet does: "Cricket · Batsman", "Football · Striker". Until now
+                // the profile never said what sport it belonged to.
+                val sportKey = mainSportKey(p)
+                val sportLabel = sportName(sportKey)
+                if (sportLabel != null) {
+                    val how = mainSportDetails(p, sportKey).firstOrNull()?.second
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(sportIcon(sportKey), null, tint = BlueBright, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            listOfNotNull(sportLabel, how).joinToString("  ·  "),
+                            color = Text2, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(if (sportLabel != null) 12.dp else 16.dp))
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -2167,7 +2399,7 @@ private fun HeroCard(
         // person's own name; here it reads with the other things the system says ABOUT the
         // player. It sits OUTSIDE the pressable so it can't be mistaken for part of the
         // copy-the-ID target.
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(6.dp))
         var copied by remember { mutableStateOf(false) }
         LaunchedEffect(copied) { if (copied) { delay(1600); copied = false } }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2175,15 +2407,12 @@ private fun HeroCard(
                 Modifier.pressable(haptic = Feel.COMMIT) { onCopyId(); copied = true }.padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Default.Shield, null, tint = if (copied) Green else Text3, modifier = Modifier.size(13.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Trust ${p.trustScore}", color = Text2, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-                Spacer(Modifier.width(8.dp))
-                Text("·", color = Text3, fontSize = 12.5.sp)
-                Spacer(Modifier.width(8.dp))
+                Icon(Icons.Default.Shield, null, tint = if (copied) Green else Text3.copy(alpha = 0.8f), modifier = Modifier.size(12.dp))
+                Spacer(Modifier.width(5.dp))
                 Text(
-                    if (copied) "Copied to clipboard" else "ID ${p.playerId}",
-                    color = Text2, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                    if (copied) "Copied to clipboard" else "${p.playerId}  ·  Trust ${p.trustScore}",
+                    color = Text3, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                 )
                 Spacer(Modifier.width(6.dp))
                 Icon(
@@ -2195,14 +2424,9 @@ private fun HeroCard(
                 // without the ink moving.
                 Spacer(Modifier.width(2.dp))
             }
-            Spacer(Modifier.width(10.dp))
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(BlueTint)
-                    .padding(horizontal = 9.dp, vertical = 4.dp),
-            ) { Text(e.tier.uppercase(), color = BlueBright, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp) }
-            if (p.isOrganizer) { Spacer(Modifier.width(6.dp)); Pill("ORGANIZER", Gold, GoldTint) }
+            // The tier pill (ROOKIE) is gone: it restated the LVL badge on the photo and was the
+            // sixth marker around one name. Organiser stays — it says something nothing else does.
+            if (p.isOrganizer) { Spacer(Modifier.width(10.dp)); Pill("ORGANIZER", Gold, GoldTint) }
         }
         // Setup nudge — yours only. It used to render on every profile, so opening a
         // stranger told you to go "Set state · Set district" about a person you don't know.
@@ -2214,6 +2438,148 @@ private fun HeroCard(
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
             )
+        }
+    }
+}
+
+/**
+ * The hero, drawn from what the opener already knew, while the profile loads. Same
+ * geometry as [HeroCard] (92dp ring, 78dp photo, name beside it, counts below the name)
+ * so the real hero lands in place instead of replacing a spinner. Only the facts we don't
+ * have yet — the counts and the action row — breathe as placeholders.
+ */
+@Composable
+private fun ProfileLoadingHeader(preview: ProfilePreview) {
+    val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "loadPulse")
+    val a by pulse.animateFloat(
+        initialValue = 0.45f, targetValue = 1f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            tween(700, easing = FastOutSlowInEasing),
+            androidx.compose.animation.core.RepeatMode.Reverse,
+        ),
+        label = "loadAlpha",
+    )
+    @Composable
+    fun Bar(w: androidx.compose.ui.unit.Dp, h: androidx.compose.ui.unit.Dp) = Box(
+        Modifier.width(w).height(h).graphicsLayer { alpha = a }
+            .clip(RoundedCornerShape(6.dp)).background(Track),
+    )
+
+    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Box(Modifier.size(92.dp), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.size(88.dp)
+                            .shadow(10.dp, CircleShape, clip = false,
+                                ambientColor = Color(0xFF1E3A8A).copy(alpha = 0.18f),
+                                spotColor = Color(0xFF1E3A8A).copy(alpha = 0.22f))
+                            .clip(CircleShape).background(Color.White),
+                    )
+                    Box(Modifier.size(78.dp).clip(CircleShape).background(HaraanColors.Field)) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_default_player_avatar),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        avatarModel(preview.avatar)?.let {
+                            AsyncImage(
+                                model = it, contentDescription = "Profile photo",
+                                contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        preview.name.ifBlank { "Player" },
+                        color = Text1, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.45).sp, maxLines = 2, lineHeight = 24.sp,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Row(Modifier.fillMaxWidth()) {
+                        repeat(3) {
+                            Column(Modifier.weight(1f).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Bar(26.dp, 22.dp)
+                                Spacer(Modifier.height(6.dp))
+                                Bar(46.dp, 8.dp)
+                            }
+                        }
+                    }
+                }
+            }
+            val sub = listOfNotNull(
+                preview.handle?.takeIf { it.isNotBlank() }?.let { "@$it" },
+                preview.place?.takeIf { it.isNotBlank() },
+            ).joinToString("  ·  ")
+            if (sub.isNotBlank()) {
+                Spacer(Modifier.height(12.dp))
+                Text(sub, color = Text2, fontSize = 13.sp, fontWeight = FontWeight.Medium, lineHeight = 18.sp)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Box(
+            Modifier.fillMaxWidth().height(46.dp).graphicsLayer { alpha = a }
+                .clip(RoundedCornerShape(12.dp)).background(Track),
+        )
+    }
+}
+
+/**
+ * The figures worth putting on the front: the sport's headline MINUS matches (already in
+ * the header and in this row's own caption), and nothing at all when every figure is
+ * still zero — "0 runs · 0 wickets" under a player's name reads as a verdict, not a stat.
+ */
+private fun mainSportFigures(rec: com.haraan.app.data.SportRecord): List<com.haraan.app.data.CareerFigure> {
+    val figs = rec.headline.filterNot { it.label.equals("Matches", ignoreCase = true) }.take(3)
+    val empty = setOf("", "0", "-", "—", "0.0", "0.00", "0/0")
+    return if (figs.all { it.value.trim() in empty }) emptyList() else figs
+}
+
+/**
+ * The headline of the player's main sport, as the server leads it (cricket: runs,
+ * average, wickets; football: goals, assists …). No box — the numbers sit on the page's
+ * left margin like the counts above them, with one quiet line saying what they are.
+ */
+@Composable
+private fun MainSportFigures(rec: com.haraan.app.data.SportRecord, onOpenRecord: (() -> Unit)?) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .then(if (onOpenRecord != null) Modifier.pressable(haptic = Feel.SELECT) { onOpenRecord() } else Modifier)
+            .padding(vertical = 2.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "${rec.label.uppercase()} RECORD  ·  ${rec.matches} ${if (rec.matches == 1) "MATCH" else "MATCHES"}",
+                color = Text3, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp,
+                modifier = Modifier.weight(1f),
+            )
+            if (onOpenRecord != null) {
+                Text("Full record", color = BlueBright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                Icon(Icons.Default.ChevronRight, null, tint = BlueBright, modifier = Modifier.size(16.dp))
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth()) {
+            mainSportFigures(rec).forEach { f ->
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        f.value, color = Text1, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.5).sp, maxLines = 1,
+                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        f.label.uppercase(), color = Text3, fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 }
@@ -2901,53 +3267,75 @@ private fun TopBar(
     verified: Boolean = false,
     /** Opens the overflow. Null draws no button at all, rather than a dead one. */
     onMore: (() -> Unit)? = null,
+    /** Feed mute state for the bell: true = muted, false = on, null = no bell. */
+    feedMuted: Boolean? = null,
+    onBell: () -> Unit = {},
 ) {
+    // One button language for the whole bar: back, bell and ⋯ are the SAME 40dp frosted
+    // circle with a 20dp icon. They used to be three different things (a 36dp white disc
+    // with an 18dp arrow, then two bare icons at 22 and 20) and the bar looked assembled
+    // from parts.
     Row(
         Modifier
             .fillMaxWidth()
-            .background(Surface)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .height(60.dp)
+            // Transparent: it sits on the profile's sky band.
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(Color(0xFFEFF2F7))
-                .clickable(onClick = onLeading),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(leadingIcon, "Back", tint = Text1, modifier = Modifier.size(18.dp))
+        BarButton(onClick = onLeading) {
+            Icon(leadingIcon, "Back", tint = Text1, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.width(12.dp))
-        // A bar label, not a headline: the profile's own name sits right below it, and at
-        // 18sp bold the two competed. Single line — a long name used to run off the edge.
-        Text(
-            title,
-            color = Text1,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        if (verified) {
-            Spacer(Modifier.width(5.dp))
-            Icon(Icons.Default.Verified, "Verified", tint = BlueBright, modifier = Modifier.size(16.dp))
+        // Title + tick live in ONE weighted slot that fills the middle, so the buttons on
+        // the right always sit on the edge whatever the title's length.
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            if (title.isNotBlank()) Text(
+                title,
+                color = Text1,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.2).sp,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (verified && title.isNotBlank()) {
+                Spacer(Modifier.width(5.dp))
+                Icon(Icons.Default.Verified, "Verified", tint = BlueBright, modifier = Modifier.size(16.dp))
+            }
+        }
+        if (feedMuted != null) {
+            Spacer(Modifier.width(8.dp))
+            BarButton(onClick = onBell) {
+                Icon(
+                    if (feedMuted) Icons.Outlined.NotificationsOff else Icons.Outlined.NotificationsNone,
+                    contentDescription = if (feedMuted) "Show their posts in my feed" else "Stop seeing their posts",
+                    tint = if (feedMuted) Text3 else Text1,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
         if (onMore != null) {
-            Spacer(Modifier.weight(1f))
-            Box(
-                Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onMore),
-                contentAlignment = Alignment.Center,
-            ) {
+            Spacer(Modifier.width(8.dp))
+            BarButton(onClick = onMore) {
                 Icon(Icons.Default.MoreVert, "More options", tint = Text1, modifier = Modifier.size(20.dp))
             }
         }
     }
+}
+
+/** The profile bar's one button shape: a 40dp frosted circle. */
+@Composable
+private fun BarButton(onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.78f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { content() }
 }
 
 @Composable
@@ -3161,8 +3549,15 @@ private fun ShareablePlayerCard(p: PlayerProfile, e: PlayerExtras) {
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             ShareStat("RANK", p.rankDistrict?.let { "#$it" } ?: "—")
-            ShareStat("RUNS", "${p.careerRuns}")
-            ShareStat("WKTS", "${p.careerWickets}")
+            // Their main sport's two lead figures — a footballer's card printed RUNS 0 /
+            // WKTS 0. Cricket's legacy columns only when the career book is missing.
+            val lead = mainSportRecord(p)?.headline?.take(2)
+            if (!lead.isNullOrEmpty()) {
+                lead.forEach { f -> ShareStat(f.label.uppercase().take(6), f.value) }
+            } else if (mainSportKey(p) == null || mainSportKey(p) == "cricket") {
+                ShareStat("RUNS", "${p.careerRuns}")
+                ShareStat("WKTS", "${p.careerWickets}")
+            }
             ShareStat("XP", "${p.rankedXp}")
         }
 

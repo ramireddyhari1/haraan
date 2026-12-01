@@ -45,8 +45,22 @@ class PlayerDiscoveryViewModel(app: Application) : AndroidViewModel(app) {
     _state.update { it.copy(isSignedIn = signedInToken() != null) }
   }
 
+  /**
+   * Called each time the search screen opens. This ViewModel outlives the screen (it is
+   * scoped to the activity), so a sign-in that happened since it was created — a guest who
+   * opened search, then signed in — must be re-read here, or the screen keeps saying
+   * "Sign in to find players" to a signed-in user. Also starts each visit with an empty
+   * box rather than the last visit's query.
+   */
+  fun onOpened() {
+    searchJob?.cancel()
+    _state.update {
+      PlayerDiscoveryState(isSignedIn = signedInToken() != null, following = it.following)
+    }
+  }
+
   fun onQueryChange(query: String) {
-    _state.update { it.copy(query = query) }
+    _state.update { it.copy(query = query, isSignedIn = signedInToken() != null) }
 
     searchJob?.cancel()
 

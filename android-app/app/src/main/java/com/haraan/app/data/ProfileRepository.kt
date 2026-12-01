@@ -236,6 +236,12 @@ data class SocialState(
    * BY someone, because telling you a block exists hands you the thing it withholds.
    */
   val isBlocked: Boolean = false,
+  /**
+   * The viewer's private "stop seeing their posts" in the Home feed. Null when there is
+   * nothing to mute (own profile, signed out, or a server too old to know) — the app then
+   * shows no bell at all.
+   */
+  val feedMuted: Boolean? = null,
 )
 
 data class PlayerProfile(
@@ -287,6 +293,13 @@ data class PlayerProfile(
   val recentMatches: List<RecentMatch>,
   val achievements: List<AchievementDto> = emptyList(),
   // Crex-style "About" details (any may be null if not filled in yet).
+  /**
+   * The sport the player chose at setup ("Cricket", "Football", …) and the details that
+   * sport asks for (cricket: role/batting/bowling; football: position/foot; …). The
+   * profile front is built around this ONE sport. Null on accounts that never chose.
+   */
+  val primarySport: String? = null,
+  val sportAttributes: Map<String, String> = emptyMap(),
   val playerRole: String? = null,
   val battingStyle: String? = null,
   val bowlingStyle: String? = null,
@@ -626,11 +639,18 @@ class ProfileRepository(
           isSelf = s.optBoolean("is_self", false),
           canFollow = s.optBoolean("can_follow", false),
           isBlocked = s.optBoolean("is_blocked", false),
+          feedMuted = if (s.has("feed_muted") && !s.isNull("feed_muted")) s.optBoolean("feed_muted") else null,
         )
       },
       profileComplete = json.optBoolean("profile_complete", false),
       recentMatches = recent,
       achievements = achievements,
+      primarySport = json.optString("primary_sport", null).cleanNull(),
+      sportAttributes = json.optJSONObject("sport_attributes")?.let { o ->
+        buildMap {
+          o.keys().forEach { k -> o.optString(k, null).cleanNull()?.let { put(k, it) } }
+        }
+      } ?: emptyMap(),
       playerRole = json.optString("player_role", null).cleanNull(),
       battingStyle = json.optString("batting_style", null).cleanNull(),
       bowlingStyle = json.optString("bowling_style", null).cleanNull(),

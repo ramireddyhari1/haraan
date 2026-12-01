@@ -19,6 +19,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.SportsCricket
+import androidx.compose.material.icons.filled.SportsSoccer
+import androidx.compose.material.icons.filled.SportsBasketball
+import androidx.compose.material.icons.filled.SportsVolleyball
+import androidx.compose.material.icons.filled.SportsKabaddi
+import androidx.compose.material.icons.filled.SportsTennis
+import androidx.compose.material.icons.filled.SportsScore
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -75,26 +84,32 @@ fun PlayerResultRow(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
-      Spacer(Modifier.height(2.dp))
+      Spacer(Modifier.height(3.dp))
+      // Who this person is as a player: their sport first (with its icon), then where
+      // they play and how much. The HRN id used to fill this line on most rows — a system
+      // code that told you nothing — so it is now only the last resort.
+      val sport = player.primarySport?.trim()?.takeIf { it.isNotBlank() }
+      val facts = listOfNotNull(
+        player.username?.takeIf { it.isNotBlank() }?.let { "@$it" },
+        sport?.replaceFirstChar { it.uppercase() },
+        player.subtitle.takeIf { it.isNotBlank() },
+      ).ifEmpty { listOf(player.playerId) }
       Row(verticalAlignment = Alignment.CenterVertically) {
+        if (sport != null) {
+          Icon(
+            playerSportIcon(sport), null, tint = Accent,
+            modifier = Modifier.size(13.dp),
+          )
+          Spacer(Modifier.width(5.dp))
+        }
         Text(
-          text = player.handleOrId,
-          fontSize = 13.sp,
-          fontWeight = if (player.username != null) FontWeight.Medium else FontWeight.Normal,
-          color = if (player.username != null) Accent else Muted,
+          text = facts.joinToString("  ·  "),
+          fontSize = 12.5.sp,
+          fontWeight = FontWeight.Medium,
+          color = Muted,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.weight(1f, fill = false),
         )
-        if (player.subtitle.isNotBlank()) {
-          Text(
-            text = "  ·  " + player.subtitle,
-            fontSize = 12.5.sp,
-            color = Muted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
       }
     }
 
@@ -120,17 +135,18 @@ private fun PlayerAvatar(player: DiscoveredPlayer) {
       .background(Hairline),
     contentAlignment = Alignment.Center,
   ) {
+    // The default avatar always sits UNDER the photo. As an either/or, a photo URL that
+    // 404s or is still loading rendered as an empty grey disc in the results list.
+    Image(
+      painter = painterResource(id = R.drawable.ic_default_player_avatar),
+      contentDescription = player.name,
+      modifier = Modifier.size(44.dp).clip(CircleShape),
+      contentScale = ContentScale.Crop,
+    )
     if (url != null) {
       AsyncImage(
         model = url,
         contentDescription = null,
-        modifier = Modifier.size(44.dp).clip(CircleShape),
-        contentScale = ContentScale.Crop,
-      )
-    } else {
-      Image(
-        painter = painterResource(id = R.drawable.ic_default_player_avatar),
-        contentDescription = player.name,
         modifier = Modifier.size(44.dp).clip(CircleShape),
         contentScale = ContentScale.Crop,
       )
@@ -168,15 +184,17 @@ private fun FollowPill(
 
   Box(
     modifier = Modifier
-      .height(34.dp)
-      .width(if (isFollowing) 96.dp else 84.dp)
-      .clip(RoundedCornerShape(17.dp))
+      // Compact: a list of these is a column of buttons, and at 34dp × 96dp three
+      // "Following" outlines outweighed the people they belong to.
+      .height(30.dp)
+      .width(if (isFollowing) 88.dp else 76.dp)
+      .clip(RoundedCornerShape(15.dp))
       .background(background)
       // Followed reads as an outline, not a fill — the loud state is the one you
       // haven't done yet.
       .then(
         if (isFollowing && enabled) {
-          Modifier.border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(17.dp))
+          Modifier.border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(15.dp))
         } else Modifier
       )
       .clickable(enabled = enabled && !isPending, onClick = onClick),
@@ -191,10 +209,23 @@ private fun FollowPill(
     } else {
       Text(
         text = label,
-        fontSize = 13.sp,
+        fontSize = 12.5.sp,
         fontWeight = FontWeight.SemiBold,
         color = labelColor,
       )
     }
   }
 }
+
+
+/** One icon per sport; football is the round ball. Unknown sports get the neutral glyph. */
+internal fun playerSportIcon(sport: String): androidx.compose.ui.graphics.vector.ImageVector =
+  when (sport.trim().lowercase().replace(' ', '_')) {
+    "cricket" -> Icons.Filled.SportsCricket
+    "football" -> Icons.Filled.SportsSoccer
+    "basketball" -> Icons.Filled.SportsBasketball
+    "volleyball" -> Icons.Filled.SportsVolleyball
+    "kabaddi" -> Icons.Filled.SportsKabaddi
+    "tennis", "table_tennis", "badminton" -> Icons.Filled.SportsTennis
+    else -> Icons.Filled.SportsScore
+  }

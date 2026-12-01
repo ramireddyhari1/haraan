@@ -4687,6 +4687,10 @@ private fun CrexMatchesScreen(
   // A player opened FROM search. Layered over it, so backing out returns to the
   // results rather than dumping the user on the board.
   var searchedPlayerId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+  // What the search row already showed about that player, so their profile opens as them.
+  var searchedPreview by remember { mutableStateOf<com.haraan.app.ui.profile.ProfilePreview?>(null) }
+  // A profile opened from a follower/following row — drawn above that list.
+  var listProfileId by remember { mutableStateOf<String?>(null) }
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val matchRepository = remember { com.haraan.app.data.MatchRepository() }
@@ -5994,7 +5998,14 @@ private fun CrexMatchesScreen(
         onClose = { showPlayerSearch = false },
         // Opens the same real profile the leaderboard uses — no second, lesser
         // profile card for people who arrived via search.
-        onOpenPlayer = { playerId -> searchedPlayerId = playerId },
+        onOpenPlayer = { playerId -> searchedPreview = null; searchedPlayerId = playerId },
+        onOpenPlayerRow = { row ->
+          searchedPreview = com.haraan.app.ui.profile.ProfilePreview(
+            name = row.name, avatar = row.avatar, handle = row.username,
+            place = listOfNotNull(row.district, row.state).filter { it.isNotBlank() }.joinToString(", ").ifBlank { null },
+          )
+          searchedPlayerId = row.playerId
+        },
       )
     }
 
@@ -6012,9 +6023,16 @@ private fun CrexMatchesScreen(
       )
     }
 
-    searchedPlayerId?.let { playerId ->
+    // Another player's full profile, as one reusable overlay: opened from search (below)
+    // and from a follower/following list (further down, ABOVE that list).
+    val otherPlayerProfile: @Composable (String, com.haraan.app.ui.profile.ProfilePreview?, () -> Unit) -> Unit = { playerId, preview, back ->
       com.haraan.app.ui.profile.PlayerProfileScreen(
-        onBack = { searchedPlayerId = null },
+        onBack = back,
+        preview = preview,
+        onSetFeedMuted = { muted ->
+          val t = com.haraan.app.data.TokenStore.getSignedInToken(context)
+          if (t == null) null else playerRepository.setFeedMuted(t, playerId, muted)
+        },
         fetchProfile = {
           val token = com.haraan.app.data.TokenStore.getToken(context)
           profileRepository.fetchPlayer(token, playerId)
@@ -6034,8 +6052,8 @@ private fun CrexMatchesScreen(
           val token = com.haraan.app.data.TokenStore.getSignedInToken(context)
           token != null && playerRepository.reportPlayer(token, playerId, reason, details)
         },
-        onOpenFollowers = { pid, name -> followList = Triple(pid, com.haraan.app.ui.social.FollowRelation.FOLLOWERS, name) },
-        onOpenFollowing = { pid, name -> followList = Triple(pid, com.haraan.app.ui.social.FollowRelation.FOLLOWING, name) },
+        onOpenFollowers = { pid, name -> listProfileId = null; followList = Triple(pid, com.haraan.app.ui.social.FollowRelation.FOLLOWERS, name) },
+        onOpenFollowing = { pid, name -> listProfileId = null; followList = Triple(pid, com.haraan.app.ui.social.FollowRelation.FOLLOWING, name) },
         onMessage = { pid, name ->
           scope.launch {
             val token = com.haraan.app.data.TokenStore.getSignedInToken(context)
@@ -6057,6 +6075,11 @@ private fun CrexMatchesScreen(
         onOpenTournament = onTournamentClick,
         modifier = Modifier.statusBarsPadding(),
       )
+    }
+
+    searchedPlayerId?.let { pid ->
+      // The preview is set only by a search-row tap and cleared on back.
+      otherPlayerProfile(pid, searchedPreview) { searchedPlayerId = null; searchedPreview = null }
     }
 
     if (showMenu) {
@@ -6280,6 +6303,52 @@ private fun CrexMatchesScreen(
     // Self profile now renders inside the scaffold body (see above) so it keeps the
     // bottom bar and drops the top back bar. Messages list does the same. A single open
     // conversation stays a pushed screen with a back button.
+    // Stacking order: the profile the list was opened FROM (above), then the list, then a
+    // profile opened FROM the list, then any chat. The list used to be drawn last, so a row
+    // tap opened the profile underneath it and looked dead.
+    followList?.let { (listPlayerId, relation, listName) ->
+      com.haraan.app.ui.social.FollowListScreen(
+        playerId = listPlayerId,
+        relation = relation,
+        playerName = listName,
+        token = com.haraan.app.data.TokenStore.getToken(context),
+        load = { pid, rel ->
+          playerRepository.followList(com.haraan.app.data.TokenStore.getToken(context), pid, rel)
+        },
+        onToggleFollow = { pid, follow ->
+          val t = com.haraan.app.data.TokenStore.getSignedInToken(context)
+          if (t == null) null else playerRepository.setFollowing(t, pid, follow)
+        },
+        // Tapping a row opens that player's profile on top of the list.
+        onOpenPlayer = { pid -> listProfileId = pid },
+        onClose = { followList = null },
+        myPlayerId = com.haraan.app.data.AccountStore.active(context)?.playerId,
+        // Same rule as the profile's Message: a non-mutual message arrives as a request.
+        onMessage = { pid, name ->
+          scope.launch {
+            val t = com.haraan.app.data.TokenStore.getSignedInToken(context)
+            when (val r = if (t == null) null else dmRepository.openWith(t, pid)) {
+              is com.haraan.app.data.DirectMessageRepository.OpenChatResult.Ready ->
+                openThread = com.haraan.app.data.ChatThread(
+                  id = r.conversationId, playerId = pid, name = name,
+                  username = null, avatar = null, lastMessage = null,
+                  lastMessageAt = null, unreadCount = 0,
+                )
+              is com.haraan.app.data.DirectMessageRepository.OpenChatResult.NotAllowed ->
+                Toast.makeText(context, "You can't message this player. Follow them first — if they don't follow back, your message goes to them as a request.", Toast.LENGTH_LONG).show()
+              else ->
+                Toast.makeText(context, "Couldn't open the chat. Try again.", Toast.LENGTH_SHORT).show()
+            }
+          }
+        },
+        modifier = Modifier.statusBarsPadding(),
+      )
+    }
+
+    listProfileId?.let { pid ->
+      otherPlayerProfile(pid, null) { listProfileId = null }
+    }
+
     openThread?.let { thread ->
       // Receipts for the open thread, refreshed by every fetch below.
       var threadDeliveredAt by remember(thread.id) { mutableStateOf<String?>(null) }
@@ -6660,26 +6729,6 @@ private fun CrexMatchesScreen(
     // profile overlays: later children of a Box draw on top, and rendered earlier this
     // sat behind the very profile it was opened from -- present in the semantics tree
     // (so uiautomator saw its header) but invisible on screen.
-    followList?.let { (listPlayerId, relation, listName) ->
-      com.haraan.app.ui.social.FollowListScreen(
-        playerId = listPlayerId,
-        relation = relation,
-        playerName = listName,
-        token = com.haraan.app.data.TokenStore.getToken(context),
-        load = { pid, rel ->
-          playerRepository.followList(com.haraan.app.data.TokenStore.getToken(context), pid, rel)
-        },
-        onToggleFollow = { pid, follow ->
-          val t = com.haraan.app.data.TokenStore.getSignedInToken(context)
-          if (t == null) null else playerRepository.setFollowing(t, pid, follow)
-        },
-        // Tapping a row opens that player's profile on top of the list.
-        onOpenPlayer = { pid -> searchedPlayerId = pid },
-        onClose = { followList = null },
-        modifier = Modifier.statusBarsPadding(),
-      )
-    }
-
     // ── Ranked-access gate overlays ──────────────────────────────────────────
     if (gateStep == 1) {
       com.haraan.app.ui.LoginRoute(

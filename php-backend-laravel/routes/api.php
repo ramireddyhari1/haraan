@@ -397,6 +397,8 @@ Route::middleware('auth.jwt')->prefix('players')->group(function (): void {
     Route::delete('/{player}/block', [PlayersController::class, 'unblock']);
     Route::post('/{player}/unblock', [PlayersController::class, 'unblock']);
     Route::post('/{player}/report', [PlayersController::class, 'report']);
+    // "Stop seeing their posts" — private Home-feed mute, `{ muted: bool }`.
+    Route::post('/{player}/feed-mute', [PlayersController::class, 'feedMute']);
 });
 
 // -------------------------------------------------------------------------

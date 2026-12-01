@@ -66,16 +66,23 @@ private val Hairline = HaraanColors.Field
 fun PlayerSearchScreen(
   onClose: () -> Unit,
   onOpenPlayer: (String) -> Unit = {},
+  /** Same tap, with the row it came from — lets the profile paint the person at once. */
+  onOpenPlayerRow: ((com.haraan.app.data.DiscoveredPlayer) -> Unit)? = null,
   viewModel: PlayerDiscoveryViewModel = viewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   val focus = remember { FocusRequester() }
+  val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+  val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
 
   BackHandler(onBack = onClose)
 
   // Opening search should put the cursor in the field. Anything else means the
   // user taps twice to do the one thing this screen is for.
-  LaunchedEffect(Unit) { focus.requestFocus() }
+  // Also re-read the session: the ViewModel outlives this screen, so a sign-in since the
+  // last visit would otherwise still read as a guest. The screen stays composed under a
+  // profile opened from it, so coming BACK from a profile keeps the query and results.
+  LaunchedEffect(Unit) { viewModel.onOpened(); focus.requestFocus() }
 
   Column(
     modifier = Modifier
@@ -118,7 +125,12 @@ fun PlayerSearchScreen(
               isPending = state.pending.contains(player.playerId),
               canFollow = state.isSignedIn,
               onToggleFollow = { viewModel.toggleFollow(player) },
-              onOpen = { onOpenPlayer(player.playerId) },
+              onOpen = {
+                // The profile opens OVER this screen, so a keyboard left up from typing
+                // sat on top of it and hid half the person you just tapped.
+                keyboard?.hide(); focusManager.clearFocus()
+                onOpenPlayerRow?.invoke(player) ?: onOpenPlayer(player.playerId)
+              },
             )
           }
         }

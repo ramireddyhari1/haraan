@@ -608,6 +608,12 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
         'Football'   => ['position', 'foot'],
         'Badminton'  => ['format', 'hand'],
         'Basketball' => ['position', 'hand'],
+        // The four ActionBoard sports setup could not offer until 2026-12-01 — their
+        // players had to pretend to be one of the four above.
+        'Volleyball'   => ['position', 'hand'],
+        'Kabaddi'      => ['role'],
+        'Tennis'       => ['format', 'hand'],
+        'Table Tennis' => ['grip', 'hand'],
     ];
 
     /**

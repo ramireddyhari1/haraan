@@ -272,6 +272,13 @@ final class PlayersController extends Controller
             // blocked hands them the information a block exists to withhold, so
             // `is_blocked_by` is deliberately absent from every payload.
             'is_blocked' => $blocked,
+            // "Stop seeing their posts" — the viewer's own private feed mute. Null when there
+            // is no signed-in viewer or it's your own profile (nothing to mute), so the app
+            // shows the bell only where it means something.
+            'feed_muted' => $viewer instanceof User && ! $isSelf
+                ? \Illuminate\Support\Facades\DB::table('player_feed_mutes')
+                    ->where('user_id', $viewer->id)->where('muted_user_id', $user->id)->exists()
+                : null,
         ];
     }
 
@@ -415,7 +422,8 @@ final class PlayersController extends Controller
     private function careerBook(User $user): array
     {
         $pid = (string) $user->player_id;
-        $primary = strtolower((string) ($user->primary_sport ?? 'cricket')) ?: 'cricket';
+        // "Table Tennis" is stored as the name setup shows; matches key it table_tennis.
+        $primary = str_replace(' ', '_', strtolower(trim((string) ($user->primary_sport ?? 'cricket')))) ?: 'cricket';
 
         // What they have actually played, counted once per sport. A player who has
         // never finished a match still gets their primary sport, so the tab strip is
@@ -1006,7 +1014,7 @@ final class PlayersController extends Controller
 
     private function sportCareer(User $user): array
     {
-        $sport = strtolower((string) ($user->primary_sport ?? 'cricket'));
+        $sport = str_replace(' ', '_', strtolower(trim((string) ($user->primary_sport ?? 'cricket'))));
         $pid = (string) $user->player_id;
 
         if ($sport === 'cricket' || $sport === '') {
@@ -1599,6 +1607,39 @@ final class PlayersController extends Controller
         ]);
     }
 
+    /**
+     * POST /api/players/{player}/feed-mute — `{ muted: true|false }`. Stops (or restarts)
+     * this player's posts and stories in the viewer's Home feed. Private: the other player
+     * is never told, and follow / messaging are untouched. Returns the settled state.
+     */
+    public function feedMute(Request $request, string $playerId): JsonResponse
+    {
+        $me = $request->attributes->get('auth_user');
+        if (! $me instanceof User) {
+            return response()->json(['error' => 'Unauthorized'], 401);
+        }
+        $target = $this->resolvePlayer($playerId);
+        if ($target === null) {
+            return response()->json(['error' => 'Player not found'], 404);
+        }
+        if ((int) $target->id === (int) $me->id) {
+            return response()->json(['error' => 'You cannot mute yourself'], 422);
+        }
+
+        $muted = $request->boolean('muted', true);
+        $table = DB::table('player_feed_mutes');
+        if ($muted) {
+            $table->insertOrIgnore([
+                'user_id' => $me->id, 'muted_user_id' => $target->id,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        } else {
+            $table->where('user_id', $me->id)->where('muted_user_id', $target->id)->delete();
+        }
+
+        return response()->json(['player_id' => $target->player_id, 'feed_muted' => $muted]);
+    }
+
     /** Lift a block. Follows are not restored — following again is a fresh decision. */
     public function unblock(Request $request, string $playerId): JsonResponse
     {
@@ -1883,6 +1924,14 @@ final class PlayersController extends Controller
         // What to show — moderation, pins, ordering and every /control rule — is decided in
         // one place, shared with the website's /feed.
         $posts = HomeFeed::posts();
+
+        // The viewer's private mutes: those players' posts and stories leave THIS feed only.
+        if ($meId !== null) {
+            $mutedIds = DB::table('player_feed_mutes')->where('user_id', $meId)->pluck('muted_user_id')->all();
+            if ($mutedIds !== []) {
+                $posts = $posts->reject(fn (PlayerPost $p): bool => in_array((int) $p->user_id, array_map('intval', $mutedIds), true))->values();
+            }
+        }
 
         $likedIds = [];
         $savedIds = [];
