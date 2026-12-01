@@ -98,6 +98,23 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import com.haraan.app.ui.theme.HaraanColors
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Velocity
+
+// Login sheet expand/collapse: settles quickly with no bounce, like a system bottom sheet.
+private val SheetSpring = spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 380f)
 
 @Composable
 fun LoginRoute(
@@ -315,11 +332,52 @@ private fun LoginScreenBody(
         }
     }
 
+    // Landing sheet expansion: 0 = short sheet over the poster, 1 = sheet fills the screen
+    // up to the status bar. A tap on the sheet's blank area toggles it; a swipe up/down
+    // drags it with the finger and settles to whichever end is nearer (or flung toward).
+    val sheetExpand = remember { Animatable(0f) }
+    val sheetScope = rememberCoroutineScope()
+    val onLandingStage = uiState.stage == LoginStage.EnterCredentials &&
+        !isDetailsInputVisible && !isPhoneInputVisible
+    // The phone / email steps always run in the full-screen sheet: choosing one from the
+    // short card slides the sheet up, and choosing one from the open sheet keeps it up.
+    // Backing out of a step returns to the open sheet (one more Back drops it).
+    val formStage = uiState.stage == LoginStage.EnterCredentials &&
+        (isDetailsInputVisible || isPhoneInputVisible)
+    val sheetActive = onLandingStage || formStage
+    LaunchedEffect(formStage) {
+        if (formStage && sheetExpand.targetValue < 1f) sheetExpand.animateTo(1f, SheetSpring)
+    }
+    // The success hand-off keeps the short card it was designed for.
+    LaunchedEffect(uiState.stage) {
+        if (uiState.stage == LoginStage.Success && sheetExpand.value != 0f) {
+            sheetExpand.animateTo(0f, SheetSpring)
+        }
+    }
+    BackHandler(enabled = onLandingStage && sheetExpand.targetValue > 0f) {
+        sheetScope.launch { sheetExpand.animateTo(0f, SheetSpring) }
+    }
+
     // The top of this screen is ALWAYS a darkened poster, so the status-bar icons must
     // be light. Without this the system keeps whatever appearance the rest of the app
     // uses (dark icons for light surfaces) and they sink into the scrim — which is what
     // made "no scrim" and "weak scrim" look equally bad. Restored on dispose so the
     // screens after login keep their own appearance.
+    // HomeActivity declares no windowSoftInputMode (the one on <application> in the manifest
+    // is ignored — it is an activity attribute), so the system PANNED the whole window when
+    // the keyboard opened. This screen already lifts its form by the keyboard inset itself,
+    // so the two stacked: the form floated far above the keyboard, the top of the sheet slid
+    // off screen and took the status icons with it. Resize mode, for this screen only (other
+    // screens in the activity may rely on the pan), restored on the way out.
+    if (!view.isInEditMode) {
+        DisposableEffect(Unit) {
+            val window = (view.context as? android.app.Activity)?.window
+            val previous = window?.attributes?.softInputMode
+            @Suppress("DEPRECATION")
+            window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            onDispose { if (previous != null) window.setSoftInputMode(previous) }
+        }
+    }
     if (!view.isInEditMode) {
         DisposableEffect(Unit) {
             val window = (view.context as? android.app.Activity)?.window
@@ -490,6 +548,83 @@ private fun LoginScreenBody(
         // landing must keep its short sheet over the image.
         val stepIsBounded = isPhoneInputVisible && imeVisible
 
+        // Sheet geometry for the tap / swipe expansion. Collapsed height is the card's own
+        // wrapped height on the landing; the full height is everything under the status bar
+        // except the (faded) dots row, so the column never overflows the screen.
+        var dotsHeightPx by remember { mutableIntStateOf(0) }
+        var sheetBoxTopRoot by remember { mutableFloatStateOf(0f) }
+        var sheetBoxHeightPx by remember { mutableIntStateOf(0) }
+        var formContentBottomRoot by remember { mutableFloatStateOf(0f) }
+        var formArtShownPx by remember { mutableIntStateOf(0) }
+        // Owned here, not by the carousel, so the picture you're on survives the panel
+        // being rebuilt (keyboard in/out, a step change) instead of snapping back to the first.
+        val artPager = rememberPagerState(initialPage = 0, pageCount = { Int.MAX_VALUE })
+        val artTarget = remember { mutableIntStateOf(0) }
+        var sheetCollapsedPx by remember { mutableIntStateOf(0) }
+        val statusBarPx = WindowInsets.statusBars.getTop(density)
+        val sheetFullPx = (constraints.maxHeight - statusBarPx - dotsHeightPx).coerceAtLeast(0)
+        val sheetRangePx = (sheetFullPx - sheetCollapsedPx).toFloat()
+        val sheetCanMove = onLandingStage && !imeVisible && sheetCollapsedPx > 0 && sheetRangePx > 0f
+        fun settleSheet(velocityY: Float) {
+            val target = when {
+                velocityY < -600f -> 1f
+                velocityY > 600f -> 0f
+                else -> if (sheetExpand.value >= 0.5f) 1f else 0f
+            }
+            sheetScope.launch { sheetExpand.animateTo(target, SheetSpring, initialVelocity = -velocityY / sheetRangePx) }
+        }
+        val sheetNestedScroll = remember(sheetCanMove, sheetRangePx) {
+            object : NestedScrollConnection {
+                // Finger moving up: grow the sheet before the inner content scrolls.
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    if (!sheetCanMove || source != NestedScrollSource.UserInput) return Offset.Zero
+                    if (available.y < 0f && sheetExpand.value < 1f) {
+                        val before = sheetExpand.value
+                        val next = (before - available.y / sheetRangePx).coerceIn(0f, 1f)
+                        sheetScope.launch { sheetExpand.snapTo(next) }
+                        return Offset(0f, (before - next) * sheetRangePx)
+                    }
+                    return Offset.Zero
+                }
+                // Finger moving down with the content already at its top: shrink the sheet.
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                    if (!sheetCanMove || source != NestedScrollSource.UserInput) return Offset.Zero
+                    if (available.y > 0f && sheetExpand.value > 0f) {
+                        val before = sheetExpand.value
+                        val next = (before - available.y / sheetRangePx).coerceIn(0f, 1f)
+                        sheetScope.launch { sheetExpand.snapTo(next) }
+                        return Offset(0f, (before - next) * sheetRangePx)
+                    }
+                    return Offset.Zero
+                }
+                override suspend fun onPreFling(available: Velocity): Velocity {
+                    val v = sheetExpand.value
+                    if (!sheetCanMove || v == 0f || v == 1f) return Velocity.Zero
+                    settleSheet(available.y)
+                    return available
+                }
+            }
+        }
+
+        // Dim the poster as the sheet rises, so the strip left above the sheet reads as a
+        // backdrop (like a system sheet) instead of a slice of poster text. Tapping that
+        // backdrop drops the sheet back down; it also keeps Skip from being hit through it.
+        if (sheetExpand.value > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Ink.copy(alpha = 0.92f * sheetExpand.value))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {
+                        // On a phone / email step the strip does nothing: dropping the sheet
+                        // there would squash the form. Back is the way out of a step.
+                        if (onLandingStage) sheetScope.launch { sheetExpand.animateTo(0f, SheetSpring) }
+                    }
+            )
+        }
+
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -502,14 +637,21 @@ private fun LoginScreenBody(
                 // Wrapping, the card may still want more than the screen has (the sign-up
                 // form over a keyboard on a short phone). Stopping it at the status bar
                 // gives it a ceiling, and its content scrolls inside that.
-                .then(if (stepIsBounded) Modifier.fillMaxHeight() else Modifier.statusBarsPadding()),
+                // Below the status bar in every step, the keyboard one included, so the
+                // white sheet never runs up under the (light) status icons.
+                .statusBarsPadding()
+                .then(if (stepIsBounded) Modifier.fillMaxHeight() else Modifier),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Dots only in the collapsed hero — hidden once the keyboard appears so the
             // card has room and nothing clips.
             if (uiState.stage == LoginStage.EnterCredentials && !isDetailsInputVisible && !isPhoneInputVisible) {
                 Row(
-                    modifier = Modifier.padding(bottom = GapM),
+                    modifier = Modifier
+                        .onSizeChanged { dotsHeightPx = it.height }
+                        .padding(bottom = GapM)
+                        // Fade out as the sheet rises over them.
+                        .graphicsLayer { alpha = (1f - sheetExpand.value * 3f).coerceIn(0f, 1f) },
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     repeat(posterCount.coerceAtLeast(1)) { i ->
@@ -532,11 +674,34 @@ private fun LoginScreenBody(
                     .fillMaxWidth()
                     // Before graphicsLayer, so the entrance slide isn't measured.
                     .onGloballyPositioned { c ->
-                        if (isLanding) {
+                        // Only the resting sheet defines the hero; the expanding sheet must
+                        // not shrink the poster underneath it.
+                        if (isLanding && sheetExpand.value == 0f) {
                             val top = (c.positionInRoot().y - boxTopInRoot).toInt()
                             if (top > 0 && top != heroBottomPx) heroBottomPx = top
+                            if (c.size.height != sheetCollapsedPx) sheetCollapsedPx = c.size.height
                         }
                     }
+                    // Tap / swipe expansion (landing only). The height grows from the
+                    // card's own size to the full screen, so the content inside just
+                    // re-centres continuously — no jump at either end.
+                    .then(
+                        if (sheetActive && sheetExpand.value > 0f && sheetCollapsedPx > 0) {
+                            val h = sheetCollapsedPx + (sheetFullPx - sheetCollapsedPx) * sheetExpand.value
+                            Modifier.height(with(density) { h.toDp() })
+                        } else Modifier
+                    )
+                    .nestedScroll(sheetNestedScroll)
+                    .then(
+                        if (sheetCanMove) Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {
+                            sheetScope.launch {
+                                sheetExpand.animateTo(if (sheetExpand.targetValue > 0.5f) 0f else 1f, SheetSpring)
+                            }
+                        } else Modifier
+                    )
                     // Bounded in the phone/OTP step (see the anchor above); wraps its
                     // content everywhere else so the landing keeps its short sheet over
                     // the hero.
@@ -549,10 +714,27 @@ private fun LoginScreenBody(
                 colors = CardDefaults.cardColors(containerColor = Color.White),
                 elevation = CardDefaults.cardElevation(defaultElevation = 18.dp)
             ) {
+              // Open-sheet crossfade: the resting card's content is gone by the halfway mark
+              // and the full sign-in page fades in over the second half, so the two layouts
+              // never show at once.
+              val openSheet = onLandingStage && sheetExpand.value > 0f
+              val tallSheet = sheetActive && sheetExpand.value > 0f
+              Box(
+                  modifier = Modifier
+                      .fillMaxWidth()
+                      .then(if (tallSheet) Modifier.fillMaxHeight() else Modifier)
+                      .onGloballyPositioned {
+                          sheetBoxTopRoot = it.positionInRoot().y
+                          sheetBoxHeightPx = it.size.height
+                      }
+              ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(if (stepIsBounded) Modifier.fillMaxHeight() else Modifier)
+                        .then(if (stepIsBounded || tallSheet) Modifier.fillMaxHeight() else Modifier)
+                        .graphicsLayer {
+                            alpha = if (onLandingStage) (1f - sheetExpand.value * 2.2f).coerceIn(0f, 1f) else 1f
+                        }
                         // Insets live INSIDE the white card, so the region reserved for the
                         // keyboard / nav bar is white — never a strip of background image.
                         // Union (not sum) avoids double-counting the nav bar.
@@ -609,6 +791,40 @@ private fun LoginScreenBody(
                             .clip(RoundedCornerShape(2.dp))
                             .background(Stroke)
                     )
+
+                    // Phone / email steps on the full-screen sheet: the pictures sit on top
+                    // and take ALL the room the form leaves, so the form always rests at the
+                    // foot of the sheet — right above the keyboard when it is open, above the
+                    // nav bar when it is not — and nothing is left blank. The room is
+                    // measured live (the form's height is its last line's bottom minus the
+                    // pictures' own current height, so the two don't feed back), and the
+                    // keyboard inset is read every frame, so the panel shrinks with the
+                    // keyboard as it slides up rather than jumping. Too little room on a
+                    // short phone and the panel steps aside.
+                    if (formStage && tallSheet) {
+                        val bottomInsetPx = maxOf(
+                            WindowInsets.ime.getBottom(density),
+                            WindowInsets.navigationBars.getBottom(density)
+                        )
+                        val gapPx = with(density) { sectionGap.toPx() }
+                        val spacingPx = with(density) { GapM.toPx() }
+                        val formHeightPx = formContentBottomRoot - sheetBoxTopRoot - formArtShownPx
+                        val artPx = sheetBoxHeightPx - formHeightPx - bottomInsetPx - gapPx
+                        val show = formContentBottomRoot > 0f && sheetExpand.value > 0.95f &&
+                            artPx - spacingPx > with(density) { 96.dp.toPx() }
+                        Box(Modifier.fillMaxWidth().onSizeChanged { formArtShownPx = it.height }) {
+                            if (show) {
+                                LoginArtCarousel(
+                                    pager = artPager,
+                                    target = artTarget,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = GapM)
+                                        .height(with(density) { (artPx - spacingPx).toDp() })
+                                )
+                            }
+                        }
+                    }
 
                     // Brand once, then get out of the way. The card previously stacked a
                     // tinted "H" tile, the wordmark, an all-caps tagline AND a subtitle
@@ -1083,11 +1299,236 @@ private fun LoginScreenBody(
                         fontSize = CaptionSize,
                         color = Text3,
                         textAlign = TextAlign.Center,
-                        lineHeight = 18.sp
+                        lineHeight = 18.sp,
+                        // The last line of the form: where the room for the picture starts.
+                        modifier = Modifier.onGloballyPositioned {
+                            formContentBottomRoot = it.positionInRoot().y + it.size.height
+                        }
                     )
                 }
+                if (openSheet) {
+                    OpenSignInSheet(
+                        reveal = ((sheetExpand.value - 0.45f) / 0.55f).coerceIn(0f, 1f),
+                        googleEnabled = googleEnabled,
+                        isLoading = uiState.isLoading,
+                        errorMessage = uiState.errorMessage,
+                        onGoogle = {
+                            view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                            onGoogleClick()
+                        },
+                        onPhone = {
+                            view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                            onExitForm()
+                            isPhoneInputVisible = true
+                        },
+                        onEmail = {
+                            view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                            isDetailsInputVisible = true
+                        },
+                        onClose = { sheetScope.launch { sheetExpand.animateTo(0f, SheetSpring) } },
+                        onDrag = { dy ->
+                            if (sheetRangePx > 0f) {
+                                val next = (sheetExpand.value - dy / sheetRangePx).coerceIn(0f, 1f)
+                                sheetScope.launch { sheetExpand.snapTo(next) }
+                            }
+                        },
+                        onDragEnd = { v -> settleSheet(v) },
+                    )
+                }
+              }
             }
         }
+    }
+}
+
+/**
+ * The login sheet pulled up to full screen. A real sign-in page rather than the resting
+ * card stretched tall: what this is up top, the ways in at the bottom where the thumb
+ * already is, the legal line under them. Every way in is a full-size button here — the
+ * text links only exist on the resting card because it has no room for three buttons.
+ *
+ * [reveal] 0→1 fades and lifts the page in during the second half of the sheet's travel.
+ * The page swallows stray taps (so the faded resting card underneath can't be hit) and
+ * owns its own vertical drag, which moves the sheet with the finger.
+ */
+@Composable
+private fun OpenSignInSheet(
+    reveal: Float,
+    googleEnabled: Boolean,
+    isLoading: Boolean,
+    errorMessage: String?,
+    onGoogle: () -> Unit,
+    onPhone: () -> Unit,
+    onEmail: () -> Unit,
+    onClose: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: (Float) -> Unit,
+) {
+    val lift = with(LocalDensity.current) { GapL.toPx() }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) { detectTapGestures { } }
+            .draggable(
+                state = rememberDraggableState { onDrag(it) },
+                orientation = androidx.compose.foundation.gestures.Orientation.Vertical,
+                onDragStopped = { v -> onDragEnd(v) },
+            )
+            .graphicsLayer {
+                alpha = reveal
+                translationY = (1f - reveal) * lift
+            }
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = GapL)
+    ) {
+        // Top bar: the handle where the resting card had it, and an explicit way back down
+        // so closing never depends on knowing the swipe.
+        Box(modifier = Modifier.fillMaxWidth().height(56.dp)) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = GapM)
+                    .size(width = 36.dp, height = 4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Stroke)
+            )
+            IconButton(
+                onClick = onClose,
+                modifier = Modifier.align(Alignment.CenterEnd).offset(x = 12.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.KeyboardArrowDown,
+                    contentDescription = "Close",
+                    tint = Text3,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+        }
+
+        Spacer(Modifier.height(GapL))
+        Image(
+            painter = painterResource(id = R.drawable.haraan_wordmark),
+            contentDescription = com.haraan.app.ui.theme.Brand.name,
+            modifier = Modifier.height(30.dp),
+            contentScale = ContentScale.Fit,
+            alignment = Alignment.CenterStart
+        )
+        Spacer(Modifier.height(GapL))
+        Text(
+            "Login or sign up",
+            fontSize = 30.sp,
+            lineHeight = 36.sp,
+            fontWeight = FontWeight.Bold,
+            color = Text1
+        )
+        Spacer(Modifier.height(GapS))
+        // What the account actually holds — the three things this app sells.
+        Text(
+            "One account for your court bookings, event tickets and match scores.",
+            fontSize = BodySize,
+            lineHeight = 22.sp,
+            color = Text3
+        )
+
+        // The turf picture takes the room between the copy and the buttons. Its delivery
+        // draws itself in once the sheet has fully opened, then the far stumps light.
+        val flight = remember { Animatable(0f) }
+        val glow = remember { Animatable(0f) }
+        val opened = reveal >= 1f
+        LaunchedEffect(opened) {
+            if (opened && flight.value == 0f) {
+                delay(120)
+                // Near-linear: a bowled ball doesn't ease in and out.
+                flight.animateTo(1f, tween(900, easing = CubicBezierEasing(0.3f, 0f, 0.7f, 1f)))
+                glow.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+            }
+        }
+        LoginTurfPanel(
+            progress = flight.value,
+            lit = glow.value,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(vertical = GapL)
+        )
+
+        if (googleEnabled) {
+            val gi = remember { MutableInteractionSource() }
+            Button(
+                onClick = onGoogle,
+                interactionSource = gi,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).pressScale(gi),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Accent),
+                enabled = !isLoading
+            ) {
+                Box(
+                    modifier = Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)).background(Color.White),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_google_logo),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Spacer(Modifier.width(GapS))
+                Text("Continue with Google", fontSize = BodySize, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+        OpenSheetWayIn(icon = Icons.Outlined.Phone, label = "Continue with phone", enabled = !isLoading, onClick = onPhone)
+        Spacer(Modifier.height(12.dp))
+        OpenSheetWayIn(icon = Icons.Outlined.Email, label = "Continue with email", enabled = !isLoading, onClick = onEmail)
+
+        if (!errorMessage.isNullOrEmpty()) {
+            Spacer(Modifier.height(GapM))
+            Text(errorMessage, color = Danger, fontSize = CaptionSize, fontWeight = FontWeight.Medium, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+        }
+
+        Spacer(Modifier.height(GapL))
+        Text(
+            text = buildAnnotatedString {
+                append("By continuing, you agree to our ")
+                withLink(androidx.compose.ui.text.LinkAnnotation.Url("${ApiConfig.BASE_URL}/legal/terms")) {
+                    withStyle(SpanStyle(color = Accent, fontWeight = FontWeight.SemiBold)) { append("Terms & Conditions") }
+                }
+                append(" and ")
+                withLink(androidx.compose.ui.text.LinkAnnotation.Url("${ApiConfig.BASE_URL}/legal/privacy")) {
+                    withStyle(SpanStyle(color = Accent, fontWeight = FontWeight.SemiBold)) { append("Privacy Policy") }
+                }
+            },
+            fontSize = CaptionSize,
+            color = Text3,
+            textAlign = TextAlign.Center,
+            lineHeight = 18.sp,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(GapM))
+    }
+}
+
+/** A secondary way in on the open sheet: white, hairline border, same size as the Google button. */
+@Composable
+private fun OpenSheetWayIn(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val src = remember { MutableInteractionSource() }
+    OutlinedButton(
+        onClick = onClick,
+        interactionSource = src,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).pressScale(src),
+        shape = RoundedCornerShape(16.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Stroke),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White, contentColor = Text1)
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = Text1, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(GapS))
+        Text(label, fontSize = BodySize, fontWeight = FontWeight.SemiBold, color = Text1, maxLines = 1)
     }
 }
 
