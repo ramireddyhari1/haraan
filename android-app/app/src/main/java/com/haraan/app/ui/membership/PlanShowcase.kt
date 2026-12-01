@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -121,7 +120,7 @@ import kotlin.math.sin
  * rosette — the security pattern on banknotes and old club cards — drawn, not an image.
  */
 @Immutable
-private data class CardStock(
+internal data class CardStock(
     val base: List<Color>,
     val engrave: Color,
     val ink: Color,
@@ -166,7 +165,7 @@ private val HeroStock = CardStock(
     accent = MemberTierStyles.Hero.accent,
 )
 
-private fun stockOf(tier: MemberTier): CardStock = when (tier) {
+internal fun stockOf(tier: MemberTier): CardStock = when (tier) {
     MemberTier.PRO -> ProStock
     MemberTier.HERO -> HeroStock
     MemberTier.REGULAR -> FreeStock
@@ -256,8 +255,7 @@ fun PlanShowcase(
                 isCurrent = membership != null && plan.code == currentCode,
                 membership = membership,
                 holderName = holderName,
-                pager = pager,
-                page = page,
+                offset = { (pager.currentPage - page) + pager.currentPageOffsetFraction },
             )
         }
 
@@ -291,15 +289,15 @@ fun PlanShowcase(
 // ─────────────────────────────── The card ───────────────────────────────
 
 @Composable
-private fun MemberCard(
+internal fun MemberCard(
     plan: CataloguePlan,
     tier: MemberTier,
     interval: String,
     isCurrent: Boolean,
     membership: Membership?,
     holderName: String?,
-    pager: PagerState,
-    page: Int,
+    /** How far this card is from resting in place, -1..1 — drives its turn and the light on it. */
+    offset: () -> Float = { 0f },
 ) {
     val stock = stockOf(tier)
     val shape = RoundedCornerShape(20.dp)
@@ -307,7 +305,7 @@ private fun MemberCard(
     val sweep = remember { Animatable(-0.6f) }
     LaunchedEffect(Unit) { sweep.animateTo(1.6f, tween(1500, delayMillis = 250, easing = FastOutSlowInEasing)) }
 
-    val offsetOf = { (pager.currentPage - page) + pager.currentPageOffsetFraction }
+    val offsetOf = offset
 
     Box(
         Modifier
@@ -421,7 +419,7 @@ private fun CardLabel(text: String, stock: CardStock) {
  * Banknote engraving: a rosette of phase-shifted rings off the right edge and a fan of wave lines
  * along the bottom. Paths are built once per size, so swiping never rebuilds them.
  */
-private fun Modifier.guilloche(color: Color): Modifier = drawWithCache {
+internal fun Modifier.guilloche(color: Color): Modifier = drawWithCache {
     val w = size.width
     val h = size.height
     val rosette = Path()
@@ -497,7 +495,43 @@ private fun PlanNames(
 
 // ─────────────────────────────── Benefits ───────────────────────────────
 
-private fun iconFor(key: String): ImageVector = when (key) {
+/**
+ * A benefit's picture: the real photo or app screenshot an admin uploaded for it in /control →
+ * Member features, as a rounded thumbnail. Without one — or while it loads, or if it fails — its
+ * line icon in the plan's metal. Never clip-art or 3D emoji: those read as generated.
+ */
+@Composable
+internal fun BenefitArt(
+    key: String,
+    tint: Color,
+    size: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+    imageUrl: String? = null,
+) {
+    if (imageUrl == null) {
+        Box(modifier.size(size), contentAlignment = Alignment.Center) {
+            Icon(iconFor(key), contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.75f))
+        }
+        return
+    }
+    // A photo needs more room than an icon to be read.
+    val thumb = size + 16.dp
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier.size(thumb).clip(shape).background(tint.copy(alpha = 0.12f)).border(1.dp, tint.copy(alpha = 0.25f), shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(iconFor(key), contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.6f))
+        coil.compose.AsyncImage(
+            model = imageUrl,
+            contentDescription = null,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+internal fun iconFor(key: String): ImageVector = when (key) {
     "ads.hidden" -> Icons.Outlined.Block
     "ai.career_read" -> Icons.Outlined.AutoGraph
     "ai.delivery_review" -> Icons.Outlined.SlowMotionVideo
@@ -545,6 +579,7 @@ private fun Benefits(
     val sections = PlanSheet.of(plan.features, yours)
     val lacks = sections.flatMap { it.rows }.filterNot { it.included }
     val described = plan.features.associate { it.key to it.description?.takeIf { d -> d.isNotBlank() } }
+    val pictures = plan.features.associate { it.key to it.imageUrl }
     val order = { code: String -> plans.indexOfFirst { it.code == code } }
 
     Column(Modifier.fillMaxWidth().animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))) {
@@ -593,7 +628,7 @@ private fun Benefits(
                     has.forEachIndexed { i, row ->
                         key(row.key) {
                             if (i > 0) Box(Modifier.padding(start = 38.dp).fillMaxWidth().height(1.dp).background(HaraanColors.Hairline))
-                            BenefitRow(row, described[row.key], accent)
+                            BenefitRow(row, described[row.key], accent, pictures[row.key])
                         }
                     }
                 }
@@ -615,7 +650,7 @@ private fun Benefits(
 }
 
 @Composable
-private fun BenefitRow(row: PlanSheetRow, description: String?, accent: Color) {
+private fun BenefitRow(row: PlanSheetRow, description: String?, accent: Color, imageUrl: String? = null) {
     // Holds the last comparison while it collapses, so the words don't vanish mid-exit.
     var caption by remember { mutableStateOf(row.yours) }
     if (row.yours != null) caption = row.yours
@@ -630,7 +665,7 @@ private fun BenefitRow(row: PlanSheetRow, description: String?, accent: Color) {
             .padding(vertical = 15.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Icon(iconFor(row.key), contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
+        BenefitArt(row.key, accent, 28.dp, imageUrl = imageUrl)
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(row.name, color = HaraanColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp)
@@ -742,7 +777,7 @@ private fun CurrentPlanDetails(m: Membership, accent: Color) {
             if (i > 0 || anyAbove) Box(Modifier.fillMaxWidth().height(1.dp).background(HaraanColors.Hairline))
             Column(Modifier.padding(vertical = 12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(iconFor(f.key), null, tint = accent, modifier = Modifier.size(22.dp))
+                    BenefitArt(f.key, accent, 28.dp, imageUrl = f.imageUrl)
                     Spacer(Modifier.width(14.dp))
                     Text(f.name, color = HaraanColors.TextPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     Text(line, color = HaraanColors.TextSecondary, fontSize = 12.5.sp)

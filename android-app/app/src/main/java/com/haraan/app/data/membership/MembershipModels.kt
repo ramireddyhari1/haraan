@@ -58,6 +58,8 @@ data class PlanFeature(
     val description: String? = null,
     val type: String = "boolean",
     val unit: String? = null,
+    /** A real photo or app screenshot of the benefit, uploaded in /control → Member features. */
+    @SerialName("image_url") val imageUrl: String? = null,
     val enabled: Boolean = false,
     val limit: Int? = null,
     val unlimited: Boolean = false,

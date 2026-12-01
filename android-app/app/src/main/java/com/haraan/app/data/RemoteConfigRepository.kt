@@ -41,6 +41,40 @@ data class NetworkAdsConfig(
     val matchUnitId: String? = null,
 )
 
+/**
+ * The membership banner at the top of the Actionboard, from /control → Finance → Membership
+ * settings. Null when switched off, when the viewer already pays, or when the plan has no price
+ * on sale; the server words it and prices it, the app only draws it.
+ */
+data class MembershipPromoConfig(
+    /** "join" for a free-plan viewer, "upgrade" for a paid member offered the next plan up. */
+    val kind: String,
+    val planCode: String,
+    val planName: String,
+    val title: String,
+    val body: String,
+    val cta: String,
+    val pricePaise: Long,
+    val interval: String,
+    val snoozeDays: Int,
+    /** The member's plan on an upgrade banner. */
+    val currentPlanName: String? = null,
+    /** Every plan offered, each at its monthly price (join: Pro and Hero; upgrade: just the target). */
+    val plans: List<PromoPlan> = emptyList(),
+    /** What the offered plan adds over the member's own (upgrade only). */
+    val extras: List<com.haraan.app.data.membership.PlanFeature> = emptyList(),
+    /** The admin's uploaded poster for the full-screen version; null → the app draws one. */
+    val posterUrl: String? = null,
+    /** Full-screen poster on opening the Actionboard: at most once per this many days. Null = off. */
+    val interstitialEveryDays: Int? = null,
+    /** Seconds before the full-screen poster closes itself; 0 = it waits for a tap. */
+    val interstitialSeconds: Int = 0,
+) {
+    val isUpgrade: Boolean get() = kind == "upgrade"
+}
+
+data class PromoPlan(val code: String, val name: String, val pricePaise: Long, val interval: String)
+
 /** /control → Platform → Operations → Maintenance mode. */
 data class MaintenanceConfig(
     val enabled: Boolean = false,
@@ -55,6 +89,7 @@ data class RemoteConfig(
     val realtime: RealtimeConfig = RealtimeConfig(),
     val ads: NetworkAdsConfig = NetworkAdsConfig(),
     val maintenance: MaintenanceConfig = MaintenanceConfig(),
+    val membershipPromo: MembershipPromoConfig? = null,
 )
 
 /**
@@ -128,6 +163,44 @@ class RemoteConfigRepository(private val baseUrl: String = ApiConfig.BASE_URL) {
                     title = mtStr("title"),
                     message = mtStr("message"),
                 ),
+                membershipPromo = root.optJSONObject("membership_promo")?.let { p ->
+                    fun pStr(k: String) = p.optString(k).takeIf { it.isNotBlank() && it != "null" }
+                    val code = pStr("plan_code")
+                    val price = p.optLong("price_paise", 0L)
+                    fun arr(k: String) = p.optJSONArray(k)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+                    if (code == null || price <= 0L) null else MembershipPromoConfig(
+                        kind = pStr("kind") ?: "join",
+                        posterUrl = pStr("poster_url")?.takeIf { it.startsWith("http") },
+                        interstitialEveryDays = p.optJSONObject("interstitial")?.optInt("every_days", 1)?.coerceAtLeast(1),
+                        interstitialSeconds = p.optJSONObject("interstitial")?.optInt("auto_close_seconds", 0)?.coerceIn(0, 60) ?: 0,
+                        currentPlanName = pStr("current_plan_name"),
+                        plans = arr("plans").mapNotNull { o ->
+                            val c = o.optString("code").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                            PromoPlan(c, o.optString("name", c), o.optLong("price_paise", 0L), o.optString("interval", "month"))
+                        }.filter { it.pricePaise > 0L },
+                        extras = arr("extras").mapNotNull { o ->
+                            val k = o.optString("key").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                            com.haraan.app.data.membership.PlanFeature(
+                                key = k,
+                                name = o.optString("name", k),
+                                type = o.optString("type", "boolean"),
+                                unit = o.optString("unit").takeIf { it.isNotBlank() && it != "null" },
+                                imageUrl = o.optString("image_url").takeIf { it.startsWith("http") },
+                                enabled = true,
+                                limit = if (o.isNull("limit")) null else o.optInt("limit"),
+                                unlimited = o.optBoolean("unlimited", false),
+                            )
+                        },
+                        planCode = code,
+                        planName = pStr("plan_name") ?: code,
+                        title = pStr("title") ?: "",
+                        body = pStr("body") ?: "",
+                        cta = pStr("cta") ?: "See plans",
+                        pricePaise = price,
+                        interval = pStr("interval") ?: "month",
+                        snoozeDays = p.optInt("snooze_days", 3).coerceAtLeast(1),
+                    )
+                },
             )
         } catch (_: Exception) {
             null

@@ -46,6 +46,8 @@ final class MembershipPresenter
                         'description' => $definition->description,
                         'type' => $type,
                         'unit' => $definition->unit,
+                        // A real photo or app screenshot of the benefit, when an admin uploaded one.
+                        'image_url' => $definition->imageUrl(),
                         'enabled' => $enabled,
                         'limit' => $type === MemberFeature::TYPE_BOOLEAN || ! $enabled ? null : $row?->limit_value,
                         'unlimited' => $type !== MemberFeature::TYPE_BOOLEAN && $enabled && $row?->limit_value === null,

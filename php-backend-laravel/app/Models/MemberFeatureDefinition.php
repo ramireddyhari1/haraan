@@ -16,15 +16,22 @@ use Illuminate\Database\Eloquent\Model;
  * @property string $type
  * @property string|null $unit
  * @property bool $is_visible
+ * @property string|null $image_path  a real photo or app screenshot of the benefit (public disk)
  */
 final class MemberFeatureDefinition extends Model
 {
     protected $table = 'member_features';
 
-    protected $fillable = ['key', 'name', 'description', 'type', 'unit', 'sort', 'is_visible'];
+    protected $fillable = ['key', 'name', 'description', 'type', 'unit', 'image_path', 'sort', 'is_visible'];
 
     protected $casts = [
         'sort' => 'integer',
         'is_visible' => 'boolean',
     ];
+
+    /** Public URL of the benefit's picture, or null when none was uploaded. */
+    public function imageUrl(): ?string
+    {
+        return filled($this->image_path) ? \Illuminate\Support\Facades\Storage::disk('public')->url($this->image_path) : null;
+    }
 }

@@ -4738,6 +4738,10 @@ private fun CrexMatchesScreen(
   var selectedLeaderboardPlayer by remember { mutableStateOf<LeaderboardPlayer?>(null) }
   val listState = rememberLazyListState()
 
+  // The full-screen membership poster on opening the board (/control → Finance → Membership
+  // settings). It decides for itself whether it is due; Hero members never get one.
+  com.haraan.app.ui.membership.MembershipEntryPoster()
+
   // Photo picker for creating a post: pick up to 10 images, then open the compose screen
   // (review/crop + caption) rather than uploading blind.
   val postPicker = rememberLauncherForActivityResult(
@@ -5228,6 +5232,11 @@ private fun CrexMatchesScreen(
       ) {
         if (selectedTab == 0) {
           // ── LIVE: in-progress matches first, then what's coming up ──
+          // The membership banner (/control → Finance → Membership settings). The server sends
+          // it only to free-plan viewers, so it draws nothing for anyone already paying.
+          item(key = "membership-promo") {
+            com.haraan.app.ui.membership.MembershipPromoBanner(Modifier.padding(top = 4.dp, bottom = 12.dp))
+          }
           if (contactsAsk) item {
             ContactsOptInCard(
               onAllow = { contactsPermission.launch(android.Manifest.permission.READ_CONTACTS) },

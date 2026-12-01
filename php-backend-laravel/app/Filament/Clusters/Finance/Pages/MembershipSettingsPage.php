@@ -8,9 +8,12 @@ use App\Filament\Clusters\Finance\FinanceCluster;
 use App\Models\AdminAction;
 use App\Models\AppSetting;
 use App\Models\FeatureFlag;
+use App\Support\Membership\MembershipPromo;
 use App\Support\Membership\MembershipSettings;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Forms\Concerns\InteractsWithForms;
@@ -62,6 +65,13 @@ class MembershipSettingsPage extends Page implements HasForms
         }
         $values['in_app_checkout'] = (bool) FeatureFlag::query()->where('key', MembershipSettings::IN_APP_CHECKOUT_FLAG)->value('enabled');
         $values[MembershipSettings::DEVICE_LIMITS_KEY] = MembershipSettings::deviceLimitsEnforced();
+        $values[MembershipSettings::PROMO_ENABLED_KEY] = MembershipSettings::promoEnabled();
+        $values[MembershipSettings::PROMO_PLAN_KEY] = MembershipSettings::promoPlanCode();
+        $values[MembershipSettings::UPGRADE_ENABLED_KEY] = MembershipSettings::upgradeEnabled();
+        $values[MembershipSettings::INTERSTITIAL_ENABLED_KEY] = MembershipSettings::interstitialEnabled();
+        foreach (MembershipSettings::POSTER_KEYS as $key) {
+            $values[$key] = MembershipSettings::posterPath($key);
+        }
 
         $this->form->fill($values);
     }
@@ -91,6 +101,45 @@ class MembershipSettingsPage extends Page implements HasForms
                         $text('app_store_note'),
                         $text('web_headline'),
                         $text('web_lede'),
+                    ]),
+                Section::make('Actionboard banner')
+                    ->description('A banner at the top of the app’s Actionboard that opens the Membership screen. Free plan: every paid plan on sale, with monthly prices. Paid plan: the next plan up and exactly what it adds over theirs. The top plan sees nothing, and a plan with no price on sale is never offered.')
+                    ->columns(2)
+                    ->schema([
+                        Toggle::make(MembershipSettings::PROMO_ENABLED_KEY)
+                            ->label('Show the banner to free-plan users'),
+                        Toggle::make(MembershipSettings::UPGRADE_ENABLED_KEY)
+                            ->label('Show the upgrade banner to paid members')
+                            ->helperText('e.g. Pro members see what Hero adds.'),
+                        Select::make(MembershipSettings::PROMO_PLAN_KEY)
+                            ->label('Plan shown first to free users')
+                            ->options(fn (): array => MembershipPromo::planOptions())
+                            ->required(),
+                        $number('promo_snooze_days'),
+                        $text('promo_title'),
+                        $text('promo_cta'),
+                        $text('promo_body')->columnSpanFull(),
+                        $text('upgrade_title'),
+                        $text('upgrade_cta'),
+                        $text('upgrade_body')->columnSpanFull(),
+                    ]),
+                Section::make('Actionboard full-screen poster')
+                    ->description('A poster over the whole screen when someone opens the Actionboard, with Dismiss at the top and the banner’s button underneath, filling up as a timer. Same audience and wording as the banner above: free users see the join offer, paid members the next plan up, the top plan nothing. Without an uploaded poster the app draws one from the plan cards.')
+                    ->columns(2)
+                    ->schema([
+                        Toggle::make(MembershipSettings::INTERSTITIAL_ENABLED_KEY)
+                            ->label('Show the full-screen poster')
+                            ->columnSpanFull(),
+                        $number('interstitial_every_days'),
+                        $number('interstitial_seconds'),
+                        FileUpload::make('promo_poster')
+                            ->label('Poster for free users (optional)')
+                            ->image()->disk('public')->directory('membership/posters')->maxSize(4096)
+                            ->helperText('Portrait, 2:3 (e.g. 1080 × 1620). Leave empty to use the app’s own design.'),
+                        FileUpload::make('upgrade_poster')
+                            ->label('Poster for the upgrade offer (optional)')
+                            ->image()->disk('public')->directory('membership/posters')->maxSize(4096)
+                            ->helperText('Shown to Pro members. Portrait, 2:3.'),
                     ]),
                 Section::make('Checkout & renewals')
                     ->columns(2)
@@ -139,6 +188,31 @@ class MembershipSettingsPage extends Page implements HasForms
             ($state[MembershipSettings::DEVICE_LIMITS_KEY] ?? false) ? '1' : '0',
             MembershipSettings::GROUP,
         );
+
+        AppSetting::set(
+            MembershipSettings::storageKey(MembershipSettings::PROMO_ENABLED_KEY),
+            ($state[MembershipSettings::PROMO_ENABLED_KEY] ?? false) ? '1' : '0',
+            MembershipSettings::GROUP,
+        );
+        AppSetting::set(
+            MembershipSettings::storageKey(MembershipSettings::UPGRADE_ENABLED_KEY),
+            ($state[MembershipSettings::UPGRADE_ENABLED_KEY] ?? false) ? '1' : '0',
+            MembershipSettings::GROUP,
+        );
+        AppSetting::set(
+            MembershipSettings::storageKey(MembershipSettings::INTERSTITIAL_ENABLED_KEY),
+            ($state[MembershipSettings::INTERSTITIAL_ENABLED_KEY] ?? false) ? '1' : '0',
+            MembershipSettings::GROUP,
+        );
+        foreach (MembershipSettings::POSTER_KEYS as $key) {
+            $path = $state[$key] ?? null;
+            $path = is_array($path) ? (array_values($path)[0] ?? null) : $path;
+            AppSetting::set(MembershipSettings::storageKey($key), is_string($path) && $path !== '' ? $path : null, MembershipSettings::GROUP);
+        }
+        $promoPlan = (string) ($state[MembershipSettings::PROMO_PLAN_KEY] ?? '');
+        if (array_key_exists($promoPlan, MembershipPromo::planOptions())) {
+            AppSetting::set(MembershipSettings::storageKey(MembershipSettings::PROMO_PLAN_KEY), $promoPlan, MembershipSettings::GROUP);
+        }
 
         FeatureFlag::query()->updateOrCreate(
             ['key' => MembershipSettings::IN_APP_CHECKOUT_FLAG],

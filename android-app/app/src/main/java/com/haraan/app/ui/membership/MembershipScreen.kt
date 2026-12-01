@@ -145,6 +145,14 @@ fun MembershipScreen(
         if (!opened) vm.onCheckoutCouldNotOpen(phase.session)
     }
 
+    // A paid plan that is on right now gets its moment; a change that starts later, or a payment
+    // still confirming, is said quietly in the result card instead.
+    val won = state.checkout as? CheckoutPhase.Succeeded
+    val welcomePlan = won?.takeIf { it.startsOn == null }?.let { s ->
+        state.plans.firstOrNull { it.code == s.planCode } ?: state.plans.firstOrNull { it.name == s.planName }
+    }?.takeIf { it.rank > 0 }
+
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().background(Bg).statusBarsPadding()) {
         Header(onClose)
 
@@ -164,7 +172,7 @@ fun MembershipScreen(
 
                 Box(Modifier.weight(1f)) {
                     // The "Plans" heading's position: after the result card and attention banner, when shown.
-                    val resultShown = state.checkout.let { it is CheckoutPhase.Succeeded || it == CheckoutPhase.StillConfirming }
+                    val resultShown = state.checkout.let { (it is CheckoutPhase.Succeeded && welcomePlan == null) || it == CheckoutPhase.StillConfirming }
                     val plansHeading = (if (resultShown) 1 else 0) + (if (state.membership?.attention != null) 1 else 0)
                     // The cards run edge to edge, so the list has no side padding of its own; every
                     // other block brings its own 16dp.
@@ -175,7 +183,7 @@ fun MembershipScreen(
                         contentPadding = PaddingValues(top = 12.dp, bottom = if (trayShown) 120.dp else 24.dp),
                     ) {
                         state.checkout.let { phase ->
-                            if (phase is CheckoutPhase.Succeeded || phase == CheckoutPhase.StillConfirming) {
+                            if ((phase is CheckoutPhase.Succeeded && welcomePlan == null) || phase == CheckoutPhase.StillConfirming) {
                                 item { Column(side) { ResultCard(phase, onDismiss = vm::dismissResult); Spacer(Modifier.height(14.dp)) } }
                             }
                         }
@@ -272,6 +280,17 @@ fun MembershipScreen(
                 }
             }
         }
+    }
+
+    welcomePlan?.let { plan ->
+        MembershipWelcome(
+            plan = plan,
+            membership = state.membership,
+            holderName = holderName,
+            interval = state.interval,
+            onDone = vm::dismissResult,
+        )
+    }
     }
 
     if (confirmCancel) {

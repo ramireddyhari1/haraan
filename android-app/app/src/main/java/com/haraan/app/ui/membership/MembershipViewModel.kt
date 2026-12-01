@@ -35,7 +35,7 @@ sealed interface CheckoutPhase {
     data object Confirming : CheckoutPhase
 
     /** [startsOn] is set when the new plan begins at the end of the current one. */
-    data class Succeeded(val planName: String, val startsOn: String?) : CheckoutPhase
+    data class Succeeded(val planName: String, val startsOn: String?, val planCode: String? = null) : CheckoutPhase
 
     /** Confirmation is taking longer than we poll for; the webhook will finish it. */
     data object StillConfirming : CheckoutPhase
@@ -220,7 +220,7 @@ class MembershipViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun succeed(m: Membership, planName: String, session: CheckoutSession) {
         val startsOn = m.scheduledChange?.takeIf { it.plan.code == session.plan.code }?.startsAt?.let { MembershipFormat.date(it) }
-        _state.update { it.copy(membership = m, checkout = CheckoutPhase.Succeeded(planName, startsOn)) }
+        _state.update { it.copy(membership = m, checkout = CheckoutPhase.Succeeded(planName, startsOn, session.plan.code)) }
         load()
     }
 
