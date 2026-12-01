@@ -116,8 +116,11 @@ internal fun ReplayStinger(run: StingerRun) {
     }
 }
 
-/** The ball at [c], radius [r], turned [spin] radians about the upright. */
-private fun DrawScope.drawCricketBall(
+/**
+ * The ball at [c], radius [r], turned [spin] radians about the upright. Also the hero of
+ * the launch splash (`ui/BrandSplash.kt`) — one ball for the whole brand.
+ */
+internal fun DrawScope.drawCricketBall(
     c: Offset,
     r: Float,
     spin: Float,
