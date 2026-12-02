@@ -220,6 +220,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
@@ -2316,7 +2318,7 @@ private fun GameHubTabScreen(
     // with a soft glow, white pills with a hairline and a blue sport icon. The keys match, so
     // the venue + ActionBoard filtering is unchanged.
     item {
-      SportFilterRow(selected = selectedSport, onSelected = { selectedSport = it })
+      PulseSportTabs(selected = selectedSport, onSelected = { selectedSport = it })
     }
 
     },
@@ -4022,6 +4024,91 @@ private fun PopularArenaCard(
               )
             }
           }
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Pulse sport tabs: one soft-blue segmented bar (the header band's blue) that scrolls
+ * sideways. Each sport is an icon + name; the selected one becomes a white pill with blue
+ * ink (it grows in), and the bar scrolls so the chosen sport stays in view.
+ */
+@Composable
+private fun PulseSportTabs(selected: String, onSelected: (String) -> Unit) {
+  data class Tab(val key: String, val label: String, val icon: ImageVector)
+  val tabs = listOf(
+    Tab("All", "All", Icons.Filled.Apps),
+    Tab("cricket", "Cricket", Icons.Filled.SportsCricket),
+    Tab("football", "Football", Icons.Filled.SportsFootball),
+    Tab("badminton", "Badminton", Icons.Filled.SportsTennis),
+    Tab("basketball", "Basketball", Icons.Filled.SportsBasketball),
+    Tab("volleyball", "Volleyball", Icons.Filled.SportsVolleyball),
+    Tab("tennis", "Tennis", Icons.Filled.SportsTennis),
+    Tab("table_tennis", "Table tennis", Icons.Filled.SportsTennis),
+    Tab("kabaddi", "Kabaddi", Icons.Filled.SportsKabaddi),
+  )
+  val blue = Color(0xFF2563EB)
+  val navy = Color(0xFF1E3A8A)
+  val pill = RoundedCornerShape(50)
+  val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+  val selectedIndex = tabs.indexOfFirst { it.key == selected }.coerceAtLeast(0)
+  // Keep the chosen sport in view, with its left neighbour peeking so the row reads as
+  // scrollable.
+  LaunchedEffect(selectedIndex) {
+    listState.animateScrollToItem((selectedIndex - 1).coerceAtLeast(0))
+  }
+
+  androidx.compose.foundation.lazy.LazyRow(
+    state = listState,
+    modifier = Modifier
+      .padding(horizontal = 16.dp)
+      .fillMaxWidth()
+      .clip(pill)
+      .background(Brush.verticalGradient(listOf(Color(0xFFBCD6FF), Color(0xFFD9E7FF))))
+      .border(1.dp, Color(0xFFC3D8FA), pill),
+    contentPadding = PaddingValues(4.dp),
+    horizontalArrangement = Arrangement.spacedBy(2.dp),
+  ) {
+    items(tabs.size) { i ->
+      val t = tabs[i]
+      val on = t.key == selected
+      val lift by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.75f, stiffness = 420f), label = "sportTabLift")
+      val ink by animateColorAsState(if (on) blue else navy.copy(alpha = 0.78f), tween(180), label = "sportTabInk")
+      Box(
+        modifier = Modifier
+          .height(40.dp)
+          .clip(pill)
+          .clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+          ) { onSelected(t.key) },
+        contentAlignment = Alignment.Center,
+      ) {
+        // The white pill grows in under the selected sport.
+        if (lift > 0.01f) {
+          Box(
+            Modifier
+              .matchParentSize()
+              .graphicsLayer { alpha = lift; scaleX = 0.88f + 0.12f * lift; scaleY = 0.88f + 0.12f * lift }
+              .shadow((4f * lift).dp, pill, ambientColor = navy.copy(alpha = 0.10f), spotColor = navy.copy(alpha = 0.22f))
+              .background(Color.White, pill)
+          )
+        }
+        Row(
+          modifier = Modifier.padding(horizontal = 14.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Icon(t.icon, contentDescription = null, tint = ink, modifier = Modifier.size(17.dp))
+          Spacer(Modifier.width(6.dp))
+          Text(
+            text = t.label,
+            color = ink,
+            fontSize = 13.5.sp,
+            fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold,
+            maxLines = 1,
+          )
         }
       }
     }
