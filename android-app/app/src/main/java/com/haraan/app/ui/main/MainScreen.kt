@@ -3843,9 +3843,11 @@ private fun PopularArenaCard(
         alpha = enter
         translationY = (1f - enter) * 24f + press * 2.dp.toPx()
       }
-      .shadow(10.dp, cardShape, ambientColor = blue.copy(alpha = 0.25f), spotColor = blue.copy(alpha = 0.4f))
+      // A fine cool hairline and a soft neutral lift: the photo and the name carry the card,
+      // not a saturated blue rim (the full lit rim read as "over glow").
+      .shadow(8.dp, cardShape, ambientColor = Color(0xFF0F172A).copy(alpha = 0.06f), spotColor = Color(0xFF1E3A8A).copy(alpha = 0.16f))
       .background(Color.White, cardShape)
-      .border(1.5.dp, blue, cardShape)
+      .border(1.dp, Color(0xFFE3EAF5), cardShape)
       .clip(cardShape)
       .clickable(interactionSource = interaction, indication = null) { onClick() }
       .padding(6.dp)
@@ -3930,11 +3932,11 @@ private fun PopularArenaCard(
             Box(
               modifier = Modifier
                 .height(22.dp)
-                .background(Color(0xFFF1F5F9), RoundedCornerShape(7.dp))
+                .background(Color(0xFFEEF4FF), RoundedCornerShape(7.dp))
                 .padding(horizontal = 8.dp),
               contentAlignment = Alignment.Center
             ) {
-              Text(text = sport, color = Color(0xFF334155), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+              Text(text = sport, color = Color(0xFF1E40AF), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
           }
           if (sports.size > 2) {
@@ -3982,27 +3984,28 @@ private fun PopularArenaCard(
           )
         }
         } else {
-          Text(text = "Not bookable online", color = Color(0xFF92400E), fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+          NotBookablePill()
         }
         // The key: blue like every action, with a 2dp lip under it that a press closes, and a
         // white round arrow that steps on.
+        val primaryKey = venue.bookable
         Box {
           Box(
             Modifier
               .matchParentSize()
               .graphicsLayer { translationY = (1f - press) * 2.dp.toPx() }
-              .background(Color(0xFF1D4ED8), CircleShape)
+              .background(if (primaryKey) Color(0xFF1D4ED8) else Color(0xFFD3E1FA), CircleShape)
           )
           Row(
             modifier = Modifier
               .graphicsLayer { translationY = press * 2.dp.toPx() }
               .height(36.dp)
-              .background(blue, CircleShape)
+              .background(if (primaryKey) blue else Color(0xFFEEF4FF), CircleShape)
               .padding(start = 14.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
           ) {
-            Text(text = if (venue.bookable) "Book" else "View", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold)
+            Text(text = if (venue.bookable) "Book" else "View", color = if (primaryKey) Color.White else blue, fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold)
             Box(
               modifier = Modifier
                 .graphicsLayer { translationX = press * 3.dp.toPx() }
@@ -4023,6 +4026,22 @@ private fun PopularArenaCard(
       }
     }
   }
+}
+
+/** "Not bookable online" as a soft amber pill — a status, not an error. */
+@Composable
+private fun NotBookablePill(modifier: Modifier = Modifier) {
+  Text(
+    text = "Not bookable online",
+    color = Color(0xFF9A5B00),
+    fontSize = 11.5.sp,
+    fontWeight = FontWeight.SemiBold,
+    maxLines = 1,
+    modifier = modifier
+      .background(Color(0xFFFFF4E0), RoundedCornerShape(50))
+      .border(1.dp, Color(0xFFF5D9A6), RoundedCornerShape(50))
+      .padding(horizontal = 9.dp, vertical = 3.dp),
+  )
 }
 
 // Compact sport-availability row for a venue card: up to two sport icons, then a "+N" when the
@@ -4232,13 +4251,7 @@ private fun VenueListCard(venue: VenueItem, onClick: () -> Unit = {}) {
         }
 
         if (!venue.bookable) {
-          Text(
-            text = "Not bookable online",
-            color = Color(0xFF92400E),
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(top = 2.dp),
-          )
+          NotBookablePill(Modifier.padding(top = 4.dp))
         }
         // Line 2 — sports played + the venue's own one-liner. Admin copy often arrives with a
         // stray leading " - " separator; trim it so the line starts on a word.
@@ -4302,18 +4315,19 @@ private fun VenueListCard(venue: VenueItem, onClick: () -> Unit = {}) {
           Spacer(modifier = Modifier.width(12.dp))
           // Same destination as tapping the card (the venue page, where slots are picked) — it
           // gets its own ripple so the action reads as a real button, not a painted label.
+          // Solid blue only when it books; a light-blue key when it just opens the page.
           Box(
             modifier = Modifier
               .height(36.dp)
               .clip(RoundedCornerShape(HaraanRadius.Small))
-              .background(HaraanColors.GameHubGreen)
+              .background(if (venue.bookable) HaraanColors.GameHubGreen else Color(0xFFEEF4FF))
               .clickable { onClick() }
               .padding(horizontal = 16.dp),
             contentAlignment = Alignment.Center,
           ) {
             Text(
               text = if (venue.bookable) "Book Slot" else "View",
-              color = Color.White,
+              color = if (venue.bookable) Color.White else Color(0xFF2563EB),
               fontSize = 13.sp,
               fontWeight = FontWeight.Bold
             )
