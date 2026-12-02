@@ -63,7 +63,7 @@ class StoreProductsApiTest extends TestCase
         $this->seed(StoreProductSeeder::class);
         $this->seed(StoreProductSeeder::class);
 
-        $this->assertSame(21, StoreProduct::count());
-        $this->getJson('/api/store/products')->assertJsonCount(21, 'products');
+        $this->assertSame(57, StoreProduct::count());
+        $this->getJson('/api/store/products')->assertJsonCount(57, 'products');
     }
 }
