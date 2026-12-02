@@ -776,25 +776,6 @@ internal fun MainAppContainer(
       .fillMaxSize()
       .background(containerBackground)
   ) {
-    if (isEventsTab && !showActionBoardDetail && !immersiveHeader) {
-      Box(
-        modifier = Modifier
-          .fillMaxWidth()
-          .height(280.dp)
-          .background(
-            // Derive the header wash from the brand blue (#2563EB) so it reads as
-            // the same family as the Events button / Special banner instead of a
-            // clashing sky-cyan. Kept at low alpha to stay soft over white.
-            Brush.verticalGradient(
-              colors = listOf(
-                LocalSectionTheme.current.primary.copy(alpha = 0.20f),
-                LocalSectionTheme.current.primary.copy(alpha = 0.06f),
-                Color.Transparent
-              )
-            )
-          )
-      )
-    }
     if (showActionBoardDetail) {
       DistrictActionBoardScreen(
         onBack = { showActionBoardDetail = false },
@@ -815,20 +796,18 @@ internal fun MainAppContainer(
       val isGameHubTab = (selectedTab == 0 && activeSubTab == "GameHub")
       Column(modifier = Modifier.fillMaxSize()) {
         if (!isGameHubTab) {
+          // Events wears the same white hero panel as Pulse, so switching lanes keeps one header.
+          val eventsPanel = isEventsTab && !immersiveHeader
           Column(
             modifier = Modifier
               .fillMaxWidth()
+              .then(if (eventsPanel) Modifier.laneHeroPanel() else Modifier)
               .background(
                 if (isEventsTab && immersiveHeader) {
                   // Campaign takeover: flat deep colour, closed by CampaignHeaderStrip below.
                   SolidColor(LocalSectionTheme.current.deep)
                 } else if (isEventsTab) {
-                  Brush.verticalGradient(
-                    colors = listOf(
-                      LocalSectionTheme.current.tint, // Lane tint: brand #EAF1FE, or the live campaign's
-                      Color.White              // Blends into white content area
-                    )
-                  )
+                  SolidColor(Color.Transparent)
                 } else {
                   Brush.horizontalGradient(
                     colors = listOf(
@@ -846,14 +825,15 @@ internal fun MainAppContainer(
             modifier = Modifier
               .fillMaxWidth()
               .statusBarsPadding()
-              .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp)
+              .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 0.dp)
           ) {
-            // Personalized greeting header on the light Events surface.
+            // Personalized greeting header — same outlined icon wells and avatar ring as Pulse.
             GreetingHeader(
               name = accountName,
               avatarUrl = accountAvatar,
               locationState = locationState,
               onDark = immersiveHeader,
+              outlinedIcons = !immersiveHeader,
               onAvatarClick = { showAccountProfile = true },
               onLocationClick = { showLocationSheet = true },
               onChatClick = { onItemClick(com.haraan.app.SupportChat) },
@@ -861,58 +841,21 @@ internal fun MainAppContainer(
               onCalendarClick = { showAccountProfile = true },
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // Search Bar (Redesigned: Clean minimal light theme)
-            Row(
-              modifier = Modifier
-                .fillMaxWidth()
-                .height(44.dp)
-                .shadow(
-                  elevation = 4.dp,
-                  shape = RoundedCornerShape(UnifiedCornerRadius),
-                  clip = false,
-                  ambientColor = Color.Black.copy(alpha = 0.05f),
-                  spotColor = Color.Black.copy(alpha = 0.1f)
-                )
-                .background(Color.White, RoundedCornerShape(UnifiedCornerRadius))
-                .border(
-                  BorderStroke(1.dp, if (immersiveHeader) Color.Transparent else Color(0xFFE2E8F0)),
-                  RoundedCornerShape(UnifiedCornerRadius)
-                )
-                .padding(horizontal = 14.dp),
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              androidx.compose.material3.Icon(
-                imageVector = Icons.Default.Search,
-                contentDescription = "Search",
-                tint = Color.Gray,
-                modifier = Modifier.size(20.dp)
-              )
-              Spacer(modifier = Modifier.width(10.dp))
-              androidx.compose.foundation.text.BasicTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                textStyle = androidx.compose.ui.text.TextStyle(
-                  fontFamily = Poppins,
-                  color = Color(0xFF0F172A),
-                  fontSize = 14.sp
-                ),
-                cursorBrush = SolidColor(Color(0xFF0F172A)),
-                decorationBox = { innerTextField ->
-                  if (searchQuery.isEmpty()) {
-                    Text(
-                      text = "Search for 'Hokum'",
-                      color = Color.Gray,
-                      fontSize = 14.sp
-                    )
-                  }
-                  innerTextField()
-                }
-              )
-            }
+            // Same search bar as Pulse: a recessed well on the white panel, one steady hint.
+            // Typing filters the Events feed below in place. During a campaign takeover it
+            // keeps the default raised white bar so it reads on the dark band.
+            HaraanSearchBar(
+              query = searchQuery,
+              onQueryChange = { searchQuery = it },
+              placeholder = "Search events, artists, venues…",
+              activeColor = LocalSectionTheme.current.primary,
+              modifier = Modifier.fillMaxWidth(),
+              fillColor = if (immersiveHeader) HaraanColors.Surface else Color(0xFFF4F7FC),
+              restingBorder = if (immersiveHeader) Color.Transparent else Color(0xFFE1E8F3),
+              raised = immersiveHeader,
+            )
           }
         } else {
           Row(
@@ -1065,12 +1008,24 @@ internal fun MainAppContainer(
 
         // Switch button for Events and GameHub
         if (selectedTab == 0 && !isSearchExpanded) {
-          Spacer(modifier = Modifier.height(8.dp)) // Added breathing space
-          PremiumSegmentedSwitch(
-            selectedTab = activeSubTab,
-            onTabSelected = { activeSubTab = it },
-            onDark = immersiveHeader,
-          )
+          Spacer(modifier = Modifier.height(12.dp))
+          if (isEventsTab && !immersiveHeader) {
+            // Pulse's switch — neutral track, white active pill — so the toggle doesn't
+            // change style when you flip lanes.
+            GameHubSegmentedSwitch(
+              selectedTab = activeSubTab,
+              onTabSelected = { activeSubTab = it },
+              onLight = true,
+              modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+          } else {
+            PremiumSegmentedSwitch(
+              selectedTab = activeSubTab,
+              onTabSelected = { activeSubTab = it },
+              onDark = immersiveHeader,
+            )
+          }
         }
 
         // Campaign takeover closes the header with its decoration strip + scalloped edge.
@@ -1395,12 +1350,10 @@ private fun EventsTabScreen(
     //    carries our own brand rather than someone else's.
     //    While a campaign is live the header itself is dressed for it, so the band steps aside
     //    and the feed starts right under the header's scalloped edge.
+    // The "Haraan SPECIAL" band is gone: the header now matches Pulse's white panel, and a
+    // branded slab between it and "For You" read as filler. The feed starts under the panel.
     item {
-      if (sectionTheme.campaign != null) {
-        Spacer(modifier = Modifier.height(4.dp))
-      } else {
-        HaraanSpecialBand(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 0.dp))
-      }
+      Spacer(modifier = Modifier.height(4.dp))
     }
 
     // Per-rail placement: an event shows in a rail when its admin-set `placements`
@@ -3079,6 +3032,33 @@ private fun GameHubVenuesSkeleton() {
 // Personalized greeting header — avatar + "Hey {name}!" on the left, a tappable location line
 // (Plus Code + place) below, and a unified line-icon utility row (chat / bell / calendar) on the
 // right. Shared by Events + GameHub; `onDark` flips colors for the green hero vs light surfaces.
+/**
+ * The Events lane header panel — a copy of Pulse's hero (same as the mobile web's
+ * .mhub__hero): white, rounded bottom corners, one fine brand-blue edge down the sides and
+ * along the bottom (the top runs under the status bar), and a soft blue drop onto the page.
+ */
+private fun Modifier.laneHeroPanel(): Modifier {
+  val heroShape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
+  val heroEdge = Color(0xFF2563EB)
+  return this
+    .shadow(10.dp, heroShape, ambientColor = heroEdge.copy(alpha = 0.25f), spotColor = heroEdge.copy(alpha = 0.35f))
+    .background(Color.White, heroShape)
+    .drawWithContent {
+      drawContent()
+      val w = 1.5.dp.toPx()
+      val r = 28.dp.toPx()
+      val path = androidx.compose.ui.graphics.Path().apply {
+        moveTo(w / 2, 0f)
+        lineTo(w / 2, size.height - r)
+        arcTo(androidx.compose.ui.geometry.Rect(w / 2, size.height - 2 * r + w / 2, 2 * r - w / 2, size.height - w / 2), 180f, -90f, false)
+        lineTo(size.width - r, size.height - w / 2)
+        arcTo(androidx.compose.ui.geometry.Rect(size.width - 2 * r + w / 2, size.height - 2 * r + w / 2, size.width - w / 2, size.height - w / 2), 90f, -90f, false)
+        lineTo(size.width - w / 2, 0f)
+      }
+      drawPath(path, heroEdge, style = androidx.compose.ui.graphics.drawscope.Stroke(width = w))
+    }
+}
+
 @Composable
 private fun GreetingHeader(
   name: String,
