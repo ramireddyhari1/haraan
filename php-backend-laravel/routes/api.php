@@ -229,6 +229,9 @@ Route::get('/login-posters', static function () {
     return response()->json($posters);
 });
 
+// Store tab products (Amazon affiliate links) — public, managed in /control → App Content → Store.
+Route::get('/store/products', [\App\Http\Controllers\Api\StoreProductController::class, 'index']);
+
 // -------------------------------------------------------------------------
 //  Legal copy (Terms & Conditions, Privacy Policy), admin-editable in /control.
 //  Public on purpose: the terms must be readable before you have an account.

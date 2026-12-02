@@ -182,3 +182,6 @@ Artisan::command('rewards:backfill-badges {--dry-run}', function (BadgeService $
         });
     $this->info(($dry ? '[dry run] ' : '')."Players: {$users}; badges recorded: {$unlocked}.");
 })->purpose('Record already-earned badges without celebrating them');
+
+// Store: refresh Amazon prices (Creators API). No-op until API keys are saved in /control.
+Schedule::command('store:sync-prices')->hourly()->withoutOverlapping();
