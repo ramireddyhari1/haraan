@@ -213,6 +213,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.IconButton
@@ -799,13 +800,25 @@ internal fun MainAppContainer(
       )
     } else {
       val isGameHubTab = (selectedTab == 0 && activeSubTab == "GameHub")
-      Column(modifier = Modifier.fillMaxSize()) {
+      // Collapsing lane header (Events / Store): scrolling up folds the greeting row and the
+      // lane tabs away so only the blue strip with the search bar stays pinned; scrolling back
+      // to the top brings them back. The campaign takeover keeps its fixed header.
+      val headerCollapses = (isEventsTab || isStoreTab) && !immersiveHeader
+      val headerCollapse = rememberCollapsingHeader(enabled = headerCollapses, resetKey = activeSubTab)
+      Column(
+        modifier = Modifier
+          .fillMaxSize()
+          .then(if (headerCollapses) Modifier.nestedScroll(headerCollapse.connection) else Modifier)
+      ) {
         if (!isGameHubTab) {
           // Events sits on the ActionBoard Matches header band — the same band Pulse uses —
           // and its lane tabs rise out of the band's bottom edge into the feed.
           Column(
             modifier = Modifier
               .fillMaxWidth()
+              .zIndex(1f)
+              // A soft edge appears as the header folds, so the feed reads as passing under it.
+              .shadow((6f * headerCollapse.fraction).dp)
               .background(
                 if (isEventsTab && immersiveHeader) {
                   // Campaign takeover: flat deep colour, closed by CampaignHeaderStrip below.
@@ -831,21 +844,23 @@ internal fun MainAppContainer(
               .statusBarsPadding()
               .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 0.dp)
           ) {
-            // Personalized greeting header — same outlined icon wells and avatar ring as Pulse.
-            GreetingHeader(
-              name = accountName,
-              avatarUrl = accountAvatar,
-              locationState = locationState,
-              onDark = immersiveHeader,
-              outlinedIcons = !immersiveHeader,
-              onAvatarClick = { showAccountProfile = true },
-              onLocationClick = { showLocationSheet = true },
-              onChatClick = { onItemClick(com.haraan.app.SupportChat) },
-              onNotificationClick = { showNotifications = true },
-              onCalendarClick = { showAccountProfile = true },
-            )
+            // Personalized greeting header — folds away on scroll (see headerCollapse).
+            Column(Modifier.collapseBy(headerCollapse, slot = 0)) {
+              GreetingHeader(
+                name = accountName,
+                avatarUrl = accountAvatar,
+                locationState = locationState,
+                onDark = immersiveHeader,
+                outlinedIcons = !immersiveHeader,
+                onAvatarClick = { showAccountProfile = true },
+                onLocationClick = { showLocationSheet = true },
+                onChatClick = { onItemClick(com.haraan.app.SupportChat) },
+                onNotificationClick = { showNotifications = true },
+                onCalendarClick = { showAccountProfile = true },
+              )
 
-            Spacer(modifier = Modifier.height(16.dp))
+              Spacer(modifier = Modifier.height(16.dp))
+            }
 
             // A white search field on the blue band, like the Matches header. Typing filters
             // the Events feed below in place. The campaign takeover keeps it raised on its band.
@@ -856,7 +871,7 @@ internal fun MainAppContainer(
               activeColor = LocalSectionTheme.current.primary,
               modifier = Modifier.fillMaxWidth(),
               fillColor = Color.White,
-              restingBorder = if (immersiveHeader) Color.Transparent else Color(0xFFDCE6F8),
+              restingBorder = Color.Transparent,
               raised = immersiveHeader,
             )
           }
@@ -1018,8 +1033,11 @@ internal fun MainAppContainer(
               selectedTab = activeSubTab,
               onTabSelected = { activeSubTab = it },
               sheetColor = HaraanColors.Background,
-              modifier = Modifier.padding(horizontal = 16.dp),
+              modifier = Modifier
+                .collapseBy(headerCollapse, slot = 1)
+                .padding(horizontal = 16.dp),
             )
+            Spacer(modifier = Modifier.height((12f * headerCollapse.fraction).dp))
           } else {
             Spacer(modifier = Modifier.height(12.dp))
             PremiumSegmentedSwitch(
@@ -2017,19 +2035,18 @@ private fun GameHubTabScreen(
 
   openListed?.let { v -> ListedVenueSheet(venue = v, onDismiss = { openListed = null }) }
 
-  androidx.compose.foundation.lazy.LazyColumn(
+  // Collapsing header: the greeting row and the lane tabs fold away as the list scrolls up,
+  // leaving the blue strip with the search bar pinned; they return at the top of the list.
+  // The campaign takeover keeps a fixed header.
+  val pulseTakeoverHeader = sectionTheme.campaign != null
+  val pulseCollapse = rememberCollapsingHeader(enabled = !pulseTakeoverHeader, resetKey = activeSubTab)
+  Column(
     modifier = Modifier
       .fillMaxSize()
-      // Soft, clean off-white canvas so white cards lift with just a whisper of a shadow —
-      // the premium "content floats on light" look, not a heavy slate slab.
-      .background(Color(0xFFF5F6F8)),
-    verticalArrangement = Arrangement.spacedBy(16.dp)
+      .background(Color(0xFFF5F6F8))
+      .then(if (!pulseTakeoverHeader) Modifier.nestedScroll(pulseCollapse.connection) else Modifier)
   ) {
-    // 1. Header — a clean, light app bar (greeting · search · Events/GameHub switch). The old
-    // saturated green gradient band + faint watermark monogram read as templated/AI; a white
-    // hero with a strong type hierarchy, green used only as an accent, and a hairline seam is
-    // the calmer, premium look (Airbnb/Linear/Playo territory).
-    item {
+    // 1. Header — greeting · search · lane tabs, above the list (was the list's first item).
       val pulseTakeover = sectionTheme.campaign != null
       // The ActionBoard Matches header band — the same soft blue wash Events uses — with the
       // lane tabs rising out of its bottom edge. The takeover keeps its own deep band and
@@ -2037,6 +2054,9 @@ private fun GameHubTabScreen(
       Box(
         modifier = Modifier
           .fillMaxWidth()
+          .zIndex(1f)
+          // A soft edge appears as the header folds, so the feed reads as passing under it.
+          .shadow((6f * pulseCollapse.fraction).dp)
           .then(
             if (pulseTakeover) Modifier.background(sectionTheme.deep)
             else Modifier.background(LaneBand)
@@ -2049,20 +2069,22 @@ private fun GameHubTabScreen(
       ) {
         // Personalized greeting header (avatar + name + location + utility icons) on the
         // dark hero. Replaces the old location-pill / bell / profile row.
-        GreetingHeader(
-          name = userName,
-          avatarUrl = avatarUrl,
-          locationState = locationState,
-          onDark = pulseTakeover,
-          outlinedIcons = !pulseTakeover,
-          onAvatarClick = onProfileClick,
-          onLocationClick = onLocationClick,
-          onChatClick = onSupportClick,
-          onNotificationClick = onNotificationsClick,
-          onCalendarClick = onCalendarClick,
-        )
+        Column(Modifier.collapseBy(pulseCollapse, slot = 0)) {
+          GreetingHeader(
+            name = userName,
+            avatarUrl = avatarUrl,
+            locationState = locationState,
+            onDark = pulseTakeover,
+            outlinedIcons = !pulseTakeover,
+            onAvatarClick = onProfileClick,
+            onLocationClick = onLocationClick,
+            onChatClick = onSupportClick,
+            onNotificationClick = onNotificationsClick,
+            onCalendarClick = onCalendarClick,
+          )
 
-        Spacer(modifier = Modifier.height(16.dp))
+          Spacer(modifier = Modifier.height(16.dp))
+        }
 
         // Search Bar (using HaraanSearchBar) — tapping opens the full-screen overlay.
         val voiceCtx = androidx.compose.ui.platform.LocalContext.current
@@ -2075,7 +2097,7 @@ private fun GameHubTabScreen(
             modifier = Modifier.fillMaxWidth(),
             // A white field on the blue band, like the Matches header.
             fillColor = Color.White,
-            restingBorder = if (pulseTakeover) Color(0xFFE1E8F3) else Color(0xFFDCE6F8),
+            restingBorder = Color.Transparent,
             raised = false,
           )
           // Transparent tap layer — the header bar behaves as a button into search.
@@ -2122,7 +2144,13 @@ private fun GameHubTabScreen(
           )
           Spacer(modifier = Modifier.height(HaraanSpacing.Small))
         } else {
-          LaneTabs(selectedTab = activeSubTab, onTabSelected = onTabSelected, sheetColor = Color(0xFFF5F6F8))
+          LaneTabs(
+            selectedTab = activeSubTab,
+            onTabSelected = onTabSelected,
+            sheetColor = Color(0xFFF5F6F8),
+            modifier = Modifier.collapseBy(pulseCollapse, slot = 1),
+          )
+          Spacer(modifier = Modifier.height((12f * pulseCollapse.fraction).dp))
         }
 
         if (pulseTakeover) {
@@ -2133,8 +2161,16 @@ private fun GameHubTabScreen(
         }
       }
       }
-    }
 
+  androidx.compose.foundation.lazy.LazyColumn(
+    modifier = Modifier
+      .weight(1f)
+      .fillMaxWidth()
+      // Soft, clean off-white canvas so white cards lift with just a whisper of a shadow —
+      // the premium "content floats on light" look, not a heavy slate slab.
+      .background(Color(0xFFF5F6F8)),
+    verticalArrangement = Arrangement.spacedBy(16.dp)
+  ) {
     // ── Server-driven content blocks ─────────────────────────────────────────────
     // Each entry renders one home block. Order comes from /control (GET /api/home/layout)
     // when `server_driven_home` is on and the fetch succeeded; otherwise the built-in order
@@ -2433,6 +2469,7 @@ private fun GameHubTabScreen(
     item {
       Spacer(modifier = Modifier.height(16.dp))
     }
+  }
   }
 }
 
@@ -2955,10 +2992,20 @@ private fun GreetingHeader(
   val sub = if (onDark) Color.White.copy(alpha = 0.85f) else HaraanColors.TextSecondary
   val iconTint = if (onDark) Color.White.copy(alpha = 0.92f) else HaraanColors.TextPrimary.copy(alpha = 0.85f)
   val ringColor = if (onDark) Color.White.copy(alpha = 0.35f) else HaraanColors.BorderLight
-  val iconInk = if (outlinedIcons) Color(0xFF1E3A8A) else iconTint
-  val iconWell: Modifier = if (outlinedIcons)
-    Modifier.background(Color(0xFFF5F8FE), CircleShape).border(1.dp, Color(0xFFDCE6F8), CircleShape)
-  else Modifier
+  // Outlined wells: navy-on-white on a light header; frosted white on the blue band
+  // (the same frosted-glass language as the login screen).
+  val iconInk = when {
+    outlinedIcons && onDark -> Color.White
+    outlinedIcons -> Color(0xFF1E3A8A)
+    else -> iconTint
+  }
+  val iconWell: Modifier = when {
+    outlinedIcons && onDark ->
+      Modifier.background(Color.White.copy(alpha = 0.16f), CircleShape).border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+    outlinedIcons ->
+      Modifier.background(Color.White, CircleShape).border(1.dp, Color(0xFFD3E1FA), CircleShape)
+    else -> Modifier
+  }
 
   val firstName = name.trim().substringBefore(' ').takeIf { it.isNotBlank() } ?: "there"
 
@@ -2982,7 +3029,7 @@ private fun GreetingHeader(
       modifier = Modifier
         .size(44.dp)
         .then(
-          if (outlinedIcons) Modifier.border(1.5.dp, Color(0xFF2563EB), CircleShape).padding(3.dp)
+          if (outlinedIcons) Modifier.border(1.5.dp, if (onDark) Color.White else Color(0xFF2563EB), CircleShape).padding(3.dp)
           else Modifier
         )
         .clip(CircleShape)
@@ -3486,6 +3533,69 @@ private fun rememberSlideThenSelect(
 }
 
 /**
+ * Scroll-linked collapse for a lane header. Blocks wrapped in [collapseBy] report their natural
+ * height; scrolling the feed up folds them (all together, by one [fraction]) before the feed
+ * itself scrolls, and scrolling down unfolds them only once the feed is back at its top.
+ */
+internal class CollapsingHeaderState {
+  private val natural = IntArray(4)
+  private var collapsedPx by androidx.compose.runtime.mutableFloatStateOf(0f)
+  private val maxPx: Float get() = natural.sum().toFloat()
+
+  /** 0 = fully open, 1 = folded down to the pinned search bar. */
+  val fraction: Float get() = if (maxPx <= 0f) 0f else (collapsedPx / maxPx).coerceIn(0f, 1f)
+
+  internal fun report(slot: Int, height: Int) { natural[slot] = height }
+  internal fun reset() { collapsedPx = 0f }
+
+  val connection = object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+    override fun onPreScroll(
+      available: androidx.compose.ui.geometry.Offset,
+      source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
+    ): androidx.compose.ui.geometry.Offset {
+      val dy = available.y
+      if (dy >= 0f) return androidx.compose.ui.geometry.Offset.Zero
+      val next = (collapsedPx - dy).coerceAtMost(maxPx)
+      val used = next - collapsedPx
+      collapsedPx = next
+      return androidx.compose.ui.geometry.Offset(0f, -used)
+    }
+
+    override fun onPostScroll(
+      consumed: androidx.compose.ui.geometry.Offset,
+      available: androidx.compose.ui.geometry.Offset,
+      source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
+    ): androidx.compose.ui.geometry.Offset {
+      val dy = available.y
+      if (dy <= 0f) return androidx.compose.ui.geometry.Offset.Zero
+      val next = (collapsedPx - dy).coerceAtLeast(0f)
+      val used = collapsedPx - next
+      collapsedPx = next
+      return androidx.compose.ui.geometry.Offset(0f, used)
+    }
+  }
+}
+
+@Composable
+internal fun rememberCollapsingHeader(enabled: Boolean, resetKey: Any?): CollapsingHeaderState {
+  val state = remember { CollapsingHeaderState() }
+  // A new lane (or the collapse switching off) always starts fully open.
+  LaunchedEffect(enabled, resetKey) { state.reset() }
+  return state
+}
+
+/** Folds this block upward by the header's collapse fraction, clipped, sliding under what's above. */
+internal fun Modifier.collapseBy(state: CollapsingHeaderState, slot: Int): Modifier =
+  this
+    .clipToBounds()
+    .layout { measurable, constraints ->
+      val placeable = measurable.measure(constraints.copy(minHeight = 0))
+      state.report(slot, placeable.height)
+      val h = (placeable.height * (1f - state.fraction)).toInt()
+      layout(placeable.width, h) { placeable.place(0, h - placeable.height) }
+    }
+
+/**
  * Events / Pulse lane tabs — the ActionBoard Matches strip (CrexTabsSection) with two tabs.
  * They sit on the bottom edge of the light-blue header band: icon over label, blue when
  * selected, and one raised card filled with the page colour ([sheetColor]) that slides
@@ -3505,9 +3615,10 @@ private fun LaneTabs(
     Lane("GameHub", "Pulse", Icons.Outlined.Stadium),
     Lane("Store", "Store", Icons.Outlined.Storefront),
   )
+  // Navy on the soft blue band; the selected tab is cut from the page colour with blue ink.
   val ink = Color(0xFF1E293B)
   val accent = Color(0xFF2563EB)
-  val edge = Color(0xFFC7D7F0)
+  val edge = Color(0xFFB9CDF2)
   val selectedIndex = lanes.indexOfFirst { it.key == selectedTab }.coerceAtLeast(0)
   // Slide first, then swap the lane — each lane owns its own header, so swapping at once
   // would cut the slide off.
@@ -3605,8 +3716,12 @@ private fun LaneTabs(
   }
 }
 
-/** The Matches header band: a soft blue wash the lane tabs rise out of. */
-private val LaneBand = Brush.verticalGradient(listOf(Color(0xFFD9E8FF), Color(0xFFEDF4FF)))
+/**
+ * The lane header band: a soft, clear sky blue (light theme, navy text). Bluer than the old
+ * grey-blue wash so it reads as a colour, but far from the full brand blue. The lane tabs
+ * rise out of its bottom edge.
+ */
+private val LaneBand = Brush.verticalGradient(listOf(Color(0xFFA9CBFF), Color(0xFFD2E4FF)))
 
 @Composable
 private fun GameHubSegmentedSwitch(
