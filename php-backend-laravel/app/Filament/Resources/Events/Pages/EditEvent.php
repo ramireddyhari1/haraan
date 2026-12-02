@@ -21,6 +21,12 @@ class EditEvent extends EditRecord
     /** The Coupon Studio state lifted out of the form payload before the event saves. */
     private array $couponStudioState = [];
 
+    /** "Bookings open on" (UTC) from the form; null = no shared opening date. */
+    private ?string $bookingsOpenAt = null;
+
+    /** Whether every tier shared one opening date before this save. */
+    private bool $hadBookingsOpen = false;
+
     /**
      * Split stored images into uploads vs pasted URLs for the two form fields, and
      * hydrate the Ticket Studio from the event's existing tiers so the edit page opens
@@ -31,6 +37,7 @@ class EditEvent extends EditRecord
         $data = EventForm::splitImageSources($data);
         $data['ticketStudio'] = EventForm::studioStateFromEvent($this->record);
         $data['couponStudio'] = EventForm::couponStudioFromEvent($this->record);
+        $data['bookings_open_at'] = EventForm::bookingsOpenFromEvent($this->record);
 
         return $data;
     }
@@ -50,6 +57,13 @@ class EditEvent extends EditRecord
 
         $this->couponStudioState = is_array($data['couponStudio'] ?? null) ? $data['couponStudio'] : [];
         unset($data['couponStudio']);
+
+        // "Bookings open on" isn't a column. A date is applied to every tier (new ones
+        // included) in afterSave. Blank only clears tiers that were held by a shared
+        // date before — tiers with their own Early Bird windows are left alone.
+        $this->bookingsOpenAt = filled($data['bookings_open_at'] ?? null) ? (string) $data['bookings_open_at'] : null;
+        $this->hadBookingsOpen = EventForm::bookingsOpenFromEvent($this->record) !== null;
+        unset($data['bookings_open_at']);
 
         $data['tickets_per_slot'] = ($this->studioState['mode'] ?? 'unified') === 'per_slot';
         $data['seat_selection']   = (bool) ($this->studioState['seating'] ?? false);
@@ -128,6 +142,10 @@ class EditEvent extends EditRecord
                 ->body('These already have sales, so they can’t be removed: ' . implode(', ', $blocked) . '.')
                 ->warning()
                 ->send();
+        }
+
+        if ($this->bookingsOpenAt !== null || $this->hadBookingsOpen) {
+            EventForm::applyBookingsOpen($event, $this->bookingsOpenAt);
         }
 
         $this->reconcileCoupons();

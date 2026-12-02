@@ -51,6 +51,9 @@ class CreateEvent extends CreateRecord
     /** The Coupon Studio state lifted out of the form data before the event is saved. */
     private array $couponStudioState = [];
 
+    /** "Bookings open on" (UTC), lifted out of the form data; null = sell immediately. */
+    private ?string $bookingsOpenAt = null;
+
     /**
      * Seed the default session's start time from the event's date/time, then create
      * the ticket tiers authored in the Ticket Studio (create-only; edit uses the
@@ -77,6 +80,10 @@ class CreateEvent extends CreateRecord
 
         foreach (EventForm::studioTicketRows($this->studioState) as $row) {
             $event->ticketTypes()->create($row);
+        }
+
+        if ($this->bookingsOpenAt !== null) {
+            EventForm::applyBookingsOpen($event, $this->bookingsOpenAt);
         }
 
         // Coupons authored in the Coupon Studio become the event's coupon rows.
@@ -147,6 +154,11 @@ class CreateEvent extends CreateRecord
 
         $this->couponStudioState = is_array($data['couponStudio'] ?? null) ? $data['couponStudio'] : [];
         unset($data['couponStudio']);
+
+        // Not a column — applied to every tier's sales_start in afterCreate().
+        $this->bookingsOpenAt = filled($data['bookings_open_at'] ?? null) ? (string) $data['bookings_open_at'] : null;
+        unset($data['bookings_open_at']);
+
         $data['tickets_per_slot'] = ($this->studioState['mode'] ?? 'unified') === 'per_slot';
         $data['seat_selection']   = (bool) ($this->studioState['seating'] ?? false);
         $data['release_phases']   = EventForm::studioReleasePhases($this->studioState) ?: null;

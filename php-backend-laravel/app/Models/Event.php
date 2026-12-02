@@ -802,6 +802,27 @@ final class Event extends Model
     }
 
     /**
+     * When nothing is buyable yet only because sales haven't started ("listed now,
+     * tickets open 1 Jan"): the earliest future opening across visible tiers, in
+     * India time. Null when something is on sale, or no tier has a future start —
+     * so the buy UI says "Opens 1 Jan" instead of a misleading "Sales closed".
+     */
+    public function salesOpenAt(int $earlyAccessHours = 0): ?\Carbon\CarbonInterface
+    {
+        if ($this->saleableTicketTypes($earlyAccessHours)->isNotEmpty()) {
+            return null;
+        }
+
+        $next = $this->ticketTypes
+            ->filter(fn (TicketType $t): bool => $t->isVisible()
+                && $t->sales_start !== null
+                && $t->sales_start->copy()->subHours(max(0, $earlyAccessHours))->isFuture())
+            ->min(fn (TicketType $t) => $t->sales_start->copy()->subHours(max(0, $earlyAccessHours)));
+
+        return $next?->copy()->setTimezone(\App\Support\BusinessClock::zone());
+    }
+
+    /**
      * Visible tiers still held back by an unopened release phase, so the buy UI can
      * show them as "opens later" instead of pretending they don't exist — that
      * anticipation is the whole point of releasing in phases.

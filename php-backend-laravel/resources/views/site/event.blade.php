@@ -1808,6 +1808,8 @@
                 $dkFrom         = $dkTiers->count() ? (float) $dkTiers->min(fn ($t) => $t->effectivePrice()) : (float) $event->price;
                 $dkSoldOut      = $event->soldOut();
                 $dkSalesClosed  = $event->ticketTypes->isNotEmpty() && $dkTiers->isEmpty() && $dkLocked->isEmpty();
+                // Listed ahead of sale ("tickets open 1 Jan") — say when, not "closed".
+                $dkOpensAt      = $dkSalesClosed ? $event->salesOpenAt($memberEarlyHours) : null;
                 $dkPriceLabel   = $dkFrom > 0 ? '₹' . number_format($dkFrom) : 'Free';
                 $dkPriceSuffix  = $dkTiers->count() > 1 ? 'onwards' : ($dkFrom > 0 ? 'per ticket' : 'entry');
                 $dkLineup       = $event->lineupRows();
@@ -1867,7 +1869,7 @@
                 $dkBookDisabled = $dkEnded || $dkSoldOut || $dkSalesClosed;
                 $dkBookLabel    = $dkEnded
                     ? 'Event ended'
-                    : ($dkSoldOut ? 'Sold out' : ($dkSalesClosed ? 'Sales closed' : 'Book tickets'));
+                    : ($dkSoldOut ? 'Sold out' : ($dkOpensAt ? 'Opens ' . $dkOpensAt->format('j M') : ($dkSalesClosed ? 'Sales closed' : 'Book tickets')));
                 // Honest urgency: only when the real remaining slot count is genuinely low.
                 $dkUrgent       = ! $dkBookDisabled && (int) $event->available_slots > 0 && (int) $event->available_slots <= 20;
             @endphp
@@ -2405,6 +2407,7 @@
         // Tiers a later release phase still holds back — listed, but not selectable.
         $tixLocked = $event->lockedTicketTypes($tixEarlyHours);
         $tixSalesClosed = $event->ticketTypes->isNotEmpty() && $tixTiers->isEmpty() && $tixLocked->isEmpty();
+        $tixOpensAt = $tixSalesClosed ? $event->salesOpenAt($tixEarlyHours) : null;
         $tixSoldOut = $event->soldOut();
         // Already happened — nothing here is buyable, whatever the tiers say.
         $tixEnded = $event->hasFinished();
@@ -2417,6 +2420,8 @@
             <p class="dr-tix__closed">This event has ended.</p>
         @elseif($tixSoldOut)
             <p class="dr-tix__closed">This event is sold out.</p>
+        @elseif($tixOpensAt)
+            <p class="dr-tix__closed">Tickets go on sale {{ $tixOpensAt->format('D, j M Y · g:i A') }}.</p>
         @elseif($tixSalesClosed)
             <p class="dr-tix__closed">Ticket sales are closed right now.</p>
         @elseif($tixTiers->count() || $tixLocked->count())
@@ -2531,7 +2536,7 @@
             <span class="dr-book-bar__amount">{{ $barFrom > 0 ? '₹'.number_format($barFrom) : 'Free' }}</span>
             <span class="dr-book-bar__label">{{ $barTiers->count() > 1 ? 'onwards' : ($barFrom > 0 ? 'per ticket' : 'entry') }}</span>
         </div>
-        <button class="dr-book-bar__btn" type="button" onclick="drTixToggle(true)" @if($tixEnded || $tixSoldOut) disabled style="background:#CBD5E1;box-shadow:none;" @endif>{{ $tixEnded ? 'Event ended' : ($tixSoldOut ? 'Sold out' : 'Book Tickets') }}</button>
+        <button class="dr-book-bar__btn" type="button" onclick="drTixToggle(true)" @if($tixEnded || $tixSoldOut || $tixOpensAt) disabled style="background:#CBD5E1;box-shadow:none;" @endif>{{ $tixEnded ? 'Event ended' : ($tixSoldOut ? 'Sold out' : ($tixOpensAt ? 'Opens ' . $tixOpensAt->format('j M') : 'Book Tickets')) }}</button>
     </div>
 </div>
 

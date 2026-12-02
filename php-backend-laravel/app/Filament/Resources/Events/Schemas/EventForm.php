@@ -748,6 +748,19 @@ class EventForm
                     ->dehydrated()
                     ->default(fn (): array => self::studioDefault())
                     ->columnSpanFull(),
+                // One date that holds every tier off sale until it arrives — "listed now,
+                // tickets open 1 Jan". Not a column: CreateEvent/EditEvent lift it out and
+                // write it to each tier's sales_start, which TicketType::isOnSale, the
+                // website ticket sheet and BookingService already enforce. Blank = sell now.
+                // India time in, UTC stored (same as the tier-level "On sale from").
+                DateTimePicker::make('bookings_open_at')
+                    ->label('Bookings open on')
+                    ->timezone(\App\Support\BusinessClock::zone())
+                    ->native(false)
+                    ->seconds(false)
+                    ->displayFormat('D, d M Y · g:i A')
+                    ->helperText('Optional. The event is listed now, but no ticket can be bought before this time. Leave blank to sell immediately.')
+                    ->columnSpanFull(),
                 // Total capacity + base price are no longer authored here — capacity is
                 // derived from the ticket seats and the price comes from the tiers (see
                 // CreateEvent). Order fees (Convenience fee, Gateway fee, …). Admin-only; each row is
@@ -1027,6 +1040,40 @@ class EventForm
             ->all();
 
         return ['coupons' => $coupons];
+    }
+
+    /**
+     * The "Bookings open on" value to show on edit: the shared sales_start when every
+     * tier opens at the same moment, else null (tiers with their own windows, e.g. an
+     * Early Bird, are left to the tier-level setting and not overwritten).
+     */
+    public static function bookingsOpenFromEvent(\App\Models\Event $event): ?string
+    {
+        $starts = $event->ticketTypes()->pluck('sales_start');
+        if ($starts->isEmpty() || $starts->contains(null)) {
+            return null;
+        }
+
+        $first = \Illuminate\Support\Carbon::parse($starts->first());
+        foreach ($starts as $s) {
+            if (! \Illuminate\Support\Carbon::parse($s)->equalTo($first)) {
+                return null;
+            }
+        }
+
+        return $first->toDateTimeString();
+    }
+
+    /** Hold every tier of [event] off sale until [opensAt] (UTC), or clear it with null. */
+    public static function applyBookingsOpen(\App\Models\Event $event, mixed $opensAt): void
+    {
+        $value = ($opensAt === null || $opensAt === '') ? null : \Illuminate\Support\Carbon::parse($opensAt);
+
+        // Through the models, so the TicketType audit trail records the change.
+        $event->ticketTypes()->get()->each(function (\App\Models\TicketType $tier) use ($value): void {
+            $tier->sales_start = $value;
+            $tier->save();
+        });
     }
 
     /** The empty state the Ticket Studio starts from on a fresh event. */

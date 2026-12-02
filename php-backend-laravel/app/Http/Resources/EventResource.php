@@ -68,6 +68,8 @@ final class EventResource extends JsonResource
             // label real events "Free". fromPrice() falls back to the column for
             // legacy tier-less events, so older builds see no change there.
             'price'          => $this->fromPrice(),
+            // Listed ahead of sale: when tickets open (ISO, India time), else null.
+            'salesOpenAt'    => $this->resource->salesOpenAt($earlyHours)?->toIso8601String(),
             // The raw column, kept for any client that still wants the flat rate.
             'basePrice'      => (float) $this->price,
             // Host-set order fees (Convenience fee, Gateway fee, …) — the app previews
