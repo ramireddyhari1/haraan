@@ -115,6 +115,9 @@ import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.SportsCricket
+import androidx.compose.material.icons.outlined.ConfirmationNumber
+import androidx.compose.material.icons.outlined.Stadium
+import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.BarChart
@@ -731,6 +734,8 @@ internal fun MainAppContainer(
   }
 
   val isEventsTab = (selectedTab == 0 && activeSubTab == "Events")
+  // Store lane: shares the Events header (band, greeting, search, lane tabs), never a takeover.
+  val isStoreTab = (selectedTab == 0 && activeSubTab == "Store")
 
   // Server-driven campaign skin for whichever lane is showing. Cached themes paint from the
   // first frame; revalidation runs on resume, on a slow tick, and on a realtime "themes" push.
@@ -748,7 +753,7 @@ internal fun MainAppContainer(
   }
   val onPulseLane = activeSubTab == "GameHub"
   // A live campaign turns the lane header into a dark, campaign-coloured takeover.
-  val immersiveHeader = selectedTab == 0 && !showActionBoardDetail &&
+  val immersiveHeader = selectedTab == 0 && !showActionBoardDetail && activeSubTab != "Store" &&
     (if (onPulseLane) pulseSectionTheme else eventsSectionTheme)?.campaign != null
   val takeoverView = androidx.compose.ui.platform.LocalView.current
   androidx.compose.runtime.DisposableEffect(immersiveHeader) {
@@ -796,18 +801,17 @@ internal fun MainAppContainer(
       val isGameHubTab = (selectedTab == 0 && activeSubTab == "GameHub")
       Column(modifier = Modifier.fillMaxSize()) {
         if (!isGameHubTab) {
-          // Events wears the same white hero panel as Pulse, so switching lanes keeps one header.
-          val eventsPanel = isEventsTab && !immersiveHeader
+          // Events sits on the ActionBoard Matches header band — the same band Pulse uses —
+          // and its lane tabs rise out of the band's bottom edge into the feed.
           Column(
             modifier = Modifier
               .fillMaxWidth()
-              .then(if (eventsPanel) Modifier.laneHeroPanel() else Modifier)
               .background(
                 if (isEventsTab && immersiveHeader) {
                   // Campaign takeover: flat deep colour, closed by CampaignHeaderStrip below.
                   SolidColor(LocalSectionTheme.current.deep)
-                } else if (isEventsTab) {
-                  SolidColor(Color.Transparent)
+                } else if (isEventsTab || isStoreTab) {
+                  LaneBand
                 } else {
                   Brush.horizontalGradient(
                     colors = listOf(
@@ -819,7 +823,7 @@ internal fun MainAppContainer(
                 }
               )
           ) {
-            if (isEventsTab) {
+            if (isEventsTab || isStoreTab) {
           // Clean Minimal Header
           Column(
             modifier = Modifier
@@ -843,17 +847,16 @@ internal fun MainAppContainer(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Same search bar as Pulse: a recessed well on the white panel, one steady hint.
-            // Typing filters the Events feed below in place. During a campaign takeover it
-            // keeps the default raised white bar so it reads on the dark band.
+            // A white search field on the blue band, like the Matches header. Typing filters
+            // the Events feed below in place. The campaign takeover keeps it raised on its band.
             HaraanSearchBar(
               query = searchQuery,
               onQueryChange = { searchQuery = it },
-              placeholder = "Search events, artists, venues…",
+              placeholder = if (isStoreTab) "Search bats, shoes, kits…" else "Search events, artists, venues…",
               activeColor = LocalSectionTheme.current.primary,
               modifier = Modifier.fillMaxWidth(),
-              fillColor = if (immersiveHeader) HaraanColors.Surface else Color(0xFFF4F7FC),
-              restingBorder = if (immersiveHeader) Color.Transparent else Color(0xFFE1E8F3),
+              fillColor = Color.White,
+              restingBorder = if (immersiveHeader) Color.Transparent else Color(0xFFDCE6F8),
               raised = immersiveHeader,
             )
           }
@@ -1008,18 +1011,17 @@ internal fun MainAppContainer(
 
         // Switch button for Events and GameHub
         if (selectedTab == 0 && !isSearchExpanded) {
-          Spacer(modifier = Modifier.height(12.dp))
-          if (isEventsTab && !immersiveHeader) {
-            // Pulse's switch — neutral track, white active pill — so the toggle doesn't
-            // change style when you flip lanes.
-            GameHubSegmentedSwitch(
+          if ((isEventsTab || isStoreTab) && !immersiveHeader) {
+            // The Matches tab strip on the band's bottom edge; the selected tab is cut from
+            // the feed's colour so it opens straight into "For You".
+            LaneTabs(
               selectedTab = activeSubTab,
               onTabSelected = { activeSubTab = it },
-              onLight = true,
+              sheetColor = HaraanColors.Background,
               modifier = Modifier.padding(horizontal = 16.dp),
             )
-            Spacer(modifier = Modifier.height(14.dp))
           } else {
+            Spacer(modifier = Modifier.height(12.dp))
             PremiumSegmentedSwitch(
               selectedTab = activeSubTab,
               onTabSelected = { activeSubTab = it },
@@ -1044,7 +1046,12 @@ internal fun MainAppContainer(
       ) {
         when (selectedTab) {
           0 -> {
-            if (activeSubTab == "Events") {
+            if (activeSubTab == "Store") {
+              StoreTabScreen(
+                searchQuery = searchQuery,
+                onListShopClick = { onItemClick(com.haraan.app.SupportChat) },
+              )
+            } else if (activeSubTab == "Events") {
               EventsTabScreen(
                 searchQuery = searchQuery,
                 currentCity = (locationState as? com.haraan.app.data.LocationState.Resolved)?.city?.trim().orEmpty(),
@@ -2024,40 +2031,21 @@ private fun GameHubTabScreen(
     // the calmer, premium look (Airbnb/Linear/Playo territory).
     item {
       val pulseTakeover = sectionTheme.campaign != null
-      // Same panel as the mobile web (.mhub__hero): white, rounded bottom corners, and one
-      // fine blue edge that follows them, with a soft blue drop onto the grey page. The
-      // takeover keeps its own deep band and ends in scallops instead.
-      val heroShape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
-      val heroEdge = Color(0xFF2563EB)
+      // The ActionBoard Matches header band — the same soft blue wash Events uses — with the
+      // lane tabs rising out of its bottom edge. The takeover keeps its own deep band and
+      // ends in scallops instead.
       Box(
         modifier = Modifier
           .fillMaxWidth()
           .then(
             if (pulseTakeover) Modifier.background(sectionTheme.deep)
-            else Modifier
-              .shadow(10.dp, heroShape, ambientColor = heroEdge.copy(alpha = 0.25f), spotColor = heroEdge.copy(alpha = 0.35f))
-              .background(Color.White, heroShape)
-              // Edge on the sides and bottom only — the top runs under the status bar.
-              .drawWithContent {
-                drawContent()
-                val w = 1.5.dp.toPx()
-                val r = 28.dp.toPx()
-                val path = androidx.compose.ui.graphics.Path().apply {
-                  moveTo(w / 2, 0f)
-                  lineTo(w / 2, size.height - r)
-                  arcTo(androidx.compose.ui.geometry.Rect(w / 2, size.height - 2 * r + w / 2, 2 * r - w / 2, size.height - w / 2), 180f, -90f, false)
-                  lineTo(size.width - r, size.height - w / 2)
-                  arcTo(androidx.compose.ui.geometry.Rect(size.width - 2 * r + w / 2, size.height - 2 * r + w / 2, size.width - w / 2, size.height - w / 2), 90f, -90f, false)
-                  lineTo(size.width - w / 2, 0f)
-                }
-                drawPath(path, heroEdge, style = androidx.compose.ui.graphics.drawscope.Stroke(width = w))
-              }
+            else Modifier.background(LaneBand)
           )
       ) {
       Column(
         modifier = Modifier
           .statusBarsPadding()
-          .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = if (pulseTakeover) 0.dp else 14.dp)
+          .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 0.dp)
       ) {
         // Personalized greeting header (avatar + name + location + utility icons) on the
         // dark hero. Replaces the old location-pill / bell / profile row.
@@ -2085,9 +2073,9 @@ private fun GameHubTabScreen(
             placeholder = "Search grounds, matches, players…",
             activeColor = sectionTheme.primary,
             modifier = Modifier.fillMaxWidth(),
-            // A recessed well on the white panel, one steady hint — as on the mobile web.
-            fillColor = Color(0xFFF4F7FC),
-            restingBorder = Color(0xFFE1E8F3),
+            // A white field on the blue band, like the Matches header.
+            fillColor = Color.White,
+            restingBorder = if (pulseTakeover) Color(0xFFE1E8F3) else Color(0xFFDCE6F8),
             raised = false,
           )
           // Transparent tap layer — the header bar behaves as a button into search.
@@ -2122,20 +2110,20 @@ private fun GameHubTabScreen(
           }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Tab switcher — moved below the search bar
-        GameHubSegmentedSwitch(
-          selectedTab = activeSubTab,
-          onTabSelected = onTabSelected,
-          onLight = !pulseTakeover,
-        )
-
-        // Hero ends after the switch — the dense ActionBoard moved out of the green band
-        // (below) so the band stays a clean three-element backdrop, not a crammed slab.
-        // Tight gap here (the ActionBoard card overlaps 32dp up onto the seam anyway) so the
-        // green band doesn't leave a dead void under the switch.
-        Spacer(modifier = Modifier.height(HaraanSpacing.Small))
+        // Tab switcher below the search bar: the Matches tab strip on the band's bottom edge,
+        // its selected tab cut from the page colour so it opens into the content. The
+        // campaign takeover keeps the translucent switch made for its dark band.
+        if (pulseTakeover) {
+          Spacer(modifier = Modifier.height(12.dp))
+          GameHubSegmentedSwitch(
+            selectedTab = activeSubTab,
+            onTabSelected = onTabSelected,
+            onLight = false,
+          )
+          Spacer(modifier = Modifier.height(HaraanSpacing.Small))
+        } else {
+          LaneTabs(selectedTab = activeSubTab, onTabSelected = onTabSelected, sheetColor = Color(0xFFF5F6F8))
+        }
 
         if (pulseTakeover) {
           CampaignHeaderStrip(
@@ -2288,100 +2276,11 @@ private fun GameHubTabScreen(
     // Sport filter chips — lead the content, directly under the hero, as a global filter for the
     // screen (venues + the ActionBoard). (The "Sports" section title was removed; the icon chips
     // are self-evident and a heading over-weighted it.)
+    // Same chips as the ActionBoard Matches board (SportFilterRow): a solid-blue selected pill
+    // with a soft glow, white pills with a hairline and a blue sport icon. The keys match, so
+    // the venue + ActionBoard filtering is unchanged.
     item {
-      androidx.compose.foundation.lazy.LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth()
-      ) {
-        items(sports.size) { i ->
-          val sport = sports[i]
-          val isSelected = sport == selectedSport
-          val sportLabel = sportDisplayName(sport)
-          
-          val icon = when (sport) {
-            "All" -> Icons.Default.List
-            "cricket" -> Icons.Default.SportsCricket
-            "football" -> Icons.Default.SportsFootball
-            "basketball" -> Icons.Default.SportsBasketball
-            "volleyball" -> Icons.Default.SportsVolleyball
-            "kabaddi" -> Icons.Default.SportsKabaddi
-            // Tennis, table tennis and badminton are all racket sports and Material has
-            // one racket glyph — using it three times is honest; inventing a difference
-            // where the icon set has none is not.
-            else -> Icons.Default.SportsTennis
-          }
-
-          // Smooth select crossfade + tactile press-scale.
-          val chipInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-          val chipPressed by chipInteraction.collectIsPressedAsState()
-          val chipScale by animateFloatAsState(
-            targetValue = if (chipPressed) 0.94f else 1f,
-            animationSpec = spring(dampingRatio = 0.72f, stiffness = 380f),
-            label = "chipScale"
-          )
-          // Mobile web chips (.mhub__chip): white with a hairline; the icon sits in its own
-          // round well. Picked = blue tint + blue edge with the well turning solid blue — a
-          // filter state, never a second solid primary button.
-          val chipBg by androidx.compose.animation.animateColorAsState(
-            targetValue = if (isSelected) Color(0xFFEEF4FF) else Color.White,
-            animationSpec = tween(200), label = "chipBg"
-          )
-          val chipEdge by androidx.compose.animation.animateColorAsState(
-            targetValue = if (isSelected) Color(0xFF2563EB) else Color(0xFFE2E8F0),
-            animationSpec = tween(200), label = "chipEdge"
-          )
-          val chipText by androidx.compose.animation.animateColorAsState(
-            targetValue = if (isSelected) Color(0xFF1E3A8A) else Color(0xFF334155),
-            animationSpec = tween(200), label = "chipText"
-          )
-          val wellBg by androidx.compose.animation.animateColorAsState(
-            targetValue = if (isSelected) Color(0xFF2563EB) else Color(0xFFF1F5F9),
-            animationSpec = tween(200), label = "chipWell"
-          )
-          val wellInk by androidx.compose.animation.animateColorAsState(
-            targetValue = if (isSelected) Color.White else Color(0xFF475569),
-            animationSpec = tween(200), label = "chipWellInk"
-          )
-
-          Surface(
-            onClick = { selectedSport = sport },
-            interactionSource = chipInteraction,
-            shape = RoundedCornerShape(50.dp),
-            color = chipBg,
-            border = BorderStroke(width = 1.dp, color = chipEdge),
-            shadowElevation = if (isSelected) 0.dp else 1.dp,
-            modifier = Modifier
-              .padding(vertical = 3.dp)
-              .height(40.dp)
-              .graphicsLayer { scaleX = chipScale; scaleY = chipScale }
-          ) {
-            Row(
-              modifier = Modifier.padding(start = 4.dp, end = 15.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-              Box(
-                modifier = Modifier.size(30.dp).background(wellBg, CircleShape),
-                contentAlignment = Alignment.Center
-              ) {
-                Icon(
-                  imageVector = icon,
-                  contentDescription = null,
-                  tint = wellInk,
-                  modifier = Modifier.size(16.dp)
-                )
-              }
-              Text(
-                text = sportLabel,
-                color = chipText,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold
-              )
-            }
-          }
-        }
-      }
+      SportFilterRow(selected = selectedSport, onSelected = { selectedSport = it })
     }
 
     },
@@ -3032,33 +2931,6 @@ private fun GameHubVenuesSkeleton() {
 // Personalized greeting header — avatar + "Hey {name}!" on the left, a tappable location line
 // (Plus Code + place) below, and a unified line-icon utility row (chat / bell / calendar) on the
 // right. Shared by Events + GameHub; `onDark` flips colors for the green hero vs light surfaces.
-/**
- * The Events lane header panel — a copy of Pulse's hero (same as the mobile web's
- * .mhub__hero): white, rounded bottom corners, one fine brand-blue edge down the sides and
- * along the bottom (the top runs under the status bar), and a soft blue drop onto the page.
- */
-private fun Modifier.laneHeroPanel(): Modifier {
-  val heroShape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
-  val heroEdge = Color(0xFF2563EB)
-  return this
-    .shadow(10.dp, heroShape, ambientColor = heroEdge.copy(alpha = 0.25f), spotColor = heroEdge.copy(alpha = 0.35f))
-    .background(Color.White, heroShape)
-    .drawWithContent {
-      drawContent()
-      val w = 1.5.dp.toPx()
-      val r = 28.dp.toPx()
-      val path = androidx.compose.ui.graphics.Path().apply {
-        moveTo(w / 2, 0f)
-        lineTo(w / 2, size.height - r)
-        arcTo(androidx.compose.ui.geometry.Rect(w / 2, size.height - 2 * r + w / 2, 2 * r - w / 2, size.height - w / 2), 180f, -90f, false)
-        lineTo(size.width - r, size.height - w / 2)
-        arcTo(androidx.compose.ui.geometry.Rect(size.width - 2 * r + w / 2, size.height - 2 * r + w / 2, size.width - w / 2, size.height - w / 2), 90f, -90f, false)
-        lineTo(size.width - w / 2, 0f)
-      }
-      drawPath(path, heroEdge, style = androidx.compose.ui.graphics.drawscope.Stroke(width = w))
-    }
-}
-
 @Composable
 private fun GreetingHeader(
   name: String,
@@ -3613,6 +3485,129 @@ private fun rememberSlideThenSelect(
   return (pending ?: selectedIndex) to select
 }
 
+/**
+ * Events / Pulse lane tabs — the ActionBoard Matches strip (CrexTabsSection) with two tabs.
+ * They sit on the bottom edge of the light-blue header band: icon over label, blue when
+ * selected, and one raised card filled with the page colour ([sheetColor]) that slides
+ * between them, open at the bottom so the selected tab and the feed read as one sheet.
+ * The lane tabs split the row equally, with larger icons and labels than the six-tab board.
+ */
+@Composable
+private fun LaneTabs(
+  selectedTab: String,
+  onTabSelected: (String) -> Unit,
+  sheetColor: Color,
+  modifier: Modifier = Modifier,
+) {
+  data class Lane(val key: String, val title: String, val icon: ImageVector)
+  val lanes = listOf(
+    Lane("Events", "Events", Icons.Outlined.ConfirmationNumber),
+    Lane("GameHub", "Pulse", Icons.Outlined.Stadium),
+    Lane("Store", "Store", Icons.Outlined.Storefront),
+  )
+  val ink = Color(0xFF1E293B)
+  val accent = Color(0xFF2563EB)
+  val edge = Color(0xFFC7D7F0)
+  val selectedIndex = lanes.indexOfFirst { it.key == selectedTab }.coerceAtLeast(0)
+  // Slide first, then swap the lane — each lane owns its own header, so swapping at once
+  // would cut the slide off.
+  val (shownIndex, select) = rememberSlideThenSelect(selectedIndex, lanes.map { it.key }, onTabSelected)
+
+  Box(
+    modifier = modifier
+      .fillMaxWidth()
+      .padding(top = 14.dp)
+      .height(72.dp)
+  ) {
+    BoxWithConstraints(Modifier.matchParentSize()) {
+    // Equal slots across the row.
+    val slot = maxWidth / lanes.size
+    val pos by animateDpAsState(
+      targetValue = slot * shownIndex,
+      // Emphasized easing — fast out, gentle settle (same as the Matches strip).
+      animationSpec = tween(250, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)),
+      label = "laneTabSlide",
+    )
+    Box(
+      Modifier
+        .offset(x = pos)
+        .width(slot)
+        .fillMaxHeight()
+        .drawBehind {
+          val r = 14.dp.toPx()
+          val w = size.width
+          val h = size.height
+          val sheet = androidx.compose.ui.graphics.Path().apply {
+            moveTo(0f, h)
+            lineTo(0f, r)
+            quadraticBezierTo(0f, 0f, r, 0f)
+            lineTo(w - r, 0f)
+            quadraticBezierTo(w, 0f, w, r)
+            lineTo(w, h)
+            close()
+          }
+          drawPath(sheet, sheetColor)
+          // Hairline on the sides and top only — the bottom stays open into the feed.
+          val rim = androidx.compose.ui.graphics.Path().apply {
+            moveTo(0f, h)
+            lineTo(0f, r)
+            quadraticBezierTo(0f, 0f, r, 0f)
+            lineTo(w - r, 0f)
+            quadraticBezierTo(w, 0f, w, r)
+            lineTo(w, h)
+          }
+          drawPath(rim, edge, style = Stroke(width = 1.dp.toPx()))
+        }
+    )
+    }
+
+    Row(Modifier.fillMaxSize()) {
+      lanes.forEachIndexed { index, lane ->
+        val isSelected = shownIndex == index
+        val tabColor by androidx.compose.animation.animateColorAsState(
+          targetValue = if (isSelected) accent else ink,
+          animationSpec = tween(200),
+          label = "laneTabColor",
+        )
+        Box(
+          modifier = Modifier
+            .weight(1f)
+            .fillMaxHeight()
+            .clickable(
+              interactionSource = remember { MutableInteractionSource() },
+              indication = null,
+            ) { select(index) },
+          contentAlignment = Alignment.TopCenter,
+        ) {
+          Column(
+            modifier = Modifier.padding(top = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+          ) {
+            Icon(
+              imageVector = lane.icon,
+              contentDescription = null,
+              tint = tabColor,
+              modifier = Modifier.size(28.dp),
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+              text = lane.title,
+              fontSize = 14.sp,
+              fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+              color = tabColor,
+              maxLines = 1,
+              softWrap = false,
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+/** The Matches header band: a soft blue wash the lane tabs rise out of. */
+private val LaneBand = Brush.verticalGradient(listOf(Color(0xFFD9E8FF), Color(0xFFEDF4FF)))
+
 @Composable
 private fun GameHubSegmentedSwitch(
   selectedTab: String,
@@ -3622,7 +3617,7 @@ private fun GameHubSegmentedSwitch(
   // the translucent-white-on-green treatment used on the old dark hero band.
   onLight: Boolean = false,
 ) {
-  val tabs = listOf("Events" to "Events", "GameHub" to "Pulse")
+  val tabs = listOf("Events" to "Events", "GameHub" to "Pulse", "Store" to "Store")
   val containerBg = if (onLight) Color(0xFFEEF2F8) else Color.White.copy(alpha = 0.15f)
   val activeBg = Color.White
 
@@ -11920,7 +11915,7 @@ private fun emptyFinishedLabel(sport: String): String =
  * one sport picks it once and the list obeys inside whichever tab they are on.
  */
 @Composable
-private fun SportFilterRow(selected: String, onSelected: (String) -> Unit, showAll: Boolean = true) {
+internal fun SportFilterRow(selected: String, onSelected: (String) -> Unit, showAll: Boolean = true) {
   // (label shown, key the server uses, icon). The KEY is what gets selected: table tennis
   // is "table_tennis" on the wire, so filtering on the pretty label would quietly match
   // nothing and the board would look empty for that sport.
@@ -13207,7 +13202,7 @@ fun PremiumSegmentedSwitch(
     /** On the campaign takeover: translucent track, white pill, accent label. */
     onDark: Boolean = false,
 ) {
-    val tabs = listOf("Events" to "Events", "GameHub" to "Pulse")
+    val tabs = listOf("Events" to "Events", "GameHub" to "Pulse", "Store" to "Store")
     
     // --- COLOR PALETTE ALIGNED WITH YOUR SCREENSHOT ---
     val containerBg = if (onDark) Color.White.copy(alpha = 0.14f) else Color(0xFFF1F5F9)
