@@ -270,6 +270,7 @@ fun EventDetailScreen(
             eventId = eventIdInt,
             ticketTypes = ticketTypes,
             soldOut = detail.soldOut,
+            salesOpenAt = detail.salesOpenAt,
             onCheckout = { lines ->
                 onCheckout(
                     OrderSummary(

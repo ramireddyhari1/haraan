@@ -231,6 +231,17 @@ final class BookingService
                 $tier     = null;
                 $unit     = (float) $event->price;
 
+                // A flat (tier-less) line is only for legacy events with no tiers. On a tiered
+                // event it skipped every tier's sales window — an app that hid unopened tiers
+                // could book a "Bookings open on 1 Jan" event today, at the raw price column
+                // (0 for wizard events).
+                if ($tierId === null && $event->ticketTypes()->exists()) {
+                    $opens = $event->salesOpenAt(app(MemberBookingPerks::class)->earlyAccessHours($user));
+                    throw new ConflictHttpException($opens !== null
+                        ? 'Tickets go on sale '.$opens->format('D, j M Y · g:i A')
+                        : 'Please choose a ticket');
+                }
+
                 if ($tierId !== null) {
                     /** @var TicketType|null $tier */
                     $tier = TicketType::query()

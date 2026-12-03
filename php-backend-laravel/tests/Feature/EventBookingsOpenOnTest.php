@@ -94,6 +94,23 @@ class EventBookingsOpenOnTest extends TestCase
         $this->assertStringNotContainsString('name="qty[', $html);
     }
 
+    public function test_a_tierless_order_cannot_jump_the_opening(): void
+    {
+        $this->atIst('2026-12-02 12:00:00');
+        $event = $this->event();
+        EventForm::applyBookingsOpen($event, Carbon::parse('2027-01-01 00:00', BusinessClock::zone())->utc());
+        $buyer = User::create(['name' => 'Buyer', 'email' => 'buyer@example.test', 'password' => bcrypt('x'), 'role' => 'USER', 'status' => 'active']);
+
+        // What an app that hid the unopened tiers sent: one flat line, no tier.
+        try {
+            app(\App\Services\BookingService::class)->createOrder($buyer, $event->id, [['ticketTypeId' => null, 'quantity' => 1]]);
+            $this->fail('A tier-less order on a tiered event must be refused.');
+        } catch (\Symfony\Component\HttpKernel\Exception\ConflictHttpException $e) {
+            $this->assertStringContainsString('Tickets go on sale Fri, 1 Jan 2027', $e->getMessage());
+        }
+        $this->assertSame(0, $event->bookings()->count());
+    }
+
     public function test_the_api_reports_the_opening_time(): void
     {
         $this->atIst('2026-12-02 12:00:00');

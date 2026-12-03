@@ -83,6 +83,9 @@ data class EventDetailInfo(
     val rating: Double = 0.0,     // aggregate rating; 0 = unrated (hide the star)
     val ratingsCount: Int = 0,    // how many people rated it
     val soldOut: Boolean = false, // host closed sales (manual override) or no slots left
+    // Listed ahead of sale ("Bookings open on" in /control): when tickets open, ISO-8601 in
+    // India time. Null when something is on sale now. While set, nothing can be bought.
+    val salesOpenAt: String? = null,
     // Venue photos from Google; empty is normal (no listing, too few photos, or an
     // admin hid this venue) and the rail simply isn't drawn.
     val venuePhotos: List<VenuePhoto> = emptyList(),
@@ -283,6 +286,7 @@ class EventRepository(
             rating = if (d.isNull("rating")) 0.0 else d.optDouble("rating", 0.0),
             ratingsCount = d.optInt("ratingsCount", 0),
             soldOut = d.optBoolean("soldOut", false),
+            salesOpenAt = d.optString("salesOpenAt").takeIf { it.isNotBlank() && it != "null" },
             venuePhotos = venuePhotos,
             organiserName = organiser?.optString("name").orEmpty(),
             // org.json turns a JSON null into the literal string "null" here, so

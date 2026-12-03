@@ -49,9 +49,15 @@ fun EventStickyBookingBar(
     // Host closed sales (manual "Sold out" override) or no slots left. When true
     // the bar shows a disabled "Sold out" and never opens the cart sheet.
     soldOut: Boolean = false,
+    // Listed ahead of sale ("Bookings open on" in /control): ISO time tickets open.
+    // While set the bar reads "Opens 1 Jan" and never opens the cart — same as the web.
+    salesOpenAt: String? = null,
     // Handoff to the Order Summary page: the chosen cart of order lines.
     onCheckout: (List<OrderLine>) -> Unit = {},
 ) {
+    val opensOn = remember(salesOpenAt) { salesOpenAt?.let { parseSalesOpen(it) } }
+    val notYet = opensOn != null && !soldOut
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val flatPrice = remember(price) { price.filter { it.isDigit() }.toDoubleOrNull() ?: 0.0 }
     val minPrice = remember(ticketTypes, flatPrice) {
         (ticketTypes.mapNotNull { it.price.takeIf { p -> p > 0.0 } }.minOrNull()) ?: flatPrice
@@ -62,7 +68,7 @@ fun EventStickyBookingBar(
     var showSheet by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
 
-    if (showSheet && !soldOut) {
+    if (showSheet && !soldOut && !notYet) {
         BookingSheet(
             eventId = eventId,
             ticketTypes = ticketTypes,
@@ -134,6 +140,34 @@ fun EventStickyBookingBar(
                             )
                         }
                     }
+                } else if (notYet && opensOn != null) {
+                    // Listed, not yet on sale: a quiet chip; a tap says exactly when.
+                    Surface(
+                        onClick = {
+                            android.widget.Toast.makeText(
+                                ctx,
+                                "Tickets go on sale ${formatSalesOpen(opensOn, "EEE, d MMM yyyy · h:mm a")}",
+                                android.widget.Toast.LENGTH_LONG,
+                            ).show()
+                        },
+                        shape = RoundedCornerShape(22.dp),
+                        color = Color.White.copy(alpha = 0.18f),
+                        modifier = Modifier.height(44.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 22.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Opens ${formatSalesOpen(opensOn, "d MMM")}",
+                                style = HaraanTypography.TitleMedium.copy(
+                                    color = Color.White,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+                    }
                 } else {
                     Surface(
                         onClick = {
@@ -163,6 +197,21 @@ fun EventStickyBookingBar(
         }
     }
 }
+
+/** India time — the server's BusinessClock zone, which salesOpenAt is stated in. */
+private val SalesOpenZone: java.util.TimeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata")
+
+/** ISO-8601 (`2027-01-01T00:00:00+05:30`) → Date; null when unparseable. SimpleDateFormat: minSdk 24. */
+private fun parseSalesOpen(iso: String): java.util.Date? = runCatching {
+    java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", java.util.Locale.ENGLISH)
+        .parse(iso.replace(Regex("\\.\\d+"), ""))
+}.getOrNull()
+
+private fun formatSalesOpen(date: java.util.Date, pattern: String): String =
+    java.text.SimpleDateFormat(pattern, java.util.Locale.ENGLISH)
+        .apply { timeZone = SalesOpenZone }
+        .format(date)
+        .replace("am", "AM").replace("pm", "PM")
 
 /**
  * Ticket cart sheet — a per-tier quantity picker with dynamic-price schedules.
