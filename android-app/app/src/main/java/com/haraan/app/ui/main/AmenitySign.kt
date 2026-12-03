@@ -53,8 +53,8 @@ private fun amenityKind(amenity: String): Amenity {
   }
 }
 
-private val Ink = Color(0xFF1E3A8A)
-private val Blue = Color(0xFF2563EB)
+private val Ink = Color(0xFF14532D) // Pulse green & white theme: deep green line work
+private val Blue = Color(0xFF0F8A4E) // Pulse pitch green fill
 private val Red = Color(0xFFDC2626)
 
 private fun DrawScope.f(d: String, c: Color = Ink, evenOdd: Boolean = false) {

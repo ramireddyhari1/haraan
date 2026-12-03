@@ -383,7 +383,7 @@ fun VenueDetailScreen(venue: VenueDetail, onBack: () -> Unit, onOpenPriceChart: 
                 .clickable { openVenueMap() }
                 .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
-              Icon(Icons.Default.Place, null, tint = HaraanColors.EventsBlue, modifier = Modifier.size(16.dp))
+              Icon(Icons.Default.Place, null, tint = BookInk.Blue, modifier = Modifier.size(16.dp))
               Spacer(Modifier.width(6.dp))
               Text("Show in Map", color = HaraanColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, softWrap = false)
             }
@@ -413,7 +413,7 @@ fun VenueDetailScreen(venue: VenueDetail, onBack: () -> Unit, onOpenPriceChart: 
 
           if (loading) {
             Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
-              CircularProgressIndicator(color = HaraanColors.EventsBlue)
+              CircularProgressIndicator(color = BookInk.Blue)
             }
           }
 
@@ -494,7 +494,7 @@ fun VenueDetailScreen(venue: VenueDetail, onBack: () -> Unit, onOpenPriceChart: 
                 Spacer(Modifier.height(10.dp))
                 Text(
                   "Get directions",
-                  color = HaraanColors.EventsBlue,
+                  color = BookInk.Blue,
                   fontWeight = FontWeight.Bold,
                   fontSize = 13.sp,
                   modifier = Modifier.clickable { openVenueMap() }
@@ -604,7 +604,7 @@ fun VenueDetailScreen(venue: VenueDetail, onBack: () -> Unit, onOpenPriceChart: 
           onClick = { showBooking = true },
           enabled = canBook,
           colors = ButtonDefaults.buttonColors(
-            containerColor = HaraanColors.EventsBlue,
+            containerColor = BookInk.Blue,
             disabledContainerColor = Color(0xFFCBD5E1),
           ),
           shape = RoundedCornerShape(50),
@@ -797,7 +797,7 @@ private fun AmenityGrid(amenities: List<String>) {
               modifier = Modifier
                 .size(34.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFFF1F5FB)),
+                .background(BookInk.BlueTint),
               contentAlignment = Alignment.Center,
             ) {
               AmenitySign(a, Modifier.size(22.dp))
@@ -898,7 +898,7 @@ private fun VenueFaqList(faqs: List<VenueFaq>) {
           Spacer(Modifier.width(12.dp))
           Text(
             if (expanded) "–" else "+",
-            color = HaraanColors.EventsBlue,
+            color = BookInk.Blue,
             fontWeight = FontWeight.ExtraBold,
             fontSize = 15.sp,
           )
@@ -1011,7 +1011,7 @@ internal fun PriceChartBody(d: VenueDetailData) {
       if (courts.isEmpty()) return@forEach
       if (shown > 0) Spacer(Modifier.height(20.dp))
       shown++
-      Text(sport, color = HaraanColors.EventsBlue, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+      Text(sport, color = BookInk.Blue, fontWeight = FontWeight.Bold, fontSize = 15.sp)
       Spacer(Modifier.height(10.dp))
       courts.forEachIndexed { ci, court ->
         if (ci > 0) {
@@ -1027,7 +1027,7 @@ internal fun PriceChartBody(d: VenueDetailData) {
             Text("INR ${court.price.takeIf { it > 0 } ?: d.price} / hour", color = HaraanColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             if (court.peakPrice != null) {
               Spacer(Modifier.height(2.dp))
-              Text("Peak INR ${court.peakPrice} / hour", color = HaraanColors.GameHubDeep, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+              Text("Peak INR ${court.peakPrice} / hour", color = BookInk.BlueDeep, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
               Text(courtPeakWhen(court), color = HaraanColors.TextMuted, fontSize = 11.sp)
             }
           }
@@ -1037,7 +1037,7 @@ internal fun PriceChartBody(d: VenueDetailData) {
   } else {
     // Fallback: slot-derived rows or a flat rate.
     val rows = d.slots.map { it.time to (it.price.takeIf { p -> p > 0 } ?: d.price) }.distinctBy { it.first }
-    Text(d.category, color = HaraanColors.EventsBlue, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+    Text(d.category, color = BookInk.Blue, fontWeight = FontWeight.Bold, fontSize = 15.sp)
     Spacer(Modifier.height(12.dp))
     if (rows.isEmpty() || rows.map { it.second }.toSet().size <= 1) {
       Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1105,13 +1105,13 @@ private fun RatingCard(d: VenueDetailData, onRate: () -> Unit) {
       verticalAlignment = Alignment.CenterVertically,
       modifier = Modifier
         .clip(RoundedCornerShape(50))
-        .border(BorderStroke(1.dp, HaraanColors.GameHubGreen), RoundedCornerShape(50))
+        .border(BorderStroke(1.dp, BookInk.Blue), RoundedCornerShape(50))
         .clickable { onRate() }
         .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
-      Icon(Icons.Default.Star, null, tint = HaraanColors.GameHubGreen, modifier = Modifier.size(16.dp))
+      Icon(Icons.Default.Star, null, tint = BookInk.Blue, modifier = Modifier.size(16.dp))
       Spacer(Modifier.width(6.dp))
-      Text("RATE VENUE", color = HaraanColors.GameHubDeep, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+      Text("RATE VENUE", color = BookInk.BlueDeep, fontWeight = FontWeight.Bold, fontSize = 12.sp)
     }
   }
 }
@@ -1194,7 +1194,7 @@ private fun RatingDialog(venue: VenueDetailData, onDismiss: () -> Unit, onSubmit
             }
           },
           enabled = !submitting,
-          colors = ButtonDefaults.buttonColors(containerColor = HaraanColors.GameHubGreen),
+          colors = ButtonDefaults.buttonColors(containerColor = BookInk.Blue),
           shape = RoundedCornerShape(50),
           modifier = Modifier.fillMaxWidth().height(52.dp)
         ) {
@@ -1214,10 +1214,10 @@ private fun ReviewRow(review: VenueReviewItem) {
   Column {
     Row(verticalAlignment = Alignment.CenterVertically) {
       Box(
-        modifier = Modifier.size(32.dp).clip(CircleShape).background(HaraanColors.GameHubGreen.copy(alpha = 0.15f)),
+        modifier = Modifier.size(32.dp).clip(CircleShape).background(BookInk.Blue.copy(alpha = 0.15f)),
         contentAlignment = Alignment.Center
       ) {
-        Text(review.name.take(1).uppercase(), color = HaraanColors.GameHubDeep, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        Text(review.name.take(1).uppercase(), color = BookInk.BlueDeep, fontWeight = FontWeight.Bold, fontSize = 13.sp)
       }
       Spacer(Modifier.width(10.dp))
       Column(Modifier.weight(1f)) {
@@ -2124,7 +2124,7 @@ private fun VenueReviewPage(
               color = BookInk.BlueDeep, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1,
               modifier = Modifier
                 .clip(RoundedCornerShape(99.dp))
-                .background(Color(0xFFEFF6FF))
+                .background(BookInk.BlueTint)
                 .padding(horizontal = 10.dp, vertical = 5.dp),
             )
           }
@@ -2222,7 +2222,7 @@ private fun VenueReviewPage(
               .background(Color(0xFFF8FBFF))
               .drawBehind {
                 drawRoundRect(
-                  Color(0xFFBFDBFE), cornerRadius = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx()),
+                  Color(0xFFC9EBD6), cornerRadius = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx()),
                   style = androidx.compose.ui.graphics.drawscope.Stroke(
                     1.dp.toPx(),
                     pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(8f, 6f)),

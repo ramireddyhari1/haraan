@@ -83,6 +83,8 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Grass
 import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -149,6 +151,9 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.outlined.AccountCircle
@@ -759,12 +764,17 @@ internal fun MainAppContainer(
   val immersiveHeader = selectedTab == 0 && !showActionBoardDetail && activeSubTab != "Store" &&
     (if (onPulseLane) pulseSectionTheme else eventsSectionTheme)?.campaign != null
   val takeoverView = androidx.compose.ui.platform.LocalView.current
-  androidx.compose.runtime.DisposableEffect(immersiveHeader) {
+  // Pulse (green) and Store (black) sit under dark bands.
+  val pulseBlackHeader = selectedTab == 0 && !showActionBoardDetail &&
+    (activeSubTab == "GameHub" || activeSubTab == "Store")
+  androidx.compose.runtime.DisposableEffect(immersiveHeader, pulseBlackHeader) {
     val window = (takeoverView.context as? android.app.Activity)?.window
     val insets = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, takeoverView) }
-    // Light status-bar icons over the dark takeover; back to dark icons when it ends.
-    if (immersiveHeader) insets?.isAppearanceLightStatusBars = false
-    onDispose { if (immersiveHeader) insets?.isAppearanceLightStatusBars = true }
+    // Light status-bar icons over the dark takeover and Pulse's black band; dark icons again
+    // when neither is showing.
+    val darkTop = immersiveHeader || pulseBlackHeader
+    if (darkTop) insets?.isAppearanceLightStatusBars = false
+    onDispose { if (darkTop) insets?.isAppearanceLightStatusBars = true }
   }
 
   val containerBackground = Brush.verticalGradient(
@@ -825,7 +835,9 @@ internal fun MainAppContainer(
                 if (isEventsTab && immersiveHeader) {
                   // Campaign takeover: flat deep colour, closed by CampaignHeaderStrip below.
                   SolidColor(LocalSectionTheme.current.deep)
-                } else if (isEventsTab || isStoreTab) {
+                } else if (isStoreTab) {
+                  StoreBand
+                } else if (isEventsTab) {
                   LaneBand
                 } else {
                   Brush.horizontalGradient(
@@ -852,7 +864,8 @@ internal fun MainAppContainer(
                 name = accountName,
                 avatarUrl = accountAvatar,
                 locationState = locationState,
-                onDark = immersiveHeader,
+                // White type on the campaign takeover and on Store's black band.
+                onDark = immersiveHeader || isStoreTab,
                 outlinedIcons = !immersiveHeader,
                 onAvatarClick = { showAccountProfile = true },
                 onLocationClick = { showLocationSheet = true },
@@ -1038,6 +1051,9 @@ internal fun MainAppContainer(
               modifier = Modifier
                 .collapseBy(headerCollapse, slot = 1)
                 .padding(horizontal = 16.dp),
+              // Store is black & white; Events keeps the soft blue.
+              onDarkBand = isStoreTab,
+              accent = if (isStoreTab) Color(0xFF0A0A0A) else Color(0xFF2563EB),
             )
             Spacer(modifier = Modifier.height((12f * headerCollapse.fraction).dp))
           } else {
@@ -1868,6 +1884,9 @@ private fun GameHubTabScreen(
   // Full-screen search overlay (Phase 2): recents are kept for the session.
   var showSearch by remember { mutableStateOf(false) }
   var recentSearches by remember { mutableStateOf(listOf<String>()) }
+  // "See all" on Popular venues opens the full venue list.
+  var showAllVenues by remember { mutableStateOf(false) }
+  com.haraan.app.ui.DismissOnBack(showAllVenues) { showAllVenues = false }
 
   // A full-screen overlay must swallow Back, or dismissing the search closes the app.
   com.haraan.app.ui.DismissOnBack(showSearch) { showSearch = false }
@@ -2050,9 +2069,9 @@ private fun GameHubTabScreen(
   ) {
     // 1. Header — greeting · search · lane tabs, above the list (was the list's first item).
       val pulseTakeover = sectionTheme.campaign != null
-      // The ActionBoard Matches header band — the same soft blue wash Events uses — with the
-      // lane tabs rising out of its bottom edge. The takeover keeps its own deep band and
-      // ends in scallops instead.
+      // Pulse is green & white: a deep green header band with white type, the lane tabs rising
+      // out of its bottom edge in the page colour. (Events is soft blue, Store black & white.)
+      // The campaign takeover keeps its own deep band and ends in scallops instead.
       Box(
         modifier = Modifier
           .fillMaxWidth()
@@ -2061,7 +2080,7 @@ private fun GameHubTabScreen(
           .shadow((6f * pulseCollapse.fraction).dp)
           .then(
             if (pulseTakeover) Modifier.background(sectionTheme.deep)
-            else Modifier.background(LaneBand)
+            else Modifier.background(PulseBand)
           )
       ) {
       Column(
@@ -2076,7 +2095,8 @@ private fun GameHubTabScreen(
             name = userName,
             avatarUrl = avatarUrl,
             locationState = locationState,
-            onDark = pulseTakeover,
+            // White type on the black band (and on the takeover).
+            onDark = true,
             outlinedIcons = !pulseTakeover,
             onAvatarClick = onProfileClick,
             onLocationClick = onLocationClick,
@@ -2112,6 +2132,26 @@ private fun GameHubTabScreen(
                 indication = null
               ) { showSearch = true }
           )
+        }
+
+        if (showAllVenues) {
+          Dialog(
+            onDismissRequest = { showAllVenues = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+          ) {
+            AllVenuesScreen(
+              venues = filteredVenues.distinctBy { it.id },
+              place = resolvedLoc?.let { r ->
+                fun clean(x: String) = x.split(' ').filterNot { '+' in it }.joinToString(" ").trim().trim(',')
+                clean(r.area).ifBlank { clean(r.city) }
+              }.orEmpty(),
+              sports = sports,
+              selectedSport = selectedSport,
+              onSportSelected = { selectedSport = it },
+              onVenueClick = { showAllVenues = false; openVenue(it) },
+              onBack = { showAllVenues = false },
+            )
+          }
         }
 
         if (showSearch) {
@@ -2151,6 +2191,8 @@ private fun GameHubTabScreen(
             onTabSelected = onTabSelected,
             sheetColor = Color(0xFFF5F6F8),
             modifier = Modifier.collapseBy(pulseCollapse, slot = 1),
+            onDarkBand = true,
+            accent = PulseGreen,
           )
           Spacer(modifier = Modifier.height((12f * pulseCollapse.fraction).dp))
         }
@@ -2233,14 +2275,20 @@ private fun GameHubTabScreen(
       Card(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(horizontal = 16.dp)
-          // No green seam to straddle on the light hero — the card sits on the canvas with the
-          // list's normal 16dp gap below the header.
+          // A clear 14dp gap under the lane tabs so the card doesn't butt against them.
+          .padding(start = 16.dp, end = 16.dp, top = 14.dp)
           .graphicsLayer { scaleX = abScale; scaleY = abScale }
-          .premiumCardShadow(radius = UnifiedCornerRadius)
+          .shadow(
+            6.dp,
+            RoundedCornerShape(UnifiedCornerRadius),
+            ambientColor = Color.Black.copy(alpha = 0.06f),
+            spotColor = Color(0xFF0B6B3C).copy(alpha = 0.18f),
+          )
           .clickable(interactionSource = abInteraction, indication = null) { onActionBoardClick() },
         shape = RoundedCornerShape(UnifiedCornerRadius), // one card language — matches venue + widget cards (20dp)
         colors = CardDefaults.cardColors(containerColor = Color.White),
+        // A pale-green hairline so the white card stands off the light page.
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFCFE3D7)),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
       ) {
         Column(
@@ -2339,8 +2387,13 @@ private fun GameHubTabScreen(
       .take(5)
     val popularIds = popularVenues.map { it.id }.toSet()
     val allVenues = uniqueVenues.filterNot { it.id in popularIds }
+    // The geocoder sometimes hands back a Google plus code ("92VG+VVG") as the area — that
+    // reads like machine output, so drop any plus-code word and fall back to the city.
     val nearPlace = (locationState as? com.haraan.app.data.LocationState.Resolved)
-      ?.let { it.area.ifBlank { it.city } }.orEmpty()
+      ?.let { r ->
+        fun clean(s: String) = s.split(' ').filterNot { '+' in it }.joinToString(" ").trim().trim(',')
+        clean(r.area).ifBlank { clean(r.city) }
+      }.orEmpty()
 
     // 4. Header
     item {
@@ -2357,12 +2410,12 @@ private fun GameHubTabScreen(
           else -> buildString {
             append(uniqueVenues.size)
             append(if (uniqueVenues.size == 1) " venue" else " venues")
-            if (nearPlace.isNotBlank()) append(" near ").append(nearPlace)
+            append(if (nearPlace.isNotBlank()) " in $nearPlace" else " near you")
           }
         },
         // Only when there's somewhere to go — with five or fewer the reel is the whole list.
-        actionText = if (allVenues.isNotEmpty()) "View all" else null,
-        onActionClick = if (allVenues.isNotEmpty()) ({ showSearch = true }) else null,
+        actionText = if (allVenues.isNotEmpty()) "See all" else null,
+        onActionClick = if (allVenues.isNotEmpty()) ({ showAllVenues = true }) else null,
         // Bond to the sport-filter chips directly above (they filter these venues) — the default
         // 12dp top pad on top of the list's 16dp spacing left the dead band flagged on GameHub.
         topPadding = 2.dp,
@@ -3011,16 +3064,24 @@ private fun GreetingHeader(
 
   val firstName = name.trim().substringBefore(' ').takeIf { it.isNotBlank() } ?: "there"
 
-  // Location line: "<PlusCode> <place>", mirroring the reference. Falls back gracefully.
+  // Location line: a place name people actually say ("Vontimitta, Kadapa"). Google plus codes
+  // ("XRQ5+F66") read as machine output, so they're never shown — and any that slipped into a
+  // saved area/city are dropped word by word.
+  fun noPlusCode(s: String) = s.split(' ').filterNot { '+' in it }.joinToString(" ").trim().trim(',').trim()
+  val resolved = locationState as? com.haraan.app.data.LocationState.Resolved
   val city = when (locationState) {
-    is com.haraan.app.data.LocationState.Resolved -> locationState.city
+    is com.haraan.app.data.LocationState.Resolved ->
+      noPlusCode(locationState.city).takeUnless { it.equals("Unknown", ignoreCase = true) }.orEmpty()
     com.haraan.app.data.LocationState.Locating -> "Locating…"
     else -> "Set location"
   }
-  val area = (locationState as? com.haraan.app.data.LocationState.Resolved)?.area ?: ""
-  val plus = (locationState as? com.haraan.app.data.LocationState.Resolved)?.plusCode ?: ""
-  val place = area.ifBlank { city }
-  val locationText = listOf(plus, place).filter { it.isNotBlank() }.joinToString(" ")
+  val area = noPlusCode(resolved?.area.orEmpty())
+  val locationText = when {
+    area.isNotBlank() && city.isNotBlank() && !area.equals(city, ignoreCase = true) -> "$area, $city"
+    area.isNotBlank() -> area
+    city.isNotBlank() -> city
+    else -> "Location set"
+  }
 
   Row(
     modifier = modifier.fillMaxWidth(),
@@ -3195,19 +3256,29 @@ private fun GameHubSectionHeader(
         style = HaraanTypography.SectionTitle
       )
       if (actionText != null && onActionClick != null) {
-        Text(
-          text = actionText,
-          color = HaraanColors.GameHubDeep,
-          style = HaraanTypography.SectionAction,
+        // A small pale-green key with a chevron, not loose coloured text.
+        Row(
           modifier = Modifier
-            .clip(RoundedCornerShape(HaraanRadius.Small))
-            .clickable(
-              interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-              indication = androidx.compose.material3.ripple(bounded = false)
-            ) { onActionClick() }
-            // Larger hit area (was 4/4 ≈ 21dp tall) so the link clears the touch-target minimum.
-            .padding(horizontal = HaraanSpacing.Small, vertical = HaraanSpacing.Small)
-        )
+            .clip(CircleShape)
+            .background(PulseGreenTint)
+            .clickable { onActionClick() }
+            .height(32.dp)
+            .padding(start = 12.dp, end = 6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = actionText,
+            color = PulseGreenInk,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+          )
+          Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = PulseGreenInk,
+            modifier = Modifier.size(18.dp),
+          )
+        }
       }
     }
     if (!subtitle.isNullOrBlank()) {
@@ -3610,6 +3681,10 @@ private fun LaneTabs(
   onTabSelected: (String) -> Unit,
   sheetColor: Color,
   modifier: Modifier = Modifier,
+  // On a dark band (Pulse green, Store black): white tabs, the selected one in the page colour
+  // with [accent] ink.
+  onDarkBand: Boolean = false,
+  accent: Color = Color(0xFF2563EB),
 ) {
   data class Lane(val key: String, val title: String, val icon: ImageVector)
   val lanes = listOf(
@@ -3617,10 +3692,10 @@ private fun LaneTabs(
     Lane("GameHub", "Pulse", Icons.Outlined.Stadium),
     Lane("Store", "Store", Icons.Outlined.Storefront),
   )
-  // Navy on the soft blue band; the selected tab is cut from the page colour with blue ink.
-  val ink = Color(0xFF1E293B)
-  val accent = Color(0xFF2563EB)
-  val edge = Color(0xFFB9CDF2)
+  // Navy on the soft blue band; the selected tab is cut from the page colour with [accent] ink.
+  // On a dark band: white tabs.
+  val ink = if (onDarkBand) Color.White.copy(alpha = 0.85f) else Color(0xFF1E293B)
+  val edge = if (onDarkBand) Color.White.copy(alpha = 0.20f) else Color(0xFFB9CDF2)
   val selectedIndex = lanes.indexOfFirst { it.key == selectedTab }.coerceAtLeast(0)
   // Slide first, then swap the lane — each lane owns its own header, so swapping at once
   // would cut the slide off.
@@ -3724,6 +3799,15 @@ private fun LaneTabs(
  * rise out of its bottom edge.
  */
 private val LaneBand = Brush.verticalGradient(listOf(Color(0xFFA9CBFF), Color(0xFFD2E4FF)))
+
+/** Pulse's green & white theme: a deep pitch green (not neon), a touch darker at the bottom. */
+private val PulseGreen = Color(0xFF0F8A4E)
+private val PulseGreenInk = Color(0xFF14532D)
+private val PulseGreenTint = Color(0xFFE7F5ED)
+private val PulseBand = Brush.verticalGradient(listOf(Color(0xFF0F8A4E), Color(0xFF0B6B3C)))
+
+/** Store's black & white header band: near-black, a touch lighter at the bottom edge. */
+private val StoreBand = Brush.verticalGradient(listOf(Color(0xFF0A0A0A), Color(0xFF18181B)))
 
 @Composable
 private fun GameHubSegmentedSwitch(
@@ -3847,9 +3931,9 @@ private fun PopularArenaCard(
       }
       // A fine cool hairline and a soft neutral lift: the photo and the name carry the card,
       // not a saturated blue rim (the full lit rim read as "over glow").
-      .shadow(8.dp, cardShape, ambientColor = Color(0xFF0F172A).copy(alpha = 0.06f), spotColor = Color(0xFF1E3A8A).copy(alpha = 0.16f))
+      .shadow(8.dp, cardShape, ambientColor = Color.Black.copy(alpha = 0.06f), spotColor = Color.Black.copy(alpha = 0.14f))
       .background(Color.White, cardShape)
-      .border(1.dp, Color(0xFFE3EAF5), cardShape)
+      .border(1.dp, Color(0xFFE4E4E7), cardShape)
       .clip(cardShape)
       .clickable(interactionSource = interaction, indication = null) { onClick() }
       .padding(6.dp)
@@ -3934,11 +4018,11 @@ private fun PopularArenaCard(
             Box(
               modifier = Modifier
                 .height(22.dp)
-                .background(Color(0xFFEEF4FF), RoundedCornerShape(7.dp))
+                .background(PulseGreenTint, RoundedCornerShape(7.dp))
                 .padding(horizontal = 8.dp),
               contentAlignment = Alignment.Center
             ) {
-              Text(text = sport, color = Color(0xFF1E40AF), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+              Text(text = sport, color = PulseGreenInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
           }
           if (sports.size > 2) {
@@ -3990,41 +4074,11 @@ private fun PopularArenaCard(
         }
         // The key: blue like every action, with a 2dp lip under it that a press closes, and a
         // white round arrow that steps on.
-        val primaryKey = venue.bookable
-        Box {
-          Box(
-            Modifier
-              .matchParentSize()
-              .graphicsLayer { translationY = (1f - press) * 2.dp.toPx() }
-              .background(if (primaryKey) Color(0xFF1D4ED8) else Color(0xFFD3E1FA), CircleShape)
-          )
-          Row(
-            modifier = Modifier
-              .graphicsLayer { translationY = press * 2.dp.toPx() }
-              .height(36.dp)
-              .background(if (primaryKey) blue else Color(0xFFEEF4FF), CircleShape)
-              .padding(start = 14.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-          ) {
-            Text(text = if (venue.bookable) "Book" else "View", color = if (primaryKey) Color.White else blue, fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold)
-            Box(
-              modifier = Modifier
-                .graphicsLayer { translationX = press * 3.dp.toPx() }
-                .size(28.dp)
-                .shadow(1.dp, CircleShape)
-                .background(Color.White, CircleShape),
-              contentAlignment = Alignment.Center
-            ) {
-              Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                contentDescription = null,
-                tint = blue,
-                modifier = Modifier.size(15.dp)
-              )
-            }
-          }
-        }
+        VenueActionKey(
+          primary = venue.bookable,
+          label = if (venue.bookable) "Book" else "View",
+          press = press,
+        )
       }
     }
   }
@@ -4049,8 +4103,8 @@ private fun PulseSportTabs(selected: String, onSelected: (String) -> Unit) {
     Tab("table_tennis", "Table tennis", Icons.Filled.SportsTennis),
     Tab("kabaddi", "Kabaddi", Icons.Filled.SportsKabaddi),
   )
-  val blue = Color(0xFF2563EB)
-  val navy = Color(0xFF1E3A8A)
+  // Green & white: a pale green track, the selected sport a green pill with white ink.
+  val black = PulseGreen
   val pill = RoundedCornerShape(50)
   val listState = androidx.compose.foundation.lazy.rememberLazyListState()
   val selectedIndex = tabs.indexOfFirst { it.key == selected }.coerceAtLeast(0)
@@ -4066,8 +4120,8 @@ private fun PulseSportTabs(selected: String, onSelected: (String) -> Unit) {
       .padding(horizontal = 16.dp)
       .fillMaxWidth()
       .clip(pill)
-      .background(Brush.verticalGradient(listOf(Color(0xFFBCD6FF), Color(0xFFD9E7FF))))
-      .border(1.dp, Color(0xFFC3D8FA), pill),
+      .background(PulseGreenTint)
+      .border(1.dp, Color(0xFFCFEBDB), pill),
     contentPadding = PaddingValues(4.dp),
     horizontalArrangement = Arrangement.spacedBy(2.dp),
   ) {
@@ -4075,7 +4129,7 @@ private fun PulseSportTabs(selected: String, onSelected: (String) -> Unit) {
       val t = tabs[i]
       val on = t.key == selected
       val lift by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.75f, stiffness = 420f), label = "sportTabLift")
-      val ink by animateColorAsState(if (on) blue else navy.copy(alpha = 0.78f), tween(180), label = "sportTabInk")
+      val ink by animateColorAsState(if (on) Color.White else PulseGreenInk, tween(180), label = "sportTabInk")
       Box(
         modifier = Modifier
           .height(40.dp)
@@ -4092,8 +4146,8 @@ private fun PulseSportTabs(selected: String, onSelected: (String) -> Unit) {
             Modifier
               .matchParentSize()
               .graphicsLayer { alpha = lift; scaleX = 0.88f + 0.12f * lift; scaleY = 0.88f + 0.12f * lift }
-              .shadow((4f * lift).dp, pill, ambientColor = navy.copy(alpha = 0.10f), spotColor = navy.copy(alpha = 0.22f))
-              .background(Color.White, pill)
+              .shadow((4f * lift).dp, pill, ambientColor = black.copy(alpha = 0.12f), spotColor = black.copy(alpha = 0.28f))
+              .background(black, pill)
           )
         }
         Row(
@@ -4115,18 +4169,55 @@ private fun PulseSportTabs(selected: String, onSelected: (String) -> Unit) {
   }
 }
 
+/**
+ * The venue card's action key, identical on every card: a flat brand-blue pill (#2563EB,
+ * the one action colour) when it books, a light-blue pill with blue ink when it only opens
+ * the page. The arrow sits in a soft translucent disc; a press sinks the key a touch.
+ */
+@Composable
+private fun VenueActionKey(primary: Boolean, label: String, modifier: Modifier = Modifier, press: Float = 0f) {
+  // Pulse is green & white: Book is a green pill with white type, View a pale-green pill;
+  // the arrow always sits in a white disc.
+  val black = PulseGreen
+  Row(
+    modifier = modifier
+      .graphicsLayer { translationY = press * 1.5.dp.toPx(); val sc = 1f - 0.02f * press; scaleX = sc; scaleY = sc }
+      .height(36.dp)
+      .background(if (primary) black else PulseGreenTint, CircleShape)
+      .padding(start = 15.dp, end = 5.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Text(text = label, color = if (primary) Color.White else black, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+    Box(
+      modifier = Modifier
+        .size(26.dp)
+        .shadow(if (primary) 0.dp else 1.dp, CircleShape)
+        .background(Color.White, CircleShape),
+      contentAlignment = Alignment.Center,
+    ) {
+      Icon(
+        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+        contentDescription = null,
+        tint = black,
+        modifier = Modifier.size(14.dp),
+      )
+    }
+  }
+}
+
 /** "Not bookable online" as a soft amber pill — a status, not an error. */
 @Composable
 private fun NotBookablePill(modifier: Modifier = Modifier) {
   Text(
     text = "Not bookable online",
-    color = Color(0xFF9A5B00),
+    color = Color(0xFF52525B),
     fontSize = 11.5.sp,
     fontWeight = FontWeight.SemiBold,
     maxLines = 1,
     modifier = modifier
-      .background(Color(0xFFFFF4E0), RoundedCornerShape(50))
-      .border(1.dp, Color(0xFFF5D9A6), RoundedCornerShape(50))
+      .background(Color(0xFFF4F4F5), RoundedCornerShape(50))
+      .border(1.dp, Color(0xFFE4E4E7), RoundedCornerShape(50))
       .padding(horizontal = 9.dp, vertical = 3.dp),
   )
 }
@@ -4402,23 +4493,14 @@ private fun VenueListCard(venue: VenueItem, onClick: () -> Unit = {}) {
           Spacer(modifier = Modifier.width(12.dp))
           // Same destination as tapping the card (the venue page, where slots are picked) — it
           // gets its own ripple so the action reads as a real button, not a painted label.
-          // Solid blue only when it books; a light-blue key when it just opens the page.
-          Box(
+          // The same key as the Popular cards: solid blue only when it books.
+          VenueActionKey(
+            primary = venue.bookable,
+            label = if (venue.bookable) "Book" else "View",
             modifier = Modifier
-              .height(36.dp)
-              .clip(RoundedCornerShape(HaraanRadius.Small))
-              .background(if (venue.bookable) HaraanColors.GameHubGreen else Color(0xFFEEF4FF))
-              .clickable { onClick() }
-              .padding(horizontal = 16.dp),
-            contentAlignment = Alignment.Center,
-          ) {
-            Text(
-              text = if (venue.bookable) "Book Slot" else "View",
-              color = if (venue.bookable) Color.White else Color(0xFF2563EB),
-              fontSize = 13.sp,
-              fontWeight = FontWeight.Bold
-            )
-          }
+              .clip(CircleShape)
+              .clickable { onClick() },
+          )
         }
       }
     }
@@ -14063,3 +14145,521 @@ private fun PlayerResultRow(p: PlayerHit, q: String, accent: Color, onClick: () 
   }
 }
 
+
+// ── All venues ("See all" from Pulse) ───────────────────────────────────────────────────────────
+
+private enum class VenueSort(val label: String) { Nearest("Nearest first"), PriceLow("Price: low to high"), Rating("Top rated") }
+
+/** Venue hearts, kept on this phone. */
+private object VenueFavourites {
+  private const val PREFS = "venue_favourites"
+  fun load(ctx: android.content.Context): Set<String> =
+    ctx.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getStringSet("ids", emptySet()).orEmpty().toSet()
+  fun save(ctx: android.content.Context, ids: Set<String>) {
+    ctx.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit().putStringSet("ids", ids).apply()
+  }
+}
+
+/**
+ * The full venue list behind Pulse's "See all". Laid out like a venues tab: search on top, a row
+ * of filter keys (sort, sport, favourites, offers), count tabs with a green underline, then one
+ * full-width card per venue.
+ */
+@Composable
+private fun AllVenuesScreen(
+  venues: List<VenueItem>,
+  place: String,
+  sports: List<String>,
+  selectedSport: String,
+  onSportSelected: (String) -> Unit,
+  onVenueClick: (VenueItem) -> Unit,
+  onBack: () -> Unit,
+) {
+  val ctx = LocalContext.current
+  var sort by remember { mutableStateOf(VenueSort.Nearest) }
+  var favouritesOnly by remember { mutableStateOf(false) }
+  var offersOnly by remember { mutableStateOf(false) }
+  var sortMenu by remember { mutableStateOf(false) }
+  var sportMenu by remember { mutableStateOf(false) }
+  var query by remember { mutableStateOf("") }
+  var tab by remember { mutableStateOf(0) } // 0 all, 1 bookable, 2 listed
+  var favs by remember { mutableStateOf(VenueFavourites.load(ctx)) }
+
+  // The list runs edge to edge under a white header: dark status-bar icons, or they vanish.
+  val dialogView = androidx.compose.ui.platform.LocalView.current
+  androidx.compose.runtime.SideEffect {
+    (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { w ->
+      androidx.core.view.WindowCompat.getInsetsController(w, dialogView).isAppearanceLightStatusBars = true
+    }
+  }
+
+  // Search + favourites + offers + sort first; the tabs then split what's left.
+  val base = remember(venues, sort, favouritesOnly, offersOnly, query, favs) {
+    val q = query.trim()
+    venues
+      .filter { q.isEmpty() || it.title.contains(q, true) || it.location.contains(q, true) }
+      .filter { !favouritesOnly || it.id in favs }
+      // No venue carries an offer yet — the key stays honest and shows none.
+      .filter { !offersOnly }
+      .let { list ->
+        when (sort) {
+          VenueSort.Nearest -> list
+          VenueSort.PriceLow -> list.sortedWith(compareBy<VenueItem> { it.price <= 0 }.thenBy { it.price })
+          VenueSort.Rating -> list.sortedByDescending { it.rating.toFloatOrNull() ?: 0f }
+        }
+      }
+  }
+  val bookableCount = base.count { it.bookable }
+  val listedCount = base.size - bookableCount
+  val shown = when (tab) {
+    1 -> base.filter { it.bookable }
+    2 -> base.filterNot { it.bookable }
+    else -> base
+  }
+
+  fun sportLabel(key: String) = when (key) {
+    "All" -> "Sport & Availability"
+    "table_tennis" -> "Table tennis"
+    else -> key.replaceFirstChar { it.uppercase() }
+  }
+  val green = PulseGreen
+
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(Color(0xFFF3F4F6))
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .shadow(2.dp, RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp))
+        .background(Color.White, RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp))
+        .statusBarsPadding()
+    ) {
+      // Back + title.
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(start = 4.dp, end = 16.dp, top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        IconButton(onClick = onBack) {
+          Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = HaraanColors.TextPrimary)
+        }
+        Column(modifier = Modifier.weight(1f)) {
+          Text("Venues", color = HaraanColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp)
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.LocationOn, contentDescription = null, tint = PulseGreen, modifier = Modifier.size(13.dp))
+            Spacer(Modifier.width(3.dp))
+            Text(
+              text = if (place.isNotBlank()) place else "Near you",
+              color = HaraanColors.TextSecondary,
+              fontSize = 12.5.sp,
+            )
+          }
+        }
+      }
+
+      // Search.
+      Row(
+        modifier = Modifier
+          .padding(start = 16.dp, end = 16.dp, top = 8.dp)
+          .fillMaxWidth()
+          .height(44.dp)
+          .background(Color(0xFFF3F4F6), RoundedCornerShape(12.dp))
+          .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Icon(Icons.Filled.Search, contentDescription = null, tint = HaraanColors.TextMuted, modifier = Modifier.size(19.dp))
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.weight(1f)) {
+          if (query.isEmpty()) {
+            Text("Search venue or area", color = HaraanColors.TextMuted, fontSize = 14.sp)
+          }
+          androidx.compose.foundation.text.BasicTextField(
+            value = query,
+            onValueChange = { query = it },
+            singleLine = true,
+            textStyle = androidx.compose.ui.text.TextStyle(color = HaraanColors.TextPrimary, fontSize = 14.sp),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(green),
+            modifier = Modifier.fillMaxWidth(),
+          )
+        }
+        if (query.isNotEmpty()) {
+          Icon(
+            Icons.Filled.Close,
+            contentDescription = "Clear",
+            tint = HaraanColors.TextMuted,
+            modifier = Modifier.size(20.dp).clip(CircleShape).clickable { query = "" },
+          )
+        }
+      }
+
+      // Filter keys.
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .horizontalScroll(rememberScrollState())
+          .padding(start = 16.dp, end = 16.dp, top = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Box {
+          FilterKey(active = sort != VenueSort.Nearest, onClick = { sortMenu = true }, square = true) {
+            Icon(
+              Icons.Filled.SwapVert,
+              contentDescription = "Sort",
+              tint = if (sort != VenueSort.Nearest) Color.White else HaraanColors.TextPrimary,
+              modifier = Modifier.size(18.dp),
+            )
+          }
+          DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+            VenueSort.entries.forEach { s ->
+              DropdownMenuItem(
+                text = { Text(s.label, fontWeight = if (s == sort) FontWeight.Bold else FontWeight.Normal) },
+                onClick = { sort = s; sortMenu = false },
+              )
+            }
+          }
+        }
+        Box {
+          FilterKey(active = selectedSport != "All", onClick = { sportMenu = true }) {
+            Text(
+              sportLabel(selectedSport),
+              color = if (selectedSport != "All") Color.White else HaraanColors.TextPrimary,
+              fontSize = 13.5.sp,
+              fontWeight = FontWeight.Medium,
+            )
+            Spacer(Modifier.width(4.dp))
+            Icon(
+              Icons.Filled.KeyboardArrowDown,
+              contentDescription = null,
+              tint = if (selectedSport != "All") Color.White else HaraanColors.TextPrimary,
+              modifier = Modifier.size(17.dp),
+            )
+          }
+          DropdownMenu(expanded = sportMenu, onDismissRequest = { sportMenu = false }) {
+            sports.forEach { key ->
+              DropdownMenuItem(
+                text = { Text(if (key == "All") "All sports" else sportLabel(key), fontWeight = if (key == selectedSport) FontWeight.Bold else FontWeight.Normal) },
+                onClick = { onSportSelected(key); sportMenu = false },
+              )
+            }
+          }
+        }
+        FilterKey(active = favouritesOnly, onClick = { favouritesOnly = !favouritesOnly }) {
+          Icon(
+            if (favouritesOnly) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+            contentDescription = null,
+            tint = if (favouritesOnly) Color.White else Color(0xFFEF4444),
+            modifier = Modifier.size(15.dp),
+          )
+          Spacer(Modifier.width(5.dp))
+          Text("Favourites", color = if (favouritesOnly) Color.White else HaraanColors.TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+        }
+        FilterKey(active = offersOnly, onClick = { offersOnly = !offersOnly }) {
+          Text("Offers", color = if (offersOnly) Color.White else HaraanColors.TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+        }
+      }
+
+      // Count tabs with a sliding green underline.
+      val tabs = listOf("Venues (${base.size})", "Bookable ($bookableCount)", "Listed ($listedCount)")
+      androidx.compose.material3.ScrollableTabRow(
+        selectedTabIndex = tab,
+        containerColor = Color.Transparent,
+        edgePadding = 8.dp,
+        divider = {},
+        indicator = { positions ->
+          if (tab < positions.size) {
+            Box(
+              Modifier
+                .then(with(androidx.compose.material3.TabRowDefaults) { Modifier.tabIndicatorOffset(positions[tab]) })
+                .height(3.dp)
+                .padding(horizontal = 10.dp)
+                .background(green, RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+            )
+          }
+        },
+        modifier = Modifier.padding(top = 2.dp),
+      ) {
+        tabs.forEachIndexed { i, label ->
+          androidx.compose.material3.Tab(
+            selected = tab == i,
+            onClick = { tab = i },
+            text = {
+              Text(
+                label,
+                fontSize = 14.sp,
+                fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Medium,
+                color = if (tab == i) green else HaraanColors.TextSecondary,
+              )
+            },
+          )
+        }
+      }
+    }
+
+    if (shown.isEmpty()) {
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 80.dp, start = 32.dp, end = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        Text(
+          when {
+            offersOnly -> "No offers near you right now"
+            favouritesOnly -> "No favourites yet"
+            else -> "No venues match"
+          },
+          color = HaraanColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+        )
+        Text(
+          when {
+            offersOnly -> "Venue offers will show up here."
+            favouritesOnly -> "Tap the heart on a venue to keep it here."
+            else -> "Try another sport or clear a filter."
+          },
+          color = HaraanColors.TextSecondary,
+          fontSize = 14.sp,
+          modifier = Modifier.padding(top = 4.dp),
+        )
+      }
+    } else {
+      androidx.compose.foundation.lazy.LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        items(shown, key = { it.id }) { v ->
+          AllVenueCard(
+            venue = v,
+            favourite = v.id in favs,
+            onFavourite = {
+              favs = if (v.id in favs) favs - v.id else favs + v.id
+              VenueFavourites.save(ctx, favs)
+            },
+            onClick = { onVenueClick(v) },
+          )
+        }
+      }
+    }
+  }
+}
+
+/** One key in the All venues filter row: white with a hairline, solid Pulse green when on. */
+@Composable
+private fun FilterKey(
+  active: Boolean,
+  onClick: () -> Unit,
+  square: Boolean = false,
+  content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
+  val shape = RoundedCornerShape(10.dp)
+  Row(
+    modifier = Modifier
+      .height(36.dp)
+      .then(if (square) Modifier.width(42.dp) else Modifier)
+      .clip(shape)
+      .background(if (active) PulseGreen else Color.White)
+      .border(1.dp, if (active) PulseGreen else Color(0xFFE1E3E8), shape)
+      .clickable { onClick() }
+      .padding(horizontal = if (square) 0.dp else 13.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.Center,
+    content = content,
+  )
+}
+
+/**
+ * A full-width venue card: the photo inset with its own corners, "Bookable" tag top-left, heart
+ * top-right, sports bottom-left, "TOP RATED" bottom-right; then name with a green rating chip,
+ * the area with distance, and "Price Starting From · INR N Onwards" under a hairline.
+ */
+@Composable
+private fun AllVenueCard(venue: VenueItem, favourite: Boolean, onFavourite: () -> Unit, onClick: () -> Unit) {
+  val interaction = remember { MutableInteractionSource() }
+  val pressed by interaction.collectIsPressedAsState()
+  val scale by animateFloatAsState(if (pressed) 0.985f else 1f, spring(dampingRatio = 0.72f, stiffness = 380f), label = "allVenuePress")
+  val heartScale by animateFloatAsState(if (favourite) 1f else 0.92f, spring(dampingRatio = 0.45f, stiffness = 500f), label = "heart")
+  val cardShape = RoundedCornerShape(16.dp)
+  val rating = venue.rating.toFloatOrNull()?.takeIf { it > 0f }
+  Column(
+    modifier = Modifier
+      .fillMaxWidth()
+      .graphicsLayer { scaleX = scale; scaleY = scale }
+      .shadow(2.dp, cardShape, ambientColor = Color.Black.copy(alpha = 0.05f), spotColor = Color.Black.copy(alpha = 0.08f))
+      .clip(cardShape)
+      .background(Color.White)
+      .border(1.dp, Color(0xFFECEDF0), cardShape)
+      .clickable(interactionSource = interaction, indication = null) { onClick() }
+      .padding(6.dp)
+  ) {
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(184.dp)
+        .clip(RoundedCornerShape(12.dp))
+    ) {
+      VenuePhotoCarousel(
+        images = venue.images,
+        contentDescription = venue.title,
+        sport = venue.category,
+        modifier = Modifier.fillMaxSize(),
+      )
+      // Soft top shade so the tag and heart read on bright photos.
+      Box(
+        Modifier
+          .align(Alignment.TopCenter)
+          .fillMaxWidth()
+          .height(64.dp)
+          .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.28f), Color.Transparent)))
+      )
+      if (venue.bookable) {
+        Row(
+          modifier = Modifier
+            .align(Alignment.TopStart)
+            .padding(10.dp)
+            .background(Color.White, RoundedCornerShape(6.dp))
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Box(Modifier.size(6.dp).background(PulseGreen, CircleShape))
+          Spacer(Modifier.width(5.dp))
+          Text("Bookable", color = PulseGreenInk, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+        }
+      }
+      // Heart: outline when off, filled red when kept.
+      Icon(
+        imageVector = if (favourite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+        contentDescription = if (favourite) "Remove from favourites" else "Add to favourites",
+        tint = if (favourite) Color(0xFFEF4444) else Color.White,
+        modifier = Modifier
+          .align(Alignment.TopEnd)
+          .padding(4.dp)
+          .size(40.dp)
+          .clip(CircleShape)
+          .clickable { onFavourite() }
+          .padding(9.dp)
+          .graphicsLayer { scaleX = heartScale; scaleY = heartScale },
+      )
+      // Sports played, bottom-left: two glyphs split by a thin bar, then "+N More".
+      val distinct = venue.sports.ifEmpty { listOf(venue.category) }
+        .filter { it.isNotBlank() }
+        .distinctBy { sportGlyphKey(it) }
+      if (distinct.isNotEmpty()) {
+        val extra = distinct.size - distinct.take(2).size
+        Row(
+          modifier = Modifier
+            .align(Alignment.BottomStart)
+            .padding(start = 10.dp, bottom = 10.dp)
+            .background(Color.Black.copy(alpha = 0.42f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          distinct.take(2).forEachIndexed { i, s ->
+            if (i > 0) {
+              Box(
+                Modifier
+                  .padding(horizontal = 7.dp)
+                  .width(1.dp)
+                  .height(13.dp)
+                  .background(Color.White.copy(alpha = 0.6f))
+              )
+            }
+            Icon(venueSportIcon(s), contentDescription = s, tint = Color.White, modifier = Modifier.size(15.dp))
+          }
+          if (extra > 0) {
+            Text(
+              "+$extra More",
+              color = Color.White,
+              fontSize = 11.5.sp,
+              fontWeight = FontWeight.SemiBold,
+              modifier = Modifier.padding(start = 7.dp),
+            )
+          }
+        }
+      }
+      if (rating != null && rating >= 4.5f) {
+        Text(
+          text = "TOP RATED",
+          color = Color.White,
+          fontSize = 10.5.sp,
+          fontWeight = FontWeight.SemiBold,
+          letterSpacing = 0.8.sp,
+          modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .padding(10.dp)
+            .background(Color(0xFF3F3F46).copy(alpha = 0.78f), RoundedCornerShape(5.dp))
+            .border(1.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(5.dp))
+            .padding(horizontal = 9.dp, vertical = 3.dp),
+        )
+      }
+    }
+
+    Column(modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 11.dp, bottom = 4.dp)) {
+      Row(verticalAlignment = Alignment.Top) {
+        Text(
+          text = venue.title,
+          color = HaraanColors.TextPrimary,
+          fontSize = 16.sp,
+          fontWeight = FontWeight.Bold,
+          lineHeight = 21.sp,
+          letterSpacing = (-0.1).sp,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f),
+        )
+        if (rating != null) {
+          Spacer(Modifier.width(10.dp))
+          Row(
+            modifier = Modifier
+              .background(PulseGreenTint, RoundedCornerShape(6.dp))
+              .padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(Icons.Filled.Star, contentDescription = null, tint = PulseGreen, modifier = Modifier.size(12.dp))
+            Spacer(Modifier.width(3.dp))
+            Text(venue.rating, color = PulseGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+          }
+        }
+      }
+      val area = venue.location.trim().takeUnless { it.equals("null", true) }.orEmpty()
+      val dist = venue.distance.trim().takeUnless { it.isBlank() || it.equals("null", true) }
+      val whereLine = when {
+        area.isNotBlank() && dist != null -> "$area (~$dist)"
+        area.isNotBlank() -> area
+        dist != null -> "~$dist away"
+        else -> ""
+      }
+      if (whereLine.isNotBlank()) {
+        Text(
+          text = whereLine,
+          color = Color(0xFF6B7280),
+          fontSize = 13.sp,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.padding(top = 3.dp),
+        )
+      }
+      Box(
+        Modifier
+          .padding(top = 11.dp, bottom = 9.dp)
+          .fillMaxWidth()
+          .height(1.dp)
+          .background(Color(0xFFEDEEF1))
+      )
+      Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (venue.bookable && venue.price > 0) {
+          Text("Starting from", color = Color(0xFF6B7280), fontSize = 13.sp, modifier = Modifier.weight(1f))
+          Text("₹${venue.price}", color = HaraanColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+          Text(" onwards", color = Color(0xFF6B7280), fontSize = 12.5.sp)
+        } else if (venue.bookable) {
+          Text("Starting from", color = Color(0xFF6B7280), fontSize = 13.sp, modifier = Modifier.weight(1f))
+          Text("See slots", color = PulseGreen, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+        } else {
+          Text("Not bookable online", color = Color(0xFF6B7280), fontSize = 13.sp, modifier = Modifier.weight(1f))
+          Text("View details", color = PulseGreen, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+        }
+      }
+    }
+  }
+}

@@ -81,7 +81,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
- * The Store lane — sports gear that opens on Amazon.
+ * The Store lane — sports gear that opens on Amazon. Black & white theme (black header band,
+ * greys, black actions); only "Out of stock" keeps its red.
  *
  * Products come from /control → App Content → Store Products via GET /api/store/products;
  * the server adds Haraan's Amazon Associates tag to every Buy link. No prices are shown:
@@ -243,7 +244,7 @@ internal fun StoreTabScreen(
             modifier = Modifier
               .clip(RoundedCornerShape(50))
               .background(Color.White)
-              .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(50))
+              .border(1.dp, Color(0xFFE4E4E7), RoundedCornerShape(50))
               .clickable { category = null; sport = null }
               .padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -325,26 +326,26 @@ private data class StoreSport(val key: String, val title: String, val icon: Imag
 
 // Keys match StoreProduct::CATEGORIES on the server.
 private val StoreCategories = listOf(
-  StoreCategory("bats", "Bats", Icons.Outlined.SportsCricket, Color(0xFF1D4ED8), Color(0xFFE6EEFF)),
-  StoreCategory("balls", "Balls", Icons.Outlined.SportsBaseball, Color(0xFFB91C1C), Color(0xFFFDECEC)),
-  StoreCategory("shoes", "Shoes", Icons.AutoMirrored.Outlined.DirectionsRun, Color(0xFF047857), Color(0xFFE3F6EE)),
-  StoreCategory("jerseys", "Jerseys", Icons.Outlined.Checkroom, Color(0xFF7C3AED), Color(0xFFF1EBFF)),
-  StoreCategory("protection", "Protection", Icons.Outlined.Shield, Color(0xFF0F766E), Color(0xFFE2F5F3)),
-  StoreCategory("rackets", "Rackets", Icons.Outlined.SportsTennis, Color(0xFFC2410C), Color(0xFFFFEEE3)),
-  StoreCategory("training", "Training", Icons.Outlined.FitnessCenter, Color(0xFF334155), Color(0xFFEDF1F6)),
-  StoreCategory("bags", "Bags", Icons.Outlined.Backpack, Color(0xFFA16207), Color(0xFFFFF5DB)),
+  StoreCategory("bats", "Bats", Icons.Outlined.SportsCricket, Color(0xFF18181B), Color(0xFFF4F4F5)),
+  StoreCategory("balls", "Balls", Icons.Outlined.SportsBaseball, Color(0xFF18181B), Color(0xFFF4F4F5)),
+  StoreCategory("shoes", "Shoes", Icons.AutoMirrored.Outlined.DirectionsRun, Color(0xFF27272A), Color(0xFFF4F4F5)),
+  StoreCategory("jerseys", "Jerseys", Icons.Outlined.Checkroom, Color(0xFF18181B), Color(0xFFF4F4F5)),
+  StoreCategory("protection", "Protection", Icons.Outlined.Shield, Color(0xFF18181B), Color(0xFFF4F4F5)),
+  StoreCategory("rackets", "Rackets", Icons.Outlined.SportsTennis, Color(0xFF18181B), Color(0xFFF4F4F5)),
+  StoreCategory("training", "Training", Icons.Outlined.FitnessCenter, Color(0xFF18181B), Color(0xFFF4F4F5)),
+  StoreCategory("bags", "Bags", Icons.Outlined.Backpack, Color(0xFF18181B), Color(0xFFF4F4F5)),
 )
 
 // Keys match StoreProduct::SPORTS on the server.
 private val StoreSports = listOf(
-  StoreSport("cricket", "Cricket", Icons.Outlined.SportsCricket, Color(0xFF1D4ED8), Color(0xFFE6EEFF)),
-  StoreSport("football", "Football", Icons.Outlined.SportsFootball, Color(0xFF047857), Color(0xFFE3F6EE)),
-  StoreSport("badminton", "Badminton", Icons.Outlined.SportsTennis, Color(0xFFC2410C), Color(0xFFFFEEE3)),
-  StoreSport("basketball", "Basketball", Icons.Outlined.SportsBasketball, Color(0xFFB45309), Color(0xFFFFF1DE)),
-  StoreSport("volleyball", "Volleyball", Icons.Outlined.SportsVolleyball, Color(0xFF0369A1), Color(0xFFE2F2FC)),
-  StoreSport("table_tennis", "Table tennis", Icons.Outlined.SportsTennis, Color(0xFF4D7C0F), Color(0xFFEEF6DF)),
-  StoreSport("kabaddi", "Kabaddi", Icons.Outlined.SportsKabaddi, Color(0xFFB91C1C), Color(0xFFFDECEC)),
-  StoreSport("fitness", "Fitness", Icons.Outlined.FitnessCenter, Color(0xFF334155), Color(0xFFEDF1F6)),
+  StoreSport("cricket", "Cricket", Icons.Outlined.SportsCricket, Color(0xFF18181B), Color(0xFFF4F4F5)),
+  StoreSport("football", "Football", Icons.Outlined.SportsFootball, Color(0xFF27272A), Color(0xFFF4F4F5)),
+  StoreSport("badminton", "Badminton", Icons.Outlined.SportsTennis, Color(0xFF18181B), Color(0xFFF4F4F5)),
+  StoreSport("basketball", "Basketball", Icons.Outlined.SportsBasketball, Color(0xFF18181B), Color(0xFFF4F4F5)),
+  StoreSport("volleyball", "Volleyball", Icons.Outlined.SportsVolleyball, Color(0xFF18181B), Color(0xFFF4F4F5)),
+  StoreSport("table_tennis", "Table tennis", Icons.Outlined.SportsTennis, Color(0xFF18181B), Color(0xFFF4F4F5)),
+  StoreSport("kabaddi", "Kabaddi", Icons.Outlined.SportsKabaddi, Color(0xFF18181B), Color(0xFFF4F4F5)),
+  StoreSport("fitness", "Fitness", Icons.Outlined.FitnessCenter, Color(0xFF18181B), Color(0xFFF4F4F5)),
 )
 
 private data class StorePromo(
@@ -362,15 +363,15 @@ private data class StorePromo(
 private val StorePromos = listOf(
   StorePromo(
     "CRICKET", "Cricket season,\nsorted.", "Bats, balls, pads and helmets from SG and SS.",
-    "Shop cricket", Color(0xFF123A9C), Color(0xFFFFD166), Icons.Outlined.SportsCricket, sport = "cricket",
+    "Shop cricket", Color(0xFF0A0A0A), Color(0xFFFFFFFF), Icons.Outlined.SportsCricket, sport = "cricket",
   ),
   StorePromo(
     "BADMINTON", "Rackets and\nshuttles.", "Yonex rackets, Mavis shuttles and kit bags.",
-    "Shop badminton", Color(0xFF8A2C0D), Color(0xFFFFC9A8), Icons.Outlined.SportsTennis, sport = "badminton",
+    "Shop badminton", Color(0xFF18181B), Color(0xFFD4D4D8), Icons.Outlined.SportsTennis, sport = "badminton",
   ),
   StorePromo(
     "FOR SHOP OWNERS", "Sell your gear\non Haraan.", "Reach the players who book grounds near your shop.",
-    "Talk to us", Color(0xFF0B5D4B), Color(0xFF9BE7C4), Icons.Outlined.Storefront, sell = true,
+    "Talk to us", Color(0xFF27272A), Color(0xFFD4D4D8), Icons.Outlined.Storefront, sell = true,
   ),
 )
 
@@ -398,7 +399,7 @@ private fun StoreCategoryCircle(c: StoreCategory, image: String?, selected: Bool
         .size(64.dp)
         .clip(CircleShape)
         .background(if (image != null) Color.White else c.wash)
-        .border(if (selected) 2.5.dp else 1.dp, if (selected) c.tint else Color(0xFFE2E8F0), CircleShape),
+        .border(if (selected) 2.5.dp else 1.dp, if (selected) c.tint else Color(0xFFE4E4E7), CircleShape),
       contentAlignment = Alignment.Center,
     ) {
       if (image != null) {
@@ -447,7 +448,7 @@ private fun StorePromoCarousel(onAction: (StorePromo) -> Unit) {
       StorePromos.indices.forEach { i ->
         val on = pager.currentPage == i
         val w by animateDpAsState(if (on) 18.dp else 6.dp, label = "promoDot")
-        val col by animateColorAsState(if (on) Color(0xFF2563EB) else Color(0xFFCBD5E1), label = "promoDotColor")
+        val col by animateColorAsState(if (on) Color(0xFF0A0A0A) else Color(0xFFD4D4D8), label = "promoDotColor")
         Box(
           Modifier
             .padding(horizontal = 3.dp)
@@ -571,7 +572,7 @@ private fun StoreProductCard(p: StoreItem, onBuy: () -> Unit, modifier: Modifier
     modifier = modifier
       .clip(RoundedCornerShape(18.dp))
       .background(Color.White)
-      .border(1.dp, Color(0xFFE5EAF2), RoundedCornerShape(18.dp))
+      .border(1.dp, Color(0xFFE4E4E7), RoundedCornerShape(18.dp))
       .clickable(onClick = onBuy),
   ) {
     // Product photo on white, uncropped — shop photos are shot on white.
@@ -598,12 +599,12 @@ private fun StoreProductCard(p: StoreItem, onBuy: () -> Unit, modifier: Modifier
           modifier = Modifier
             .align(Alignment.TopStart)
             .clip(RoundedCornerShape(6.dp))
-            .background(Color(0xFF0F172A))
+            .background(Color(0xFF0A0A0A))
             .padding(horizontal = 7.dp, vertical = 3.dp),
         )
       }
     }
-    Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFF1F5F9)))
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFF4F4F5)))
     Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 12.dp)) {
       if (p.brand != null) {
         Text(
@@ -633,7 +634,7 @@ private fun StoreProductCard(p: StoreItem, onBuy: () -> Unit, modifier: Modifier
         modifier = Modifier
           .fillMaxWidth()
           .clip(RoundedCornerShape(12.dp))
-          .background(Color(0xFF2563EB))
+          .background(Color(0xFF0A0A0A))
           .clickable(onClick = onBuy)
           .padding(vertical = 9.dp),
         horizontalArrangement = Arrangement.Center,
@@ -673,7 +674,7 @@ private fun StorePriceBlock(p: StoreItem) {
           Spacer(Modifier.width(6.dp))
           Text(
             "${p.savingsPct}% off",
-            color = Color(0xFF047857),
+            color = Color(0xFF27272A),
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(bottom = 2.dp),
@@ -684,7 +685,7 @@ private fun StorePriceBlock(p: StoreItem) {
         Text("Amazon price as of $it", color = HaraanColors.TextSecondary, fontSize = 9.5.sp, maxLines = 1)
       }
     }
-    else -> Text("See price on Amazon", color = Color(0xFF047857), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+    else -> Text("See price on Amazon", color = Color(0xFF27272A), fontSize = 11.sp, fontWeight = FontWeight.Medium)
   }
 }
 
@@ -710,7 +711,7 @@ private fun StoreProductSkeleton() {
           .weight(1f)
           .height(260.dp)
           .clip(RoundedCornerShape(18.dp))
-          .background(Color(0xFFE9EEF5))
+          .background(Color(0xFFEEEEF0))
       )
     }
   }
@@ -722,7 +723,7 @@ private fun StoreSellerBanner(onClick: () -> Unit, modifier: Modifier = Modifier
     modifier = modifier
       .fillMaxWidth()
       .clip(RoundedCornerShape(20.dp))
-      .background(Color(0xFF0F172A))
+      .background(Color(0xFF0A0A0A))
       .clickable(onClick = onClick)
       .padding(18.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -733,7 +734,7 @@ private fun StoreSellerBanner(onClick: () -> Unit, modifier: Modifier = Modifier
         .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp)),
       contentAlignment = Alignment.Center,
     ) {
-      Icon(Icons.Outlined.Storefront, contentDescription = null, tint = Color(0xFFFFD166), modifier = Modifier.size(24.dp))
+      Icon(Icons.Outlined.Storefront, contentDescription = null, tint = Color(0xFFFFFFFF), modifier = Modifier.size(24.dp))
     }
     Spacer(Modifier.width(14.dp))
     Column(Modifier.weight(1f)) {
@@ -750,10 +751,10 @@ private fun StoreSellerBanner(onClick: () -> Unit, modifier: Modifier = Modifier
     Box(
       modifier = Modifier
         .size(38.dp)
-        .background(Color(0xFFFFD166), CircleShape),
+        .background(Color(0xFFFFFFFF), CircleShape),
       contentAlignment = Alignment.Center,
     ) {
-      Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = "Talk to us", tint = Color(0xFF0F172A), modifier = Modifier.size(18.dp))
+      Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = "Talk to us", tint = Color(0xFF0A0A0A), modifier = Modifier.size(18.dp))
     }
   }
 }

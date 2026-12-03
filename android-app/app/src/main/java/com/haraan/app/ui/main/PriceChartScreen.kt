@@ -89,7 +89,7 @@ fun PriceChartScreen(venueId: String, onBack: () -> Unit) {
         if (detail?.isBookable == true) {
           Button(
             onClick = { showBooking = true },
-            colors = ButtonDefaults.buttonColors(containerColor = HaraanColors.GameHubGreen),
+            colors = ButtonDefaults.buttonColors(containerColor = BookInk.Blue),
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.height(44.dp)
           ) {
@@ -103,7 +103,7 @@ fun PriceChartScreen(venueId: String, onBack: () -> Unit) {
 
       if (loading) {
         Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
-          CircularProgressIndicator(color = HaraanColors.GameHubGreen)
+          CircularProgressIndicator(color = BookInk.Blue)
         }
       }
 

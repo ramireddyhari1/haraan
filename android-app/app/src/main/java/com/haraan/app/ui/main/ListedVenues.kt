@@ -208,7 +208,7 @@ internal fun ListedVenueSheet(venue: ListedVenueItem, onDismiss: () -> Unit) {
 
         if (loading) {
           Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = HaraanColors.EventsBlue, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+            CircularProgressIndicator(color = BookInk.Blue, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
           }
         }
 
@@ -225,7 +225,7 @@ internal fun ListedVenueSheet(venue: ListedVenueItem, onDismiss: () -> Unit) {
                 modifier = Modifier.weight(1f).height(46.dp),
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, HaraanColors.BorderLight),
-              ) { Text("Directions", color = HaraanColors.EventsBlue, fontWeight = FontWeight.Bold) }
+              ) { Text("Directions", color = BookInk.Blue, fontWeight = FontWeight.Bold) }
             }
             if (d.phone.isNotBlank()) {
               OutlinedButton(
@@ -237,7 +237,7 @@ internal fun ListedVenueSheet(venue: ListedVenueItem, onDismiss: () -> Unit) {
                 modifier = Modifier.weight(1f).height(46.dp),
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, HaraanColors.BorderLight),
-              ) { Text("Call venue", color = HaraanColors.EventsBlue, fontWeight = FontWeight.Bold) }
+              ) { Text("Call venue", color = BookInk.Blue, fontWeight = FontWeight.Bold) }
             }
           }
 
@@ -256,7 +256,7 @@ internal fun ListedVenueSheet(venue: ListedVenueItem, onDismiss: () -> Unit) {
           )
           Text(
             "Is this your venue? Claim it to take bookings online",
-            color = HaraanColors.EventsBlue,
+            color = BookInk.Blue,
             fontSize = 13.5.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier
@@ -327,7 +327,7 @@ private fun AskToBookForm(
       modifier = Modifier.padding(top = 3.dp, bottom = 10.dp),
     )
     val fieldColors = OutlinedTextFieldDefaults.colors(
-      focusedBorderColor = HaraanColors.EventsBlue,
+      focusedBorderColor = BookInk.Blue,
       unfocusedBorderColor = Color(0xFFCBD5E1),
     )
     OutlinedTextField(
@@ -370,7 +370,7 @@ private fun AskToBookForm(
       },
       enabled = !sending,
       shape = RoundedCornerShape(12.dp),
-      colors = ButtonDefaults.buttonColors(containerColor = HaraanColors.EventsBlue),
+      colors = ButtonDefaults.buttonColors(containerColor = BookInk.Blue),
       modifier = Modifier.fillMaxWidth().padding(top = 14.dp).height(48.dp),
     ) {
       Text(if (sending) "Sending…" else "Ask to book", fontWeight = FontWeight.Bold, fontSize = 15.sp)
@@ -398,7 +398,7 @@ private fun ChoiceRow(label: String, options: List<String>, selected: String?, o
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier
           .clip(RoundedCornerShape(50))
-          .background(if (on) HaraanColors.EventsBlue else HaraanColors.Field)
+          .background(if (on) BookInk.Blue else HaraanColors.Field)
           .clickable { onPick(if (on) null else o) }
           .padding(horizontal = 12.dp, vertical = 7.dp),
       )

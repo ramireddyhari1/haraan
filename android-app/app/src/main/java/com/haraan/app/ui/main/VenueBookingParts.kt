@@ -66,10 +66,12 @@ import java.util.Locale
  * a Checkout key, then the "Review booking" page. Colours are the site's, by value.
  */
 
+// The venue / booking palette. Pulse is green & white, so the action colour ("Blue" kept as
+// the name so every call site stays put) is the Pulse pitch green, not the app blue.
 internal object BookInk {
-  val Blue = Color(0xFF2563EB)
-  val BlueDeep = Color(0xFF1D4ED8)
-  val BlueTint = Color(0xFFF5F8FF)
+  val Blue = Color(0xFF0F8A4E)
+  val BlueDeep = Color(0xFF0B6B3C)
+  val BlueTint = Color(0xFFF0F9F4)
   val Ink = Color(0xFF0F172A)
   val Ink2 = Color(0xFF334155)
   val Slate = Color(0xFF475569)

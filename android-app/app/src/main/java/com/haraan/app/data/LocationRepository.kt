@@ -232,8 +232,10 @@ class LocationRepository(private val context: Context) {
         val address = withTimeoutOrNull(GEOCODE_MS) { geocode(loc.latitude, loc.longitude) }
         var rawCity = address?.locality ?: address?.subAdminArea ?: ""
         var district = address?.subAdminArea ?: ""
+        // featureName is often a Google plus code ("92VG+VVG") — never a place name a person
+        // would say, so skip anything that has a '+' in it.
         var area = listOfNotNull(address?.subLocality, address?.thoroughfare, address?.featureName)
-            .firstOrNull { it.isNotBlank() && !it.equals(rawCity, ignoreCase = true) }
+            .firstOrNull { it.isNotBlank() && '+' !in it && !it.equals(rawCity, ignoreCase = true) }
             ?: ""
 
         if (rawCity.isBlank()) {
@@ -241,7 +243,7 @@ class LocationRepository(private val context: Context) {
             if (web != null) {
                 rawCity = web.city.ifBlank { web.district }
                 if (district.isBlank()) district = web.district
-                if (area.isBlank() && !web.area.equals(rawCity, ignoreCase = true)) area = web.area
+                if (area.isBlank() && '+' !in web.area && !web.area.equals(rawCity, ignoreCase = true)) area = web.area
             }
         }
 

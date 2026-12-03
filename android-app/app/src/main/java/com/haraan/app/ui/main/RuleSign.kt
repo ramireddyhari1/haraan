@@ -55,7 +55,7 @@ private fun ruleSign(rule: String, cancellation: String): Sign {
 
 private val Ink = Color(0xFF0F172A)
 private val Red = Color(0xFFDC2626)
-private val Blue = Color(0xFF2563EB)
+private val Blue = Color(0xFF0F8A4E) // Pulse green & white theme
 private val Amber = Color(0xFFB45309)
 
 private fun path(d: String) = PathParser().parsePathString(d).toPath()
