@@ -22,7 +22,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * The viewer's side: the speaker icon on match detail. Free for everyone, never autoplays.
+ * The viewer's side: the speaker icon on match detail. Free for everyone. Plays by default
+ * while someone is on air ([autoStart]); a tap on the speaker turns it off for that match.
  * One match at a time; tapping another match's speaker switches to it. Keeps playing in the
  * background under a media foreground service ([CommentaryListenService]) with a Stop button.
  */
@@ -58,22 +59,64 @@ object CommentaryListener {
         State.Idle -> null
     }
 
+    /** Matches whose commentary the viewer switched off themselves; auto-listen leaves them alone. */
+    private val userOff = mutableSetOf<String>()
+    /** When a match's commentary last ended or failed, so auto-listen doesn't loop on a stale flag. */
+    private val endedAt = mutableMapOf<String, Long>()
+    /** The match whose playback auto-listen started (not a tap), so leaving the screen stops it. */
+    private var autoMatch: String? = null
+
     /** Tap on the speaker: start listening to [matchId], or stop if it's already playing. */
     fun toggle(context: Context, matchId: String, code: String, title: String) {
         val now = _state.value
         if (matchOf(now) == matchId && (now is State.Playing || now is State.Connecting)) {
-            stop()
+            stopByUser()
             return
         }
+        userOff -= matchId
+        begin(context, matchId, code, title, auto = false)
+    }
+
+    /**
+     * Someone is on air on the match screen being viewed: play it by default, on the speaker.
+     * Skipped if the viewer turned this match off, something is already playing, or this
+     * match's commentary just ended (the on-air flag can lag the room by a few seconds).
+     */
+    fun autoStart(context: Context, matchId: String, code: String, title: String) {
+        if (matchId in userOff) return
+        val now = _state.value
+        if (now is State.Playing || now is State.Connecting) return
+        if (System.currentTimeMillis() - (endedAt[matchId] ?: 0L) < 60_000L) return
+        begin(context, matchId, code, title, auto = true)
+    }
+
+    /** The match screen closed: stop what auto-listen started there. A tapped listen keeps going. */
+    fun leaveAuto(matchId: String) {
+        if (autoMatch == matchId && matchOf(_state.value) == matchId) stop()
+    }
+
+    /** The viewer turned it off (speaker, notification Stop): remembered for this match. */
+    fun stopByUser() {
+        matchOf(_state.value)?.let { userOff += it }
+        stop()
+    }
+
+    private fun begin(context: Context, matchId: String, code: String, title: String, auto: Boolean) {
         stop()
         val app = context.applicationContext
         appContext = app
+        autoMatch = if (auto) matchId else null
         _state.value = State.Connecting(matchId)
 
         scope.launch {
             val token = TokenStore.getSignedInToken(app)
             when (val res = CommentaryApi.listen(matchId, code, InstallId.get(app), token)) {
-                is CommentaryApi.Result.No -> _state.value = State.Failed(matchId, res.refused.message)
+                is CommentaryApi.Result.No -> {
+                    if (matchOf(_state.value) != matchId) return@launch
+                    endedAt[matchId] = System.currentTimeMillis()
+                    // A refusal nobody asked for (auto-listen) stays quiet.
+                    _state.value = if (auto) State.Idle else State.Failed(matchId, res.refused.message)
+                }
                 is CommentaryApi.Result.Ok -> connect(app, matchId, title, res.value)
             }
         }
@@ -92,7 +135,8 @@ object CommentaryListener {
         } catch (e: Exception) {
             Log.w(TAG, "connect failed: ${e.message}")
             release()
-            _state.value = State.Failed(matchId, "Couldn’t play the commentary. Try again.")
+            endedAt[matchId] = System.currentTimeMillis()
+            _state.value = if (autoMatch == matchId) State.Idle else State.Failed(matchId, "Couldn’t play the commentary. Try again.")
             return
         }
         if (_state.value !is State.Connecting || matchOf(_state.value) != matchId) {
@@ -150,6 +194,7 @@ object CommentaryListener {
 
     private fun end(matchId: String, message: String) {
         if (matchOf(_state.value) != matchId) return
+        endedAt[matchId] = System.currentTimeMillis()
         stop()
         _state.value = State.Failed(matchId, message)
     }

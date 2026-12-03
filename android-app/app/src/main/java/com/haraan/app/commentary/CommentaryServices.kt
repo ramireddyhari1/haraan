@@ -103,7 +103,7 @@ class CommentaryListenService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            CommentaryListener.stop()
+            CommentaryListener.stopByUser()
             return START_NOT_STICKY
         }
         val title = intent?.getStringExtra(EXTRA_TITLE).orEmpty()

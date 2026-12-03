@@ -230,9 +230,33 @@ private fun Perk(text: String) {
 val LocalCommentarySpeaker = androidx.compose.runtime.staticCompositionLocalOf<(@Composable (onDark: Boolean) -> Unit)?> { null }
 
 /**
+ * Speaker on by default: while someone is on air, the open match screen plays them without a
+ * tap. Placed once per match screen (not in the header, which scrolls out of composition).
+ * Leaving the screen stops what it started; a viewer who turned it off stays off.
+ */
+@Composable
+fun CommentaryAutoListen(matchId: String, code: String, matchTitle: String, onAir: Boolean) {
+    val ctx = LocalContext.current
+    val broadcasting by CommentaryBroadcaster.state.collectAsState()
+    // The commentator's own phone never plays itself back (it would echo).
+    val self = when (val b = broadcasting) {
+        is CommentaryBroadcaster.State.OnAir -> b.matchId == matchId
+        is CommentaryBroadcaster.State.Starting -> b.matchId == matchId
+        else -> false
+    }
+    LaunchedEffect(matchId, onAir, self) {
+        if (onAir && !self) CommentaryListener.autoStart(ctx, matchId, code, matchTitle)
+    }
+    androidx.compose.runtime.DisposableEffect(matchId) {
+        onDispose { CommentaryListener.leaveAuto(matchId) }
+    }
+}
+
+/**
  * The speaker in the match detail header. Shown only while someone is on air: outline speaker
  * with a red live dot = tap to listen; solid blue with waves moving with the voice = listening,
- * tap to stop. Long-press while listening to report the commentary. Never autoplays.
+ * tap to stop. Long-press while listening to report the commentary. Plays by default
+ * ([CommentaryAutoListen]); tapping it off is remembered for the match.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

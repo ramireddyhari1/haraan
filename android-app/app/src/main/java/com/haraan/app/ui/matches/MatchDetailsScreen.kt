@@ -147,6 +147,13 @@ fun MatchDetailsScreen(
         androidx.compose.material3.LocalTextStyle provides
             androidx.compose.ui.text.TextStyle(fontFamily = com.haraan.app.theme.Poppins)
     ) {
+    // Always composed (a reload passing through Loading must not stop the voice).
+    val commentaryData = (uiState as? MatchScreenState.Success)?.data
+    com.haraan.app.commentary.CommentaryAutoListen(
+        matchId = matchId, code = joinCode,
+        matchTitle = commentaryData?.let { "${it.team1} vs ${it.team2}" }.orEmpty(),
+        onAir = commentaryData?.commentaryOnAir == true,
+    )
     when (val state = uiState) {
         is MatchScreenState.Loading -> {
             MatchDetailSkeleton()

@@ -8,8 +8,11 @@
     voice carries on across balls and tabs. Leaving the match (the back arrow, another page)
     stops it, like closing the app's match screen.
 
-    Listening is free and never autoplays. The voice comes from LiveKit with a listen-only pass
-    from POST /api/live-matches/{id}/commentary/listen.
+    Listening is free and ON by default: while someone is on air the page joins by itself. A
+    browser may hold the sound until the visitor's first tap or key (autoplay rules); the bar
+    says "Tap anywhere to hear" until then. Turning it off (speaker or Stop) is remembered for
+    that match in localStorage. The voice comes from LiveKit with a listen-only pass from
+    POST /api/live-matches/{id}/commentary/listen.
 
     Used by the cricket match page and the other sports' page (sport-match). Carries its own
     styles, so a page only has to render the speaker button.
@@ -29,6 +32,8 @@
 [data-commentary-speaker] .spk-spin { display: none; position: absolute; inset: 9px; border-radius: 50%; border: 2px solid rgba(37,99,235,.2); border-top-color: #2563EB; animation: spk-spin .8s linear infinite; }
 [data-commentary-speaker].is-connecting svg, [data-commentary-speaker].is-connecting .spk-dot { opacity: 0; }
 [data-commentary-speaker].is-connecting .spk-spin { display: block; }
+[data-commentary-speaker].is-blocked .spk-dot { animation: spk-blink 1.1s ease-in-out infinite; }
+@keyframes spk-blink { 50% { opacity: .25; } }
 [data-commentary-speaker].is-playing { background: #2563EB; border-color: #2563EB; color: #fff; }
 [data-commentary-speaker].is-playing .spk-dot { display: none; }
 [data-commentary-speaker].is-playing .spk-w1 { opacity: calc(.45 + var(--lvl) * .55); }
@@ -72,7 +77,7 @@ html.mcx-listening body { padding-bottom: 84px; }
             var LIB = 'https://cdn.jsdelivr.net/npm/livekit-client@2.22.4/dist/livekit-client.umd.js';
             var LISTEN = @json(url('/api/live-matches')) + '/';
             var REPORT = @json(url('/api/live-matches/commentary')) + '/';
-            var st = { phase: 'idle', match: null, session: null, by: '', room: null, level: 0, softUsed: false };
+            var st = { phase: 'idle', match: null, session: null, by: '', room: null, level: 0, softUsed: false, auto: false, unblockedAt: 0 };
             var libPromise = null, levelTimer = null, bar = null, audioBox = null;
 
             function viewerId() {
@@ -138,7 +143,7 @@ html.mcx-listening body { padding-bottom: 84px; }
                       '<button type="button" data-r="other">Something else</button>' +
                     '</div>';
                 document.body.appendChild(bar);
-                bar.querySelector('.mcx-stop').addEventListener('click', function () { stop(); });
+                bar.querySelector('.mcx-stop').addEventListener('click', function () { userStop(); });
                 var reasons = bar.querySelector('.mcx-reasons');
                 bar.querySelector('.mcx-report').addEventListener('click', function () { reasons.hidden = !reasons.hidden; });
                 reasons.addEventListener('click', function (e) {
@@ -155,13 +160,38 @@ html.mcx-listening body { padding-bottom: 84px; }
                 return bar;
             }
 
+            // Remembered per match: the visitor switched this match's commentary off.
+            function isOff(match) { try { return localStorage.getItem('mcxOff:' + match) === '1'; } catch (e) { return false; } }
+            function setOff(match, off) {
+                try { off ? localStorage.setItem('mcxOff:' + match, '1') : localStorage.removeItem('mcxOff:' + match); } catch (e) {}
+            }
+            // When a match's commentary last ended or failed (survives the page's reloads), so
+            // auto-listen doesn't retry a flag that lags the room by a few seconds.
+            function markEnded(match) { try { sessionStorage.setItem('mcxEnded:' + match, String(Date.now())); } catch (e) {} }
+            function recentlyEnded(match) {
+                try { return Date.now() - Number(sessionStorage.getItem('mcxEnded:' + match) || 0) < 60000; } catch (e) { return false; }
+            }
+
+            // Autoplay held by the browser: the first tap or key anywhere turns the sound on.
+            function unblock() {
+                if (st.phase !== 'blocked' || !st.room) return;
+                st.unblockedAt = Date.now();
+                var room = st.room;
+                room.startAudio().then(function () {
+                    if (st.room === room && room.canPlaybackAudio) { st.phase = 'playing'; paint(); }
+                }).catch(function () {});
+            }
+            ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'].forEach(function (ev) {
+                document.addEventListener(ev, unblock, true);
+            });
+
             function paint() {
-                var playing = st.phase === 'playing';
-                document.documentElement.classList.toggle('mcx-listening', playing);
+                var playing = st.phase === 'playing', blocked = st.phase === 'blocked';
+                document.documentElement.classList.toggle('mcx-listening', playing || blocked);
                 if (bar) {
-                    bar.classList.toggle('is-on', playing);
+                    bar.classList.toggle('is-on', playing || blocked);
                     bar.querySelector('.mcx-name').textContent = st.by || 'Live commentary';
-                    bar.querySelector('.mcx-sub').textContent = st.by ? 'is calling it live' : 'Listening now';
+                    bar.querySelector('.mcx-sub').textContent = blocked ? 'Tap anywhere to hear' : (st.by ? 'is calling it live' : 'Listening now');
                     bar.style.setProperty('--lvl', st.level.toFixed(3));
                 }
                 var btn = document.querySelector('[data-commentary-speaker]');
@@ -169,14 +199,15 @@ html.mcx-listening body { padding-bottom: 84px; }
                 var mine = st.match === btn.getAttribute('data-match');
                 btn.classList.toggle('is-playing', mine && playing);
                 btn.classList.toggle('is-connecting', mine && st.phase === 'connecting');
+                btn.classList.toggle('is-blocked', mine && blocked);
                 btn.style.setProperty('--lvl', (mine && playing ? st.level : 0).toFixed(3));
                 btn.setAttribute('aria-pressed', mine && playing ? 'true' : 'false');
                 btn.setAttribute('aria-label', mine && playing ? 'Stop live commentary' : 'Listen to live commentary');
             }
 
-            function start(match, who) {
+            function start(match, who, auto) {
                 stop(true);
-                st.phase = 'connecting'; st.match = match; st.by = who || '';
+                st.phase = 'connecting'; st.match = match; st.by = who || ''; st.auto = !!auto;
                 paint();
                 fetch(LISTEN + match + '/commentary/listen', {
                     method: 'POST', credentials: 'same-origin',
@@ -196,14 +227,23 @@ html.mcx-listening body { padding-bottom: 84px; }
                         });
                         room.on(LK.RoomEvent.Disconnected, function () {
                             if (st.room !== room) return;
+                            markEnded(match);
                             stop(true);
                             toast('Commentary ended.');
                         });
+                        // The browser may refuse sound until a gesture (autoplay rules), also
+                        // for a track that arrives after connecting.
+                        room.on(LK.RoomEvent.AudioPlaybackStatusChanged, function () {
+                            if (st.room !== room || st.phase === 'connecting') return;
+                            st.phase = room.canPlaybackAudio ? 'playing' : 'blocked';
+                            paint();
+                        });
                         return room.connect(pass.url, pass.token).then(function () {
-                            return room.startAudio();
+                            return room.startAudio().catch(function () {});
                         }).then(function () {
                             if (st.room !== room) return;
-                            st.phase = 'playing'; st.session = pass.session; st.by = pass.by || st.by;
+                            st.phase = room.canPlaybackAudio ? 'playing' : 'blocked';
+                            st.session = pass.session; st.by = pass.by || st.by;
                             ensureBar(); paint();
                             levelTimer = setInterval(function () {
                                 var lvl = 0;
@@ -215,10 +255,16 @@ html.mcx-listening body { padding-bottom: 84px; }
                     });
                 }).catch(function (e) {
                     if (st.match !== match) return;
+                    var quiet = st.auto;
+                    markEnded(match);
                     stop(true);
+                    if (quiet) return; // a refusal nobody asked for (auto-listen) stays quiet
                     toast(e && e.message && e.message !== 'lib' ? e.message : 'Couldn’t play the commentary. Try again.');
                 });
             }
+
+            // The visitor turned it off: remembered for this match.
+            function userStop() { if (st.match) setOff(st.match, true); stop(); }
 
             function stop(quiet) {
                 clearInterval(levelTimer); levelTimer = null;
@@ -259,7 +305,7 @@ html.mcx-listening body { padding-bottom: 84px; }
             // Any link to another page of the SAME match (a tab) stays in place while listening.
             document.addEventListener('click', function (e) {
                 if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                if (!(st.phase === 'playing' || st.phase === 'connecting') || !st.match) return;
+                if (!C.isPlaying() || !st.match) return;
                 var a = e.target.closest && e.target.closest('a[href]');
                 if (!a || a.target === '_blank' || a.origin !== location.origin) return;
                 var base = '/gamehub/actionboard/match/' + st.match;
@@ -271,7 +317,7 @@ html.mcx-listening body { padding-bottom: 84px; }
 
             window.addEventListener('popstate', function () {
                 if (!st.softUsed) return;
-                if (st.phase === 'playing') softVisit(location.href, false); else location.reload();
+                if (st.phase === 'playing' || st.phase === 'blocked') softVisit(location.href, false); else location.reload();
             });
 
             return {
@@ -280,13 +326,18 @@ html.mcx-listening body { padding-bottom: 84px; }
                     if (btn && !btn.__mcx) {
                         btn.__mcx = true;
                         btn.addEventListener('click', function () {
-                            var playing = st.match === match && (st.phase === 'playing' || st.phase === 'connecting');
-                            if (playing) stop(); else start(match, who);
+                            // This tap just turned held sound on (unblock); it isn't a Stop.
+                            if (Date.now() - st.unblockedAt < 800) return;
+                            var playing = st.match === match && C.isPlaying();
+                            if (playing) userStop(); else { setOff(match, false); start(match, who, false); }
                         });
                     }
+                    // Speaker on by default: join while someone is on air, unless the visitor
+                    // turned this match off or its commentary just ended.
+                    if (air && st.phase === 'idle' && !isOff(match) && !recentlyEnded(match)) start(match, who, true);
                     paint();
                 },
-                isPlaying: function () { return st.phase === 'playing' || st.phase === 'connecting'; },
+                isPlaying: function () { return st.phase === 'playing' || st.phase === 'connecting' || st.phase === 'blocked'; },
                 // The page's two ways of moving on: a new ball (reload) and a tab (navigate).
                 refresh: function () { if (this.isPlaying()) softVisit(location.href, false); else location.reload(); },
                 go: function (url) { if (this.isPlaying()) { softVisit(url, true); return true; } return false; },
