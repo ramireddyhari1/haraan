@@ -31,6 +31,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 final class TicketType extends Model
 {
+    use Concerns\BumpsContentCache;
+
+    /** Polled screen whose cache a save drops (see ContentCache). */
+    protected string $contentCacheDomain = 'events';
+
     use AuditsAdminChanges;
 
     /** Only changes to these fields are audit-logged (see AuditsAdminChanges). */

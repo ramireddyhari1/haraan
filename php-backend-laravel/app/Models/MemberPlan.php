@@ -24,6 +24,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 final class MemberPlan extends Model
 {
+    use Concerns\BumpsContentCache;
+
+    /** Polled screen whose cache a save drops (see ContentCache). */
+    protected string $contentCacheDomain = 'config';
+
     public const CODE_FREE = 'free';
 
     protected $fillable = ['code', 'name', 'tagline', 'description', 'rank', 'is_default', 'is_active', 'sort'];

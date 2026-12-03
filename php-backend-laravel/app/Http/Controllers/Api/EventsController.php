@@ -11,8 +11,10 @@ use App\Http\Resources\EventResource;
 use App\Models\Event;
 use App\Models\User;
 use App\Support\CityResolver;
+use App\Support\ContentCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * CRUD operations for events.
@@ -70,8 +72,56 @@ final class EventsController extends Controller
         // Clamped: an unbounded ?limit= let one request pull every event with its tiers.
         $limit = min(50, max(1, (int) $request->query('limit', '20')));
 
-        return EventResource::collection($query->paginate($limit))
-            ->response();
+        if ($request->filled('search')) {
+            return EventResource::collection($query->paginate($limit))->response();
+        }
+
+        // The unsearched list is the Events tab every phone polls, and it is the same for
+        // everyone in a city — so it is built once and shared (10 s; any event / tier / slot
+        // save drops it at once, see ContentCache). It is built as a guest, then each
+        // viewer's own "following this host" flags are filled in below.
+        $page = max(1, (int) $request->query('page', '1'));
+        $key = 'list:'.md5(json_encode([mb_strtolower((string) $city), $limit, $page]));
+        $payload = ContentCache::remember('events', $key, 10, function () use ($query, $limit, $request): array {
+            $asGuest = $request->duplicate();
+            $asGuest->setUserResolver(static fn () => null);
+
+            return EventResource::collection($query->paginate($limit))->response($asGuest)->getData(true);
+        });
+
+        return response()->json($this->withFollowing($payload, $request->user()));
+    }
+
+    /**
+     * Set host.isFollowing on a shared (guest-built) list for [$viewer] — one query for the
+     * whole page instead of the one-per-card the resource does.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    private function withFollowing(array $payload, mixed $viewer): array
+    {
+        if (! $viewer instanceof User || empty($payload['data'])) {
+            return $payload;
+        }
+        $slugs = collect($payload['data'])->pluck('host.slug')->filter()->unique()->values();
+        if ($slugs->isEmpty()) {
+            return $payload;
+        }
+        $followed = DB::table('host_followers')
+            ->join('host_profiles', 'host_profiles.user_id', '=', 'host_followers.host_id')
+            ->where('host_followers.user_id', $viewer->id)
+            ->whereIn('host_profiles.slug', $slugs)
+            ->pluck('host_profiles.slug')
+            ->flip();
+
+        foreach ($payload['data'] as $i => $row) {
+            if (is_array($row['host'] ?? null)) {
+                $payload['data'][$i]['host']['isFollowing'] = isset($followed[$row['host']['slug']]);
+            }
+        }
+
+        return $payload;
     }
 
     /**

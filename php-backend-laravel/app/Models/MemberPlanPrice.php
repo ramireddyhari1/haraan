@@ -24,6 +24,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 final class MemberPlanPrice extends Model
 {
+    use Concerns\BumpsContentCache;
+
+    /** Polled screen whose cache a save drops (see ContentCache). */
+    protected string $contentCacheDomain = 'config';
+
     use AuditsAdminChanges;
 
     public const INTERVAL_MONTH = 'month';

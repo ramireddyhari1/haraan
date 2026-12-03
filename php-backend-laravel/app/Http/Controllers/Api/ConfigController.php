@@ -12,6 +12,7 @@ use App\Services\Membership\MemberEntitlements;
 use App\Services\Rewards\RewardEngine;
 use App\Support\Membership\MemberFeature;
 use App\Support\Membership\MembershipPromo;
+use App\Support\ContentCache;
 use App\Support\LaunchSplash;
 use App\Support\NetworkAds;
 use App\Support\Operations;
@@ -61,12 +62,27 @@ final class ConfigController extends Controller
             'ads' => NetworkAds::appConfig($user),
             // /control → Finance → Membership settings: the plan banner at the top of the
             // Actionboard. Null for anyone already on a paid plan, or when it is switched off.
-            'membership_promo' => MembershipPromo::appConfig($user),
+            'membership_promo' => $this->membershipPromo($user),
             // /control → Platform → Launch splash: which film the app opens on (ball / ticket /
             // turf, taking turns or fixed, or off) and the line under each. Used from the next launch.
             'splash' => LaunchSplash::appConfig(),
             'server_time' => now()->toIso8601String(),
         ]);
+    }
+
+    /**
+     * The plan banner is the costliest part of this polled endpoint (it builds the whole plan
+     * catalogue), yet it only depends on the viewer's plan and whether they're ad-free — so it
+     * is built once per plan and shared. A save in /control (settings or any plan model)
+     * drops it at once (ContentCache).
+     */
+    private function membershipPromo(?User $user): ?array
+    {
+        $entitlements = app(MemberEntitlements::class);
+        $key = 'promo:'.$entitlements->for($user)->plan->code
+            .':'.($entitlements->allows($user, MemberFeature::ADS_HIDDEN) ? 'adfree' : 'ads');
+
+        return ContentCache::remember('config', $key, 60, fn () => MembershipPromo::appConfig($user));
     }
 
     /** Where/whether the client should open a realtime (Reverb) connection. */

@@ -31,6 +31,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 final class EventSlot extends Model
 {
+    use Concerns\BumpsContentCache;
+
+    /** Polled screen whose cache a save drops (see ContentCache). */
+    protected string $contentCacheDomain = 'events';
+
     use HasFactory;
 
     protected $fillable = [

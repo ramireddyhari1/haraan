@@ -20,6 +20,11 @@ use Illuminate\Database\Eloquent\Model;
  */
 final class MemberFeatureDefinition extends Model
 {
+    use Concerns\BumpsContentCache;
+
+    /** Polled screen whose cache a save drops (see ContentCache). */
+    protected string $contentCacheDomain = 'config';
+
     protected $table = 'member_features';
 
     protected $fillable = ['key', 'name', 'description', 'type', 'unit', 'image_path', 'sort', 'is_visible'];

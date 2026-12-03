@@ -19,6 +19,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 final class MemberPlanEntitlement extends Model
 {
+    use Concerns\BumpsContentCache;
+
+    /** Polled screen whose cache a save drops (see ContentCache). */
+    protected string $contentCacheDomain = 'config';
+
     use AuditsAdminChanges;
 
     protected $fillable = ['plan_id', 'feature_key', 'enabled', 'limit_value'];

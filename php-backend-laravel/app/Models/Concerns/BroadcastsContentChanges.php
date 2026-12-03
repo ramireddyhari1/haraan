@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models\Concerns;
 
 use App\Events\ContentUpdated;
+use App\Support\ContentCache;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -35,6 +36,7 @@ trait BroadcastsContentChanges
         if (method_exists($this, 'forgetContentCache')) {
             $this->forgetContentCache();
         }
+        ContentCache::bump($this->contentDomain());
 
         try {
             ContentUpdated::dispatch($this->contentDomain());
