@@ -125,6 +125,7 @@ import com.haraan.app.ui.components.AutoRefresh
 import com.haraan.app.ui.pressable
 import com.haraan.app.ui.util.openMap
 import com.haraan.app.VenueDetail
+import com.haraan.app.data.AccountRepository
 import com.haraan.app.data.ApiConfig
 import com.haraan.app.data.BookingRepository
 import com.haraan.app.data.BookingResult
@@ -1513,18 +1514,8 @@ internal fun BookingSheet(
     else -> "Checkout"
   }
 
-  // How the buyer chose to pay on the review page: UPI (a Razorpay UPI QR any UPI app can
-  // pay, shown even when Razorpay's checkout lists no UPI app on this phone) or Razorpay's
-  // checkout for cards / netbanking / wallets.
-  var payByUpiQr by remember { mutableStateOf(true) }
-  // The UPI QR page's state: the held order it pays and the QR itself.
-  var upiQr by remember { mutableStateOf<BookingRepository.UpiQr?>(null) }
-  var qrOrder by remember { mutableStateOf<BookingResult.PaymentRequired?>(null) }
-  var qrToken by remember { mutableStateOf<String?>(null) }
-
-  // Paid and confirmed server-side, by any route — print the slip.
+  // Paid and confirmed server-side — print the slip.
   val showPaid: (BookingResult.Success) -> Unit = { done ->
-    upiQr = null
     submitting = false
     isPaidOnline = true
     bookedCode = done.ticketCode
@@ -1581,14 +1572,21 @@ internal fun BookingSheet(
           }
         }
       }
-      openRazorpayCheckout(
-        activity = activity,
-        pr = r,
-        name = "",
-        email = "",
-        phone = "",
-        description = "${venue.name} · ${selectedSlot?.time.orEmpty()}",
-      )
+      // Prefill from the account so Razorpay skips its "Contact details" step when we
+      // already know the number (phone/WhatsApp login). Google/email accounts with no
+      // phone on file still get asked there — that's the only time it should appear.
+      val description = "${venue.name} · ${selectedSlot?.time.orEmpty()}"
+      scope.launch {
+        val account = runCatching { AccountRepository().fetchAccount(token) }.getOrNull()
+        openRazorpayCheckout(
+          activity = activity,
+          pr = r,
+          name = account?.contactName.orEmpty(),
+          email = account?.contactEmail.orEmpty(),
+          phone = account?.contactPhone.orEmpty(),
+          description = description,
+        )
+      }
     }
   }
 
@@ -1633,27 +1631,9 @@ internal fun BookingSheet(
 
         // The slot is now held PENDING for 15 minutes. Take the money, then
         // confirm — the same reserve → pay → confirm handshake the ticket flow
-        // uses. UPI goes by the order's UPI QR; anything else by Razorpay's checkout.
-        is BookingResult.PaymentRequired -> {
-          if (!payByUpiQr) {
-            openRazorpay(r, token)
-          } else {
-            when (val q = BookingRepository().createUpiQr(token, r.orderId)) {
-              is BookingRepository.UpiQrResult.Ready -> {
-                qrOrder = r
-                qrToken = token
-                upiQr = q.qr
-              }
-              is BookingRepository.UpiQrResult.Confirmed -> showPaid(q.booking)
-              // No QR (Razorpay's QR product off, or a network blip): don't strand the
-              // hold — say so and open Razorpay's checkout on the same order.
-              is BookingRepository.UpiQrResult.Failed -> {
-                result = q.message
-                openRazorpay(r, token)
-              }
-            }
-          }
-        }
+        // uses. Straight to Razorpay's checkout, where the buyer picks UPI, card,
+        // netbanking or a wallet — the web does the same.
+        is BookingResult.PaymentRequired -> openRazorpay(r, token)
       }
       // No blanket reset here: while Razorpay is open the booking is still in
       // flight, and clearing `submitting` would re-enable Confirm behind the
@@ -1705,42 +1685,9 @@ internal fun BookingSheet(
     // showed through behind it and it inherited the sheet's rounded lip. A checkout that
     // decides money should own the screen: opaque, full height, its own app bar, its own
     // back. Same shape as the event order summary.
-    // ── Pay by UPI: the order's UPI QR, over the review page ──
-    val qr = upiQr
-    if (qr != null) {
-      // Leaving drops the hold (and closes the QR server-side) so the court isn't blocked.
-      val leave: () -> Unit = {
-        val r = qrOrder; val token = qrToken
-        upiQr = null
-        submitting = false
-        result = "Payment cancelled — the slot has been released."
-        if (r != null && token != null) scope.launch { BookingRepository().releaseOrder(token, r.orderId) }
-      }
-      BackHandler(enabled = true, onBack = leave)
-      UpiQrPayPage(
-        qr = qr,
-        venueName = venue.name,
-        checkPaid = {
-          val token = qrToken; val r = qrOrder
-          if (token == null || r == null) null
-          else BookingRepository().upiQrStatus(token, r.orderId) as? BookingResult.Success
-        },
-        onPaid = showPaid,
-        onUseRazorpay = {
-          val r = qrOrder; val token = qrToken
-          upiQr = null
-          if (r != null && token != null) openRazorpay(r, token) else submitting = false
-        },
-        onBack = leave,
-      )
-      return@Dialog
-    }
-
     if (reviewing) {
       BackHandler(enabled = true) { reviewing = false }
       VenueReviewPage(
-        payByUpi = payByUpiQr,
-        onPayByUpi = { payByUpiQr = it },
         venue = venue,
         sport = selectedSport,
         date = selectedDate,
@@ -2036,8 +1983,6 @@ internal fun BookingSheet(
  */
 @Composable
 private fun VenueReviewPage(
-  payByUpi: Boolean,
-  onPayByUpi: (Boolean) -> Unit,
   venue: VenueDetailData,
   sport: String,
   date: LocalDate,
@@ -2110,7 +2055,21 @@ private fun VenueReviewPage(
     ) {
       // ── What you're booking ──
       ReviewCard {
-        Row(verticalAlignment = Alignment.Top) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          // The venue's own first photo, as the web's review card shows it (`.vco__photo`).
+          venue.images.firstOrNull { it.isNotBlank() }?.let { photo ->
+            AsyncImage(
+              model = photo,
+              contentDescription = null,
+              contentScale = ContentScale.Crop,
+              modifier = Modifier
+                .size(76.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFFEEF2F7))
+                .border(1.dp, Color(0x0F0F172A), RoundedCornerShape(14.dp)),
+            )
+            Spacer(Modifier.width(14.dp))
+          }
           Column(Modifier.weight(1f)) {
             Text(venue.name, color = BookInk.Ink, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, lineHeight = 21.sp)
             venue.location.takeIf { it.isNotBlank() }?.let {
@@ -2396,25 +2355,6 @@ private fun VenueReviewPage(
         }
       }
 
-      // ── Pay with — UPI always on the list, whatever this phone has installed ──
-      if (payNow > 0) {
-        ReviewCard {
-          Text("Pay with", color = BookInk.Ink, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, letterSpacing = (-0.34).sp)
-          Spacer(Modifier.height(10.dp))
-          PayMethodRow(
-            title = "UPI",
-            sub = "Scan a QR or open any UPI app — GPay, PhonePe, Paytm, BHIM",
-            selected = payByUpi,
-          ) { onPayByUpi(true) }
-          Spacer(Modifier.height(8.dp))
-          PayMethodRow(
-            title = "Cards, netbanking & wallets",
-            sub = "Razorpay secure checkout",
-            selected = !payByUpi,
-          ) { onPayByUpi(false) }
-        }
-      }
-
       // ── The venue's own policies — nothing invented ──
       val rules = venue.rules.filter { it.isNotBlank() }
       if (venue.cancellation.isNotBlank() || rules.isNotEmpty()) {
@@ -2467,8 +2407,7 @@ private fun VenueReviewPage(
           Text(
             when {
               payNow <= 0 -> "Confirm booking"
-              payByUpi -> "Pay ₹${inr(payNow)} by UPI"
-              else -> "Proceed ₹${inr(payNow)}"
+              else -> "Proceed to pay ₹${inr(payNow)}"
             },
             color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, maxLines = 1,
           )

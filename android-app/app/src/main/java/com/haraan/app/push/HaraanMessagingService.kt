@@ -42,5 +42,8 @@ class HaraanMessagingService : FirebaseMessagingService() {
         }
 
         PushNotifications.show(this, title, body, deepLink)
+        // Refetch the bell's unread count now (honest — it re-reads the server, never guesses),
+        // in case the realtime socket missed this one.
+        com.haraan.app.data.RealtimeBus.emit("notifications")
     }
 }

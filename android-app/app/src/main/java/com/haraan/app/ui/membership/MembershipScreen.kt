@@ -138,9 +138,19 @@ fun MembershipScreen(
             vm.onCheckoutCouldNotOpen(phase.session)
             return@LaunchedEffect
         }
+        // Fill the gaps from the account so Razorpay skips its "Contact details" step for
+        // anyone whose number we already know (phone/WhatsApp login).
+        val account = if (prefillPhone.isBlank() || prefillEmail.isBlank() || prefillName.isBlank()) {
+            com.haraan.app.data.TokenStore.getToken(context)?.let { t ->
+                runCatching { com.haraan.app.data.AccountRepository().fetchAccount(t) }.getOrNull()
+            }
+        } else null
+        val name = prefillName.ifBlank { account?.contactName.orEmpty() }
+        val email = prefillEmail.ifBlank { account?.contactEmail.orEmpty() }
+        val phone = prefillPhone.ifBlank { account?.contactPhone.orEmpty() }
         PaymentBridge.await { outcome -> vm.onPaymentOutcome(phase.session, phase.planName, outcome) }
         val opened = runCatching {
-            openSubscriptionCheckout(activity, phase.session, phase.planName, prefillName, prefillEmail, prefillPhone)
+            openSubscriptionCheckout(activity, phase.session, phase.planName, name, email, phone)
         }.isSuccess
         if (!opened) vm.onCheckoutCouldNotOpen(phase.session)
     }
@@ -326,6 +336,8 @@ internal fun openSubscriptionCheckout(
     email: String,
     phone: String,
 ) {
+    // Skip Razorpay's debug-only "SDK Compatibility Status" popup on Proceed to pay.
+    runCatching { com.razorpay.OpinionatedSoln.alertShownForStatus = true }
     val checkout = Checkout()
     checkout.setKeyID(session.key)
     val options = JSONObject().apply {

@@ -610,6 +610,8 @@ internal fun MainAppContainer(
   }
   val accountRepository = remember { com.haraan.app.data.AccountRepository() }
   val playerProfileRepository = remember { com.haraan.app.data.ProfileRepository() }
+  // Keeps the bell's unread dot real: refetched on foreground + on the Reverb signal.
+  NotificationUnreadSync(token)
 
   // Current user identity for the greeting header (avatar + name), shared by Events + GameHub.
   var accountName by remember { mutableStateOf("") }
@@ -2564,7 +2566,7 @@ private fun PulseNoVenues(
   onChangeLocation: () -> Unit,
 ) {
   val ctx = LocalContext.current
-  val blue = Color(0xFF2563EB)
+  val blue = PulseGreen
   val mark = painterResource(id = com.haraan.app.R.drawable.ic_haraan_ribbon_mark)
 
   // One entrance, never looping: lines chalk in, the lights come on, then the crest lands.
@@ -2602,7 +2604,7 @@ private fun PulseNoVenues(
       val w = size.width
       val h = size.height
       // Night sky over the ground, so the floodlights have something to light.
-      drawRect(Brush.verticalGradient(listOf(Color(0xFF1E3A8A), Color(0xFF2B4FB8))))
+      drawRect(Brush.verticalGradient(listOf(Color(0xFF0B3D24), Color(0xFF13603A))))
 
       // The ground in gentle perspective: a trapezoid, narrower at the far end.
       val top = h * 0.30f
@@ -2625,7 +2627,7 @@ private fun PulseNoVenues(
       for (i in 0 until stripes) {
         drawPath(
           quad(-0.06f, i / stripes.toFloat(), 1.06f, (i + 1) / stripes.toFloat()),
-          if (i % 2 == 0) Color(0xFF3B6FE0) else Color(0xFF3467D6)
+          if (i % 2 == 0) Color(0xFF1E8A52) else Color(0xFF1A7F4B)
         )
       }
 
@@ -2672,7 +2674,7 @@ private fun PulseNoVenues(
       for (side in listOf(-1f, 1f)) {
         val base = pt(if (side < 0) -0.02f else 1.02f, 0.02f)
         val headY = h * 0.08f
-        drawLine(Color(0xFF93B4F5), base, Offset(base.x, headY + 6.dp.toPx()), 1.6.dp.toPx())
+        drawLine(Color(0xFF9FD9B8), base, Offset(base.x, headY + 6.dp.toPx()), 1.6.dp.toPx())
         val headW = 18.dp.toPx(); val headH = 7.dp.toPx()
         val head = Offset(base.x - headW / 2f, headY)
         drawCircle(
@@ -2683,7 +2685,7 @@ private fun PulseNoVenues(
           radius = 26.dp.toPx(), center = Offset(base.x, headY + headH / 2f)
         )
         drawRoundRect(
-          color = androidx.compose.ui.graphics.lerp(Color(0xFF5B7FD0), Color(0xFFFFFBEB), lights.value),
+          color = androidx.compose.ui.graphics.lerp(Color(0xFF3F8F65), Color(0xFFFFFBEB), lights.value),
           topLeft = head, size = Size(headW, headH),
           cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx())
         )
@@ -2722,7 +2724,7 @@ private fun PulseNoVenues(
     }
     Text(
       text = "Own a ground? List it on Haraan",
-      color = Color(0xFF1E3A8A),
+      color = PulseGreenInk,
       fontSize = 13.sp,
       fontWeight = FontWeight.Bold,
       modifier = Modifier
@@ -3037,9 +3039,8 @@ private fun GreetingHeader(
   onChatClick: () -> Unit = {},
   onNotificationClick: () -> Unit = {},
   onCalendarClick: () -> Unit = {},
-  // No per-user notifications feed exists yet, so don't show a fake unread dot. Flip to true
-  // (or wire to a real count) once the notifications API lands.
-  hasUnread: Boolean = false,
+  // Real unread count from /api/notifications, kept fresh by NotificationUnreadSync.
+  hasUnread: Boolean = com.haraan.app.data.NotificationUnread.count.collectAsState().value > 0,
   modifier: Modifier = Modifier,
 ) {
   val ink = if (onDark) Color.White else HaraanColors.TextPrimary
@@ -4085,9 +4086,9 @@ private fun PopularArenaCard(
 }
 
 /**
- * Pulse sport tabs: one soft-blue segmented bar (the header band's blue) that scrolls
- * sideways. Each sport is an icon + name; the selected one becomes a white pill with blue
- * ink (it grows in), and the bar scrolls so the chosen sport stays in view.
+ * Pulse sport tabs: one white segmented bar that scrolls sideways. Each sport is a green
+ * icon + dark name; the selected one becomes a green pill with white ink (it grows in), and
+ * the bar scrolls so the chosen sport stays in view.
  */
 @Composable
 private fun PulseSportTabs(selected: String, onSelected: (String) -> Unit) {
@@ -4103,7 +4104,7 @@ private fun PulseSportTabs(selected: String, onSelected: (String) -> Unit) {
     Tab("table_tennis", "Table tennis", Icons.Filled.SportsTennis),
     Tab("kabaddi", "Kabaddi", Icons.Filled.SportsKabaddi),
   )
-  // Green & white: a pale green track, the selected sport a green pill with white ink.
+  // Green & white: a white track with dark labels, the selected sport a green pill with white ink.
   val black = PulseGreen
   val pill = RoundedCornerShape(50)
   val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -4120,8 +4121,8 @@ private fun PulseSportTabs(selected: String, onSelected: (String) -> Unit) {
       .padding(horizontal = 16.dp)
       .fillMaxWidth()
       .clip(pill)
-      .background(PulseGreenTint)
-      .border(1.dp, Color(0xFFCFEBDB), pill),
+      .background(Color.White)
+      .border(1.dp, Color(0xFFE2E8F0), pill),
     contentPadding = PaddingValues(4.dp),
     horizontalArrangement = Arrangement.spacedBy(2.dp),
   ) {
@@ -4129,7 +4130,8 @@ private fun PulseSportTabs(selected: String, onSelected: (String) -> Unit) {
       val t = tabs[i]
       val on = t.key == selected
       val lift by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.75f, stiffness = 420f), label = "sportTabLift")
-      val ink by animateColorAsState(if (on) Color.White else PulseGreenInk, tween(180), label = "sportTabInk")
+      val ink by animateColorAsState(if (on) Color.White else Color(0xFF1F2937), tween(180), label = "sportTabInk")
+      val iconInk by animateColorAsState(if (on) Color.White else PulseGreen, tween(180), label = "sportTabIconInk")
       Box(
         modifier = Modifier
           .height(40.dp)
@@ -4154,7 +4156,7 @@ private fun PulseSportTabs(selected: String, onSelected: (String) -> Unit) {
           modifier = Modifier.padding(horizontal = 14.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Icon(t.icon, contentDescription = null, tint = ink, modifier = Modifier.size(17.dp))
+          Icon(t.icon, contentDescription = null, tint = iconInk, modifier = Modifier.size(17.dp))
           Spacer(Modifier.width(6.dp))
           Text(
             text = t.label,
@@ -5421,6 +5423,9 @@ private fun CrexMatchesScreen(
     Box(
       modifier = Modifier
         .fillMaxSize()
+        // Paint the status-bar strip in the header wash's top blue, so the band runs
+        // edge-to-edge instead of leaving a white stripe above it.
+        .background(Color(0xFFD9E8FF))
         .statusBarsPadding()
         .background(currentBg)
         // Only reserve the TOP inset, not the bottom bar's — the feed then fills to the
@@ -12308,8 +12313,8 @@ private fun CrexBottomBar(
     selectedIndex = FloatingNavLabels.indexOf(current).coerceAtLeast(0),
     slim = slim,
     avatarUrl = avatarUrl,
-    // No per-user unread count exists yet — the old bar's always-on dot was fake.
-    hasUnreadAlerts = false,
+    // The bell inbox's real unread count (NotificationUnreadSync keeps it fresh).
+    hasUnreadAlerts = com.haraan.app.data.NotificationUnread.count.collectAsState().value > 0,
     onSelect = { index ->
       when (FloatingNavLabels.getOrNull(index)) {
         "Home" -> onHomeClick()

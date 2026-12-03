@@ -575,6 +575,8 @@ internal fun openRazorpayCheckout(
     instrument: HaraanPaymentInstrument = HaraanPaymentInstrument.UPI,
     vpa: String? = null,
 ) {
+    // Skip Razorpay's debug-only "SDK Compatibility Status" popup on Proceed to pay.
+    runCatching { com.razorpay.OpinionatedSoln.alertShownForStatus = true }
     val checkout = Checkout()
     checkout.setKeyID(pr.razorpayKey)
 
