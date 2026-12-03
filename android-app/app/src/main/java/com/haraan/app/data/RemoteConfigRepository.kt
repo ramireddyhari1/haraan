@@ -90,6 +90,8 @@ data class RemoteConfig(
     val ads: NetworkAdsConfig = NetworkAdsConfig(),
     val maintenance: MaintenanceConfig = MaintenanceConfig(),
     val membershipPromo: MembershipPromoConfig? = null,
+    /** /control → Platform → Launch splash, as sent. Saved on the phone for the NEXT launch. */
+    val splashJson: String? = null,
 )
 
 /**
@@ -163,6 +165,7 @@ class RemoteConfigRepository(private val baseUrl: String = ApiConfig.BASE_URL) {
                     title = mtStr("title"),
                     message = mtStr("message"),
                 ),
+                splashJson = root.optJSONObject("splash")?.toString(),
                 membershipPromo = root.optJSONObject("membership_promo")?.let { p ->
                     fun pStr(k: String) = p.optString(k).takeIf { it.isNotBlank() && it != "null" }
                     val code = pStr("plan_code")

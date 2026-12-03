@@ -19,7 +19,11 @@ object RemoteBootstrap {
     }
 
     suspend fun reloadConfig(context: Context) {
-        configRepo.fetch(TokenStore.getToken(context))?.let { RemoteConfigStore.update(it) }
+        configRepo.fetch(TokenStore.getToken(context))?.let {
+            RemoteConfigStore.update(it)
+            // The splash plays before this call can answer, so it reads what we save here next launch.
+            it.splashJson?.let { json -> com.haraan.app.ui.saveSplashConfig(context, json) }
+        }
     }
 
     suspend fun reloadTranslations(context: Context) {

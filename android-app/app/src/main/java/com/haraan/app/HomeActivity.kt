@@ -187,7 +187,17 @@ class HomeActivity : ComponentActivity(), PaymentResultWithDataListener {
         Box(modifier = Modifier.fillMaxSize()) {
           MainNavigation()
           if (!splashDone) {
-            com.haraan.app.ui.BrandSplash(onFinished = {
+            // Ball / ticket / turf, as set in /control → Platform → Launch splash (saved from the
+            // last /api/config). adb: --es splash ticket forces one. Null = switched off.
+            val choice = androidx.compose.runtime.remember {
+              com.haraan.app.ui.pickSplashFilm(this@HomeActivity, intent?.getStringExtra("splash"))
+            }
+            if (choice == null) {
+              androidx.compose.runtime.LaunchedEffect(Unit) {
+                splashDone = true
+                startDeferredWarmups()
+              }
+            } else com.haraan.app.ui.BrandSplash(film = choice.film, line = choice.line, onFinished = {
               splashDone = true
               // The launch is visually complete — now it's safe to burn CPU.
               startDeferredWarmups()

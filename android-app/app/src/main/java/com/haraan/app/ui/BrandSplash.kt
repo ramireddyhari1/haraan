@@ -69,7 +69,7 @@ import kotlin.math.sin
  */
 
 /** The seam colour. Must stay equal to `@color/splash_background`. */
-private val SplashBase = HaraanColors.Background
+internal val SplashBase = HaraanColors.Background
 
 /** Night stadium. */
 private val Night = Color(0xFF05070D)
@@ -78,25 +78,77 @@ private val Leather = Color(0xFF8E1218)
 private val Flood = Color(0xFFEAF2FF)
 
 // Timeline, in ms on one linear clock.
-private const val T_TOTAL = 2250f
-private const val T_DIM = 280f          // lights down
-private const val T_BALL_IN = 240f      // the ball starts its approach
-private const val T_LAND = 1080f        // close-up, stamp facing us
-private const val T_RUSH = 1760f        // ball rushes the lens
-private const val T_COVERED = 2040f     // screen is all ball
-private const val T_TEXT = 1180f
+internal const val T_TOTAL = 2250f
+internal const val T_DIM = 280f          // lights down
+internal const val T_BALL_IN = 240f      // the ball starts its approach
+internal const val T_LAND = 1080f        // close-up, stamp facing us
+internal const val T_RUSH = 1760f        // ball rushes the lens
+internal const val T_COVERED = 2040f     // screen is all ball
+internal const val T_TEXT = 1180f
 
-private fun seg(t: Float, start: Float, end: Float): Float =
+internal fun seg(t: Float, start: Float, end: Float): Float =
   ((t - start) / (end - start)).coerceIn(0f, 1f)
 
-private fun easeOutCubic(p: Float): Float { val q = 1f - p; return 1f - q * q * q }
-private fun easeOutQuart(p: Float): Float { val q = 1f - p; return 1f - q * q * q * q }
-private fun easeInCubic(p: Float): Float = p * p * p
-private fun easeInOutCubic(p: Float): Float =
+internal fun easeOutCubic(p: Float): Float { val q = 1f - p; return 1f - q * q * q }
+internal fun easeOutQuart(p: Float): Float { val q = 1f - p; return 1f - q * q * q * q }
+internal fun easeInCubic(p: Float): Float = p * p * p
+internal fun easeInOutCubic(p: Float): Float =
   if (p < 0.5f) 4f * p * p * p else { val q = -2f * p + 2f; 1f - q * q * q / 2f }
 
+/**
+ * The three launch films, one per lane. Same grammar (lights down → one hero lit →
+ * glint → rush the lens), different world: the ActionBoard ball under a floodlight,
+ * the Events ticket on a stage, the Pulse turf under its towers.
+ */
+enum class SplashFilm(val key: String, val line: String, val lineY: Float, val lineDp: Int) {
+  Ball("ball", "PLAY  ·  WATCH  ·  GO OUT", BALL_Y, 150),
+  Ticket("ticket", "GET IN  ·  GO OUT  ·  LIVE IT", TICKET_Y, 96),
+  Turf("turf", "FIND  ·  BOOK  ·  PLAY", 0.80f, 0);
+
+  companion object {
+    fun of(key: String?): SplashFilm? = entries.firstOrNull { it.key == key }
+  }
+}
+
+/** One launch's film and the line under it. */
+data class SplashChoice(val film: SplashFilm, val line: String)
+
+private const val SPLASH_PREFS = "brand_splash"
+
+/** Saves /control → Platform → Launch splash (the `splash` object of /api/config) for the next launch. */
+fun saveSplashConfig(context: android.content.Context, json: String) {
+  context.getSharedPreferences(SPLASH_PREFS, android.content.Context.MODE_PRIVATE)
+    .edit().putString("config", json).apply()
+}
+
+/**
+ * Which film plays this launch, or null when /control has switched the splash off.
+ * A forced film (`adb shell am start ... --es splash ticket`) wins. Otherwise the saved
+ * /control setting: one film always, or the chosen films taking turns, one per cold start.
+ * Before the app has ever fetched the setting: all three take turns, default lines.
+ */
+fun pickSplashFilm(context: android.content.Context, forced: String?): SplashChoice? {
+  val prefs = context.getSharedPreferences(SPLASH_PREFS, android.content.Context.MODE_PRIVATE)
+  val cfg = runCatching { org.json.JSONObject(prefs.getString("config", null) ?: "{}") }.getOrNull()
+  fun lineFor(film: SplashFilm): String =
+    cfg?.optJSONObject("lines")?.optString(film.key)?.trim()?.takeIf { it.isNotEmpty() } ?: film.line
+
+  SplashFilm.of(forced)?.let { return SplashChoice(it, lineFor(it)) }
+
+  val mode = cfg?.optString("mode")?.takeIf { it.isNotBlank() } ?: "rotate"
+  if (mode == "off") return null
+  SplashFilm.of(mode)?.let { return SplashChoice(it, lineFor(it)) }
+
+  val chosen = cfg?.optJSONArray("films")?.let { a -> (0 until a.length()).mapNotNull { SplashFilm.of(a.optString(it)) } }
+    ?.distinct()?.takeIf { it.isNotEmpty() } ?: SplashFilm.entries
+  val i = prefs.getInt("next", 0).mod(chosen.size)
+  prefs.edit().putInt("next", (i + 1) % chosen.size).apply()
+  val film = chosen[i]
+  return SplashChoice(film, lineFor(film))
+}
+
 @Composable
-fun BrandSplash(onFinished: () -> Unit) {
+fun BrandSplash(film: SplashFilm = SplashFilm.Ball, line: String = film.line, onFinished: () -> Unit) {
   val clock = remember { Animatable(0f) }
   val pieces = remember { listOf(parse(PIECE_STROKE), parse(PIECE_LEFT), parse(PIECE_RIGHT)) }
   val context = LocalContext.current
@@ -134,11 +186,15 @@ fun BrandSplash(onFinished: () -> Unit) {
   ) {
     val screenH = maxHeight
     Canvas(modifier = Modifier.fillMaxSize()) {
-      drawFilm(clock.value, pieces, stampFace, stampPaint)
+      when (film) {
+        SplashFilm.Ball -> drawFilm(clock.value, pieces, stampFace, stampPaint)
+        SplashFilm.Ticket -> drawTicketFilm(clock.value, pieces, stampFace, stampPaint)
+        SplashFilm.Turf -> drawTurfFilm(clock.value, pieces, stampFace, stampPaint)
+      }
     }
 
     Text(
-      text = "PLAY  ·  WATCH  ·  GO OUT",
+      text = line,
       color = Color.White.copy(alpha = 0.78f),
       fontSize = 12.sp,
       fontWeight = FontWeight.SemiBold,
@@ -146,14 +202,14 @@ fun BrandSplash(onFinished: () -> Unit) {
       textAlign = TextAlign.Center,
       modifier = Modifier
         .fillMaxWidth()
-        .offset(y = screenH * BALL_Y + 150.dp)
+        .offset(y = screenH * film.lineY + film.lineDp.dp)
         .graphicsLayer { line(clock.value) }
     )
   }
 }
 
 /** The ball's resting centre, as a fraction of the screen height. */
-private const val BALL_Y = 0.44f
+internal const val BALL_Y = 0.44f
 
 /** The quiet line: fades up after the landing, leaves before the rush. */
 private fun GraphicsLayerScope.line(t: Float) {
@@ -163,7 +219,7 @@ private fun GraphicsLayerScope.line(t: Float) {
   translationY = (1f - inP) * 8.dp.toPx()
 }
 
-private fun parse(d: String): Path = PathParser().parsePathString(d).toPath()
+internal fun parse(d: String): Path = PathParser().parsePathString(d).toPath()
 
 private fun DrawScope.drawFilm(
   t: Float,

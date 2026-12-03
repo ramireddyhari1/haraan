@@ -116,6 +116,8 @@ class AdminPanelProvider extends PanelProvider
                 Dashboard::class,
                 \App\Filament\Pages\CommandCenter::class,
                 \App\Filament\Pages\BrandingSettings::class,
+                // Platform → Launch splash: which cinematic film the app opens on, and its lines.
+                \App\Filament\Pages\LaunchSplashSettings::class,
                 \App\Filament\Pages\Cities::class,
                 \App\Filament\Pages\MessagingUsagePage::class,
                 // Platform → Platform rules. Built and tested long before it was listed here,

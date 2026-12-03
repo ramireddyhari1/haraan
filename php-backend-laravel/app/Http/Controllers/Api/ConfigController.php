@@ -12,6 +12,7 @@ use App\Services\Membership\MemberEntitlements;
 use App\Services\Rewards\RewardEngine;
 use App\Support\Membership\MemberFeature;
 use App\Support\Membership\MembershipPromo;
+use App\Support\LaunchSplash;
 use App\Support\NetworkAds;
 use App\Support\Operations;
 use Illuminate\Http\JsonResponse;
@@ -61,6 +62,9 @@ final class ConfigController extends Controller
             // /control → Finance → Membership settings: the plan banner at the top of the
             // Actionboard. Null for anyone already on a paid plan, or when it is switched off.
             'membership_promo' => MembershipPromo::appConfig($user),
+            // /control → Platform → Launch splash: which film the app opens on (ball / ticket /
+            // turf, taking turns or fixed, or off) and the line under each. Used from the next launch.
+            'splash' => LaunchSplash::appConfig(),
             'server_time' => now()->toIso8601String(),
         ]);
     }
