@@ -5,6 +5,11 @@
 @php
     $d = $detail;
     $isLive = (bool) ($d['isLive'] ?? false);
+    // Play stopped by the scorer (rain, bad light…) on a match that is still live.
+    $paused = $isLive && is_array($d['paused'] ?? null) ? $d['paused'] : null;
+    $pausedSince = $paused && (int) ($paused['at'] ?? 0) > 0
+        ? \Illuminate\Support\Carbon::createFromTimestampMs((int) $paused['at'])->setTimezone('Asia/Kolkata')->format('g:i A')
+        : null;
     $battingTeam = (int) ($d['battingTeam'] ?? 1);
 
     $team1 = (string) ($d['team1'] ?? '');
@@ -22,7 +27,7 @@
 
     $competition = trim((string) ($d['formatLabel'] ?? ''));
     $status = trim((string) ($d['status'] ?? ''));
-    $metaLine = $competition !== '' ? $competition : ($isLive ? 'Live' : ($status !== '' ? $status : 'Match'));
+    $metaLine = $competition !== '' ? $competition : ($isLive ? ($paused ? 'Paused' : 'Live') : ($status !== '' ? $status : 'Match'));
 
     $crr = trim((string) ($d['crr'] ?? ''));
     $toss = trim((string) ($d['toss'] ?? ''));
@@ -129,7 +134,9 @@
         </a>
         <div class="mdx-bar-title">
             <span class="mdx-bar-teams">{{ $team1 }} <span class="mdx-vs-lite">vs</span> {{ $team2 }}</span>
-            @if($isLive)
+            @if($paused)
+                <span class="mdx-paused"><span class="mdx-paused-bars" aria-hidden="true"><i></i><i></i></span>PAUSED</span>
+            @elseif($isLive)
                 <span class="mdx-live"><span class="mdx-live-dot"></span>LIVE</span>
             @endif
         </div>
@@ -149,6 +156,17 @@
         </button>
     </header>
     <div class="mdx-hairline"></div>
+
+    @if($paused)
+        {{-- In the scorer's own words, right above the score (MatchHeader.kt PausedStrip). --}}
+        <div class="mdx-pause-strip" role="status">
+            <span class="mdx-pause-rule" aria-hidden="true"></span>
+            <div class="mdx-pause-text">
+                <strong>Play stopped · {{ $paused['reason'] }}</strong>
+                <span>{{ $pausedSince ? 'Since ' . $pausedSince . ' · score resumes here when play restarts' : 'Score resumes here when play restarts' }}</span>
+            </div>
+        </div>
+    @endif
 
     {{-- ── Live score hero ── --}}
     <div class="mdx-hero-wrap">
@@ -427,6 +445,14 @@ main.container { max-width: 100% !important; width: 100% !important; padding: 0 
 .mdx-bar-teams { font-size: 17px; font-weight: 800; letter-spacing: -.2px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mdx-vs-lite { color: var(--muted); font-weight: 600; }
 .mdx-live { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; background: #FCE6E6; color: var(--red); font-size: 10.5px; font-weight: 800; letter-spacing: .5px; padding: 4px 7px; border-radius: 7px; }
+.mdx-paused { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; background: #FEF3C7; color: #92400E; font-size: 10.5px; font-weight: 800; letter-spacing: .5px; padding: 4px 7px; border-radius: 7px; }
+.mdx-paused-bars { display: inline-flex; gap: 1.5px; }
+.mdx-paused-bars i { display: block; width: 2px; height: 7px; background: currentColor; }
+.mdx-pause-strip { display: flex; align-items: center; gap: 10px; background: #FFFBEB; padding: 10px 16px; }
+.mdx-pause-rule { flex: 0 0 3px; height: 30px; border-radius: 2px; background: #F59E0B; }
+.mdx-pause-text { min-width: 0; display: flex; flex-direction: column; }
+.mdx-pause-text strong { color: #92400E; font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mdx-pause-text span { color: #A16207; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mdx-live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--red); animation: mdxPulse .85s ease-in-out infinite alternate; }
 @keyframes mdxPulse { from { opacity: 1; } to { opacity: .35; } }
 .mdx-hairline { height: 1px; background: #EAEEF3; }
