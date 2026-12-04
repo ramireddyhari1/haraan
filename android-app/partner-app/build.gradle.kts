@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
@@ -10,8 +12,8 @@ android {
         applicationId = "com.haraan.partner"
         minSdk = 24
         targetSdk = 36
-        versionCode = 10
-        versionName = "1.9"
+        versionCode = 11
+        versionName = "1.10"
         // Live prod backend (same host the consumer app uses). The old EC2 IP
         // (13.204.63.181) is dead; partner endpoints live under /api/partner/*.
         buildConfigField("String", "API_BASE_URL", "\"https://haraan.app\"")
@@ -27,6 +29,22 @@ android {
     // To move to a dedicated key later, set PARTNER_KEYSTORE / _PASSWORD / _ALIAS /
     // _KEY_PASSWORD in ~/.gradle/gradle.properties (and plan the one-time reinstall).
     signingConfigs {
+        // Google Play build: `-PpartnerPlay` signs with the dedicated upload key in
+        // partner-app/keystore.properties (git-ignored, alongside
+        // haraan-partner-release.jks; created 2026-12-04, SHA-1 9E:62:BF:4F…). Play
+        // rejects debug-signed bundles. The sideloaded APK keeps the debug key below.
+        val playProps = Properties().apply {
+            val f = file("keystore.properties")
+            if (f.exists()) f.inputStream().use { load(it) }
+        }
+        if (project.hasProperty("partnerPlay") && playProps.isNotEmpty()) {
+            create("partnerPlay") {
+                storeFile = file(playProps.getProperty("storeFile"))
+                storePassword = playProps.getProperty("storePassword")
+                keyAlias = playProps.getProperty("keyAlias")
+                keyPassword = playProps.getProperty("keyPassword")
+            }
+        }
         create("partnerRelease") {
             storeFile = file(
                 (project.findProperty("PARTNER_KEYSTORE") as String?)
@@ -53,7 +71,7 @@ android {
         // What partners install: not debuggable (no run-as reading the session,
         // no WebView inspection of the payment pages), BuildConfig.DEBUG = false.
         release {
-            signingConfig = signingConfigs.getByName("partnerRelease")
+            signingConfig = signingConfigs.findByName("partnerPlay") ?: signingConfigs.getByName("partnerRelease")
             isDebuggable = false
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
