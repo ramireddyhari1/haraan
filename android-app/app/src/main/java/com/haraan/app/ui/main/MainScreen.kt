@@ -5081,6 +5081,7 @@ private fun CrexMatchesScreen(
   // "Players to follow" cards on the Live tab. Null = not loaded or failed; the row hides.
   var spotlight by remember { mutableStateOf<com.haraan.app.data.PlayerSpotlight?>(null) }
   LaunchedEffect(Unit) {
+    com.haraan.app.data.ContactFriends.load(context) // phone-book players lead the row
     spotlight = playerRepository.spotlight(com.haraan.app.data.TokenStore.getSignedInToken(context))
   }
 
@@ -7235,6 +7236,7 @@ private fun HomeFeedScreen(
   // "Players to follow" row under the stories. Null = not loaded or failed; the row hides.
   var spotlight by remember { mutableStateOf<com.haraan.app.data.PlayerSpotlight?>(null) }
   LaunchedEffect(Unit) {
+    com.haraan.app.data.ContactFriends.load(context) // phone-book players lead the row
     spotlight = repository.spotlight(com.haraan.app.data.TokenStore.getSignedInToken(context))
   }
 

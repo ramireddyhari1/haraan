@@ -477,6 +477,9 @@ Route::post('match-devices/clips', [MatchDeviceController::class, 'uploadClip'])
 // "Players to follow" cards on the ActionBoard Live tab and Home feed. Literal segment
 // registered BEFORE the players/{playerId} catch-all, which would otherwise read it as an id.
 Route::middleware('auth.jwt.optional')->get('players/spotlight', [PlayersController::class, 'spotlight']);
+// Same row, with the player ids the app matched in the viewer's phone book in the body (never
+// the URL, so they stay out of access logs). Nothing is stored.
+Route::middleware(['auth.jwt.optional', 'throttle:30,1'])->post('players/spotlight', [PlayersController::class, 'spotlight']);
 
 Route::middleware('auth.jwt.optional')->get('players/{playerId}', [PlayersController::class, 'show']);
 

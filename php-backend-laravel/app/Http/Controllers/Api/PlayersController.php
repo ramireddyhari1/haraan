@@ -1409,31 +1409,120 @@ final class PlayersController extends Controller
             ? $viewer->following()->pluck('users.id')->all()
             : [];
 
-        $order = PlatformRules::string('player_cards.order');
-        $minMatches = PlatformRules::int('player_cards.min_matches');
-        $rest = User::query()
+        $photoOnly = PlatformRules::bool('player_cards.photo_only');
+        $taken = $pinned->pluck('id')->merge($followed)->all();
+        $reasons = [];
+        // Everyone the row may show: real, discoverable players other than the viewer, not
+        // already on the row and not already followed.
+        $pool = fn () => User::query()
             ->where('is_guest', false)
             ->whereNotNull('player_id')
             ->where(fn ($sub) => $sub->whereNull('privacy_discoverable')->orWhere('privacy_discoverable', true))
             ->when($viewer !== null, fn ($q) => $q->where('id', '!=', $viewer->id))
-            ->whereNotIn('id', $pinned->pluck('id')->merge($followed)->all())
-            ->when(PlatformRules::bool('player_cards.photo_only'), fn ($q) => $q->whereNotNull('avatar')->where('avatar', '!=', ''))
+            ->whereNotIn('id', $taken);
+        $room = fn (): int => max(0, $limit - $pinned->count() - count($reasons));
+        // Whether a player has a face to show: a stored avatar whose file is gone counts as none.
+        $faces = [];
+        $hasFace = function (User $u) use (&$faces): bool {
+            return $faces[$u->id] ??= self::avatarFileExists($u->avatar);
+        };
+        // The groups in order, each a ranked list: [reason, players].
+        $groups = [];
+
+        // 1. People the viewer may know: in their phone book (the app sends the player ids it
+        //    matched; nothing is stored), following them, or followed by people they follow.
+        if ($viewer !== null) {
+            $contactIds = collect((array) $request->input('contacts', []))
+                ->filter(fn ($v) => is_string($v) && $v !== '')->take(500)->values()->all();
+            $contacts = $contactIds === [] ? [] : User::query()->whereIn('player_id', $contactIds)->pluck('id')->all();
+            $followsMe = DB::table('player_follows')->where('followee_id', $viewer->id)->pluck('follower_id')->all();
+            $iFollow = $viewer->following()->pluck('users.id')->all();
+            $mutuals = $iFollow === [] ? [] : DB::table('player_follows')
+                ->whereIn('follower_id', $iFollow)
+                ->selectRaw('followee_id, COUNT(*) AS n')
+                ->groupBy('followee_id')
+                ->pluck('n', 'followee_id')
+                ->all();
+            $score = [];
+            foreach ($contacts as $id) {
+                $score[$id] = ($score[$id] ?? 0) + 1000;
+            }
+            foreach ($followsMe as $id) {
+                $score[$id] = ($score[$id] ?? 0) + 500;
+            }
+            foreach ($mutuals as $id => $n) {
+                $score[$id] = ($score[$id] ?? 0) + 10 * (int) $n;
+            }
+            if ($score !== []) {
+                $groups[] = ['known', $pool()->whereIn('id', array_keys($score))->get()
+                    ->sortByDesc(fn (User $u) => $score[$u->id])->values()];
+            }
+        }
+
+        // 2. Popular: the most followed players.
+        $minFollowers = PlatformRules::int('player_cards.popular_min_followers');
+        if ($minFollowers > 0) {
+            $groups[] = ['popular', $pool()
+                ->withCount('followers')
+                ->has('followers', '>=', $minFollowers)
+                ->orderByDesc('followers_count')
+                ->limit($limit * 3 + 20)
+                ->get()];
+        }
+
+        // 3. Everyone else, by /control's order; the match minimum applies to these strangers only.
+        $order = PlatformRules::string('player_cards.order');
+        $minMatches = PlatformRules::int('player_cards.min_matches');
+        $ranked = fn (array $skip) => $pool()->whereNotIn('id', $skip)
             ->when($minMatches > 0, fn ($q) => $q->where('career_matches', '>=', $minMatches))
             ->when($order === 'runs', fn ($q) => $q->orderByDesc('career_runs'))
             ->when($order === 'wickets', fn ($q) => $q->orderByDesc('career_wickets'))
             ->when($order === 'all_round', fn ($q) => $q->orderByRaw('(COALESCE(career_runs, 0) + 20 * COALESCE(career_wickets, 0)) DESC'))
             ->when($order === 'xp', fn ($q) => $q->orderByDesc('ranked_xp'))
             ->when($order === 'matches', fn ($q) => $q->orderByDesc('career_matches'))
-            ->orderByDesc('ranked_xp')
-            // Over-fetch a little: some rows point at photo files that no longer exist, and
-            // those are dropped below when the row is photo-only.
-            ->limit(max(0, $limit - $pinned->count()) + 10)
-            ->get();
-        if (PlatformRules::bool('player_cards.photo_only')) {
-            $rest = $rest->filter(fn (User $u) => self::avatarFileExists($u->avatar))->values();
+            ->orderByDesc('ranked_xp');
+        // Newcomers: players who joined in the last few days get a spot of their own, before
+        // other strangers and whatever their matches, so a fresh signup is seen and followed.
+        $newDays = PlatformRules::int('player_cards.new_days');
+        if ($newDays > 0) {
+            $groups[] = ['joined', $pool()
+                ->where('created_at', '>=', now()->subDays($newDays))
+                ->orderByDesc('created_at')
+                ->limit($limit * 2 + 10)
+                ->get()];
+        }
+        // Over-fetch: dead photo files count as no photo, and a mixed row draws from a wider pool.
+        $groups[] = ['photo', $ranked($taken)->whereNotNull('avatar')->where('avatar', '!=', '')->limit($limit * 3 + 20)->get()];
+        if (! $photoOnly) {
+            $groups[] = ['new', $ranked($taken)->limit($limit * 3 + 20)->get()];
         }
 
-        $players = $pinned->concat($rest)->take($limit)->values();
+        // Mixed (the default): every load draws a different handful from each group, so a pull
+        // to refresh brings new faces. The group order and faces-first below still hold.
+        if (PlatformRules::bool('player_cards.mix')) {
+            $groups = array_map(fn (array $g) => [$g[0], $g[1]->shuffle()->values()], $groups);
+        }
+
+        // Faces first: every player with a photo, group by group, before any blank tile — a
+        // contact without a photo waits behind a stranger with one. Blank tiles then fill what
+        // is left in the same group order, unless the row is photo-only.
+        foreach ($photoOnly ? [true] : [true, false] as $wantFace) {
+            foreach ($groups as [$reason, $users]) {
+                foreach ($users as $u) {
+                    if ($room() <= 0) {
+                        break 3;
+                    }
+                    if (in_array($u->id, $taken, true) || $hasFace($u) !== $wantFace) {
+                        continue;
+                    }
+                    $taken[] = $u->id;
+                    // A stranger with a dead photo file reads as new, not photo.
+                    $reasons[$u->id] = [$u, $reason === 'photo' && ! $wantFace ? 'new' : $reason];
+                }
+            }
+        }
+
+        $players = $pinned->concat(collect($reasons)->map(fn (array $r) => $r[0])->values())->take($limit)->values();
         $entitlements = app(MemberEntitlements::class);
         // Each player's career in their own main sport, read once for the whole row.
         $careers = PlayerSportCareer::query()
@@ -1448,6 +1537,9 @@ final class PlayersController extends Controller
                 'is_following' => $viewer === null ? null : $card['is_following'],
                 // The two numbers under the name, in the language of the player's own sport.
                 'stats' => self::spotlightStats($players[$i], $careers),
+                // Why this card is here: pinned, known (contact / follows you / mutuals),
+                // popular, photo or new.
+                'reason' => isset($reasons[$players[$i]->id]) ? $reasons[$players[$i]->id][1] : 'pinned',
                 // A photo whose file is gone is no photo: the app then draws its default
                 // player picture instead of an empty tile with a letter on it.
                 'avatar' => self::avatarFileExists($card['avatar'] ?? null) ? $card['avatar'] : null,

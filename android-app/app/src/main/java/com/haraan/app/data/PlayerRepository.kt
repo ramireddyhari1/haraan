@@ -782,14 +782,26 @@ class PlayerRepository(
    * the app only draws what comes back. Null on any failure — the row just doesn't show.
    */
   suspend fun spotlight(token: String?): PlayerSpotlight? = withContext(Dispatchers.IO) {
+    // Phone-book players (already matched on this device, opt-in) go first in the row. They
+    // travel in the body, never the URL, and the server keeps nothing.
+    val contacts = if (token.isNullOrBlank()) emptyList() else ContactFriends.names.value.keys.take(500)
     val connection = (URL("${baseUrl.trimEnd('/')}/api/players/spotlight").openConnection() as HttpURLConnection).apply {
-      requestMethod = "GET"
+      requestMethod = if (contacts.isEmpty()) "GET" else "POST"
       connectTimeout = 10000
       readTimeout = 10000
       setRequestProperty("Accept", "application/json")
       if (!token.isNullOrBlank()) setRequestProperty("Authorization", "Bearer $token")
+      if (contacts.isNotEmpty()) {
+        doOutput = true
+        setRequestProperty("Content-Type", "application/json")
+      }
     }
     try {
+      if (contacts.isNotEmpty()) {
+        connection.outputStream.use {
+          it.write(JSONObject().put("contacts", org.json.JSONArray(contacts)).toString().toByteArray())
+        }
+      }
       if (connection.responseCode !in 200..299) return@withContext null
       val body = BufferedReader(InputStreamReader(connection.inputStream)).use { it.readText() }
       val root = JSONObject(body)
