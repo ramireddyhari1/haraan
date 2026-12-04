@@ -66,6 +66,7 @@ object ClipDeliveryAnalyzer {
     }
 
     suspend fun analyse(context: Context, uri: Uri, progress: Progress): ClipAnalysis {
+        BallCheck.sync(context) // the trained detector, if switched on (debug builds)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) throw ClipProblem("Tracking a clip needs Android 9 or newer.")
         val retriever = MediaMetadataRetriever()
         val stream = runCatching { VideoFrameStream.open(context, uri) }
@@ -176,7 +177,7 @@ object ClipDeliveryAnalyzer {
         // steady lock says they stand. See FastFrameSampler.measureFarStumps.
         val farSpans = java.util.concurrent.ConcurrentLinkedQueue<Double>()
         val farMeter = FastFrameSampler()
-        val chain = DeliveryChain(farSpans = { farSpans }, log = { line -> runCatching { android.util.Log.i(TAG, line) } })
+        val chain = DeliveryChain(farSpans = { farSpans }, log = { line -> runCatching { android.util.Log.i(TAG, line) } }, ballCheck = true)
         val pictures = java.util.concurrent.Executors.newFixedThreadPool(PICTURE_THREADS)
         fun measureFar(stream: VideoFrameStream, index: Int, image: android.media.Image) {
             val at = chain.farStumpsAt ?: return

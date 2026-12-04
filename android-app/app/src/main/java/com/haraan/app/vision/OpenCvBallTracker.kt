@@ -224,6 +224,17 @@ class OpenCvBallTracker(
     private var rejectedTrajectory = 0
     private var rejectedStationary = 0
     private var rejectedCluster = 0
+    /** Promotions held back because the trained detector did not see a ball ([aiAgrees]). */
+    private var rejectedAi = 0
+    /** The trained detector's feed, while [useBallCheck] and [BallCheck.installed]. */
+    private var aiRunner: BallCheckRunner? = null
+
+    /**
+     * Ask the trained detector ([BallCheck]) before a track becomes the ball. Only for a
+     * recorded video (Track-a-clip, replay), which has time to spare; live tracking and
+     * bowling sessions leave it off and run on the motion rules alone.
+     */
+    var useBallCheck = false
     private var totalProcessingMs = 0L
     private var maxProcessingMs = 0L
     private var released = false
@@ -296,6 +307,17 @@ class OpenCvBallTracker(
                 sightings.clear()
             }
             previousRotation = turn
+
+            // The trained detector, when switched on: keep this frame, and score the previous
+            // frame's candidates now that the frame after them exists.
+            val check = if (useBallCheck) BallCheck.installed else null
+            if (check == null) {
+                aiRunner = null
+            } else {
+                val runner = aiRunner?.takeIf { it.check === check } ?: BallCheckRunner(check).also { aiRunner = it }
+                runner.addFrame(luma, width, height, rowStride, turn, timestampMs)
+                runner.scoreReady()
+            }
 
             // A clock that ran backwards (a new clip, a seek) is a new picture.
             if (recent.isNotEmpty() && timestampMs <= recent.last().first) forgetRecent()
@@ -778,6 +800,7 @@ class OpenCvBallTracker(
             return null
         }
 
+        aiRunner?.submit(timestampMs, candidates.map { c -> BallCheckRunner.Item(c.x, c.y) { p, _, _ -> c.aiProb = p } })
         debug?.invoke(
             "t=$timestampMs cands=" + candidates.joinToString { "(%.3f,%.3f a=%.0f c=%.2f)".format(it.x, it.y, it.area, it.circularity) },
         )
@@ -1141,8 +1164,14 @@ class OpenCvBallTracker(
                     // A delivery starts at the hand, well above the batter's stumps in the picture;
                     // a "flight" that begins beside them is the batter, the bat or a keeper.
                     val fromAbove = target == null || corridor == null || first.y < target!!.y - FRESH_MIN_ABOVE_TARGET
-                    val fresh = totDist >= needed && falling && fromAbove &&
+                    val shaped = totDist >= needed && falling && fromAbove &&
                         headsForTarget(first.x, first.y, totDx, totDy, PROMOTE_TOWARDS_TARGET_DEG)
+                    val fresh = shaped && (aiAgrees(tentative) || run {
+                        rejectedAi++
+                        debug?.invoke("t=$timestampMs AI VETO " + tentative.points.joinToString("/") { "%.3f,%.3f p=%.2f".format(it.x, it.y, it.aiProb) })
+                        runCatching { Log.i(TAG, "ai veto: " + tentative.points.joinToString(" ") { "p=%.2f".format(it.aiProb) }) }
+                        false
+                    })
                     if (fresh) {
                         if (promotedTrack == null || tentative.points.size > promotedTrack.points.size) {
                             promotedTrack = tentative
@@ -1260,6 +1289,21 @@ class OpenCvBallTracker(
         }
     }
 
+    /*
+     * THE TRAINED DETECTOR HAS A SAY IN WHAT BECOMES "THE BALL". Only when it is switched on
+     * (debug builds, haraan://vision-check) and on a recorded video ([useBallCheck]), and only at promotion: a track whose scored points
+     * are mostly "no ball" stays tentative — a knee, an arm, a shadow that moves like a ball —
+     * and is looked at again next frame with one more point scored. Points are scored a frame
+     * late (the detector needs t+1), so the newest point never counts; with fewer than two
+     * scored the motion rules decide alone, exactly as before.
+     */
+    private fun aiAgrees(track: TrackHypothesis): Boolean {
+        if (aiRunner == null) return true
+        val scored = track.points.filter { !it.aiProb.isNaN() }
+        if (scored.size < AI_MIN_SCORED) return true
+        return scored.count { it.aiProb >= BallCheckRunner.BALL_PROB } * 2 >= scored.size
+    }
+
     private fun resetTrackingState() {
         trackingState = TrackingState.LOST
         tentativeTracks.clear()
@@ -1304,6 +1348,10 @@ class OpenCvBallTracker(
         trackingState = trackingState.name,
         deflickeredFrames = deflickeredFrames,
         motionFloor = motionFloor,
+        aiScored = aiRunner?.scored ?: 0,
+        aiBalls = aiRunner?.ballsSeen ?: 0,
+        aiVetoed = rejectedAi,
+        aiAverageMs = aiRunner?.averageMs ?: 0.0,
     )
 
     /**
@@ -1461,6 +1509,8 @@ class OpenCvBallTracker(
         rejectedTrajectory = 0
         rejectedStationary = 0
         rejectedCluster = 0
+        rejectedAi = 0
+        aiRunner = null
         totalProcessingMs = 0
         maxProcessingMs = 0
     }
@@ -1473,6 +1523,7 @@ class OpenCvBallTracker(
         scratchLuma?.release()
         scratchLuma = null
         scratchPacked = null
+        aiRunner = null
         resetTrackingState()
     }
 
@@ -1483,7 +1534,10 @@ class OpenCvBallTracker(
         val circularity: Double,
         val aspect: Double,
         val timestampMs: Long,
-    )
+    ) {
+        /** The trained detector's probability that this is the ball; NaN until scored (or when it is off). */
+        var aiProb: Float = Float.NaN
+    }
 
     private class TrackHypothesis(seed: Candidate) {
         val points = mutableListOf(seed)
@@ -1535,6 +1589,9 @@ class OpenCvBallTracker(
 
         /** Motion floor = this × the median frame difference, when that beats [MIN_MOTION_DIFF]. */
         const val NOISE_FLOOR_K = 5.0
+
+        /** A track needs this many points scored by the trained detector before it may veto it. */
+        const val AI_MIN_SCORED = 2
 
         /** Never above this: a floor this high would erase a far ball too. */
         const val MAX_NOISE_FLOOR = 30.0

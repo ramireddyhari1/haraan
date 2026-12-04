@@ -173,7 +173,11 @@ private fun VisionReplayScreen(initialUri: Uri?) {
     // The shipping detector, constructed exactly as the camera screen constructs it. No
     // thresholds are overridden here and none may be: a replay tuned to look good is a
     // replay that has stopped being evidence.
-    val engine = remember { OpenCvBallTracker() }
+    val replayContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val engine = remember {
+        BallCheck.sync(replayContext) // the trained detector, if switched on in haraan://vision-check
+        OpenCvBallTracker().also { it.useBallCheck = true }
+    }
 
     // The shipping pitch detector, wrapped to the controller's seam. Without a quad every
     // metric in metres stays unavailable, so this is the single thing standing between a

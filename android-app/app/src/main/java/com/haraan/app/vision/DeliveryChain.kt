@@ -44,12 +44,14 @@ class DeliveryChain(
     focalFw: Double? = null,
     /** The phone's attitude from gravity, as the live screen has it; null solves without. */
     private val tilt: DeviceTilt.Reading? = null,
+    /** Let the trained detector vet the ball ([OpenCvBallTracker.useBallCheck]): recorded videos only. */
+    ballCheck: Boolean = false,
 ) {
     val aspect = ClipFrames.UPRIGHT_W.toFloat() / ClipFrames.UPRIGHT_H
 
     private val stumps = ColourStumpDetector()
     private val wickets = WicketTracker()
-    private val ball = OpenCvBallTracker().also { it.setDetail(ballDetail) }
+    private val ball = OpenCvBallTracker().also { it.setDetail(ballDetail); it.useBallCheck = ballCheck }
     private val ballStep = BallStep(ball, keepLooking = !resetAfterCall)
     private val camera = focalFw?.let { CameraIntrinsics(it, "lens calibration") } ?: CameraIntrinsics(ASSUMED_FOCAL_FW, "assumed", assumed = true)
     private val still = FrameMotion(0f, 0f, 1f, 0f, 30, 32)

@@ -151,5 +151,13 @@ data class VisionDiagnostics(
     val deflickeredFrames: Int = 0,
     /** The last frame's motion floor in grey levels: 12 by day, higher on a noisy night sensor. */
     val motionFloor: Double = 12.0,
+    /** Candidates the trained detector scored (0 unless switched on: [BallCheck]). */
+    val aiScored: Int = 0,
+    /** ...of which it called a ball. */
+    val aiBalls: Int = 0,
+    /** Tracks it kept from becoming "the ball". */
+    val aiVetoed: Int = 0,
+    /** Its average time per candidate, crop and inference. */
+    val aiAverageMs: Double = 0.0,
 )
 

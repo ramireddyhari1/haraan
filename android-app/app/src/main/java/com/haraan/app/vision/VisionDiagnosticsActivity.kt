@@ -15,7 +15,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -57,8 +62,14 @@ class VisionDiagnosticsActivity : ComponentActivity() {
             finish()
             return
         }
-        val report = runDiagnostics()
-        setContent { DiagnosticsScreen(report) }
+        val report = runDiagnostics() + ("Ball detector v1" to BallCheck.selfTest(this))
+        setContent {
+            var aiOn by remember { mutableStateOf(BallCheck.isOn(this)) }
+            DiagnosticsScreen(report, aiOn) { on ->
+                BallCheck.setOn(this, on)
+                aiOn = BallCheck.isOn(this) && BallCheck.installed != null
+            }
+        }
     }
 
     /**
@@ -228,7 +239,7 @@ class VisionDiagnosticsActivity : ComponentActivity() {
 }
 
 @Composable
-private fun DiagnosticsScreen(report: List<Pair<String, String>>) {
+private fun DiagnosticsScreen(report: List<Pair<String, String>>, aiOn: Boolean, onAi: (Boolean) -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
@@ -251,6 +262,20 @@ private fun DiagnosticsScreen(report: List<Pair<String, String>>) {
             fontSize = 12.sp,
         )
         Spacer(Modifier.height(18.dp))
+
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("AI ball check", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "The trained detector scores the tracker's candidates and keeps a track it calls " +
+                        "\"not a ball\" from becoming the ball. Recorded videos only (Track-a-clip, vision replay); live tracking and bowling sessions never use it.",
+                    color = Color.White.copy(alpha = 0.5f),
+                    fontSize = 11.sp,
+                )
+            }
+            Switch(checked = aiOn, onCheckedChange = onAi)
+        }
+        Spacer(Modifier.height(12.dp))
 
         report.forEach { (label, value) ->
             Row(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {

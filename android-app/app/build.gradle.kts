@@ -181,6 +181,11 @@ dependencies {
   // ML Kit Pose Detection (fast real-time on-device skeleton tracking)
   implementation("com.google.mlkit:pose-detection:18.0.0-beta5")
 
+  // The trained ball detector (scripts/ball-detector), DEBUG BUILDS ONLY while it is being
+  // proven on real sessions: the runtime and the model live in src/debug, the tracker in main
+  // only sees the BallCheck interface, so the Play build carries none of it.
+  debugImplementation("com.google.ai.edge.litert:litert:1.0.1")
+
   // CameraX — a paired phone acting as a match camera records short clips around a
   // delivery. video + view only; no image analysis pipeline is pulled in, because
   // nothing on-device is analysing frames.
