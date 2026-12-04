@@ -54,7 +54,7 @@ final class GoogleWebAuthController extends Controller
             ['email' => $email],
             [
                 'name' => trim((string) ($claims['name'] ?? '')) ?: Str::before($email, '@'),
-                'avatar' => (string) ($claims['picture'] ?? '') ?: null,
+                'avatar' => \App\Support\GooglePhoto::sized((string) ($claims['picture'] ?? '')),
                 'password' => bcrypt(Str::random(32)),
                 'role' => 'user',
                 'status' => 'active',
@@ -67,7 +67,7 @@ final class GoogleWebAuthController extends Controller
             $fill['name'] = (string) $claims['name'];
         }
         if (blank($user->avatar) && ! blank($claims['picture'] ?? null)) {
-            $fill['avatar'] = (string) $claims['picture'];
+            $fill['avatar'] = \App\Support\GooglePhoto::sized((string) $claims['picture']);
         }
         if ($fill !== []) {
             $user->fill($fill)->save();
