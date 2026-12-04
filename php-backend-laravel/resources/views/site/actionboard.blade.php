@@ -280,21 +280,16 @@
             </div>
         </div>
         <div class="mab__head">
-            <span class="mab__logo" role="img" aria-label="Haraan"></span>
+            <span class="mab__brand"><span class="mab__logo" role="img" aria-label="Haraan"></span><span class="mab__beta">BETA</span></span>
             <a class="mab__search" href="/search" aria-label="Search">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><line x1="20" y1="20" x2="16.2" y2="16.2"></line></svg>
-                <span>Search matches, players…</span>
+                <span>Search players</span>
             </a>
             {{-- App-only actions (join-by-code / create) are removed from the mobile
                  web bar; the one CTA left is "get the app". --}}
             <a class="mab__get" href="https://play.google.com/store/apps/details?id=com.haraan.app" target="_blank" rel="noopener" aria-label="Get the Haraan app on Google Play">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path fill="#60A5FA" d="M4.1 1.9 14.6 12 4.1 22.1c-.4-.2-.7-.7-.7-1.3V3.2c0-.6.3-1.1.7-1.3z"/>
-                    <path fill="#3DDCFF" d="M17.7 9.1 5.6 2l9 8.7z"/>
-                    <path fill="#FFC933" d="m14.6 12 3.1-2.9 3 1.7c1 .6 1 1.9 0 2.4l-3 1.7z"/>
-                    <path fill="#FF5C6C" d="m14.6 12-9 10 12.1-7.1z"/>
-                </svg>
-                <span>Get the app</span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5.2 2.6c-.4.2-.6.7-.6 1.2v16.4c0 .5.2 1 .6 1.2l9.3-9.4zm10.4 8.3 2.5-2.5-10.9-6.2zm0 2.2-8.4 8.7 10.9-6.2zm1.2-1.1 2.8-2.8 1.6.9c.9.5.9 1.4 0 1.9l-1.6.9z"/></svg>
+                <span>Get app</span>
             </a>
         </div>
 
@@ -302,17 +297,17 @@
         <div class="mab__tabs" role="tablist">
             <button class="mab__tab is-on" role="tab" data-i="0" onclick="mabTab(0)">
                 <span class="mab__tabic">
-                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"></path></svg>
+                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-2.5-3.5 7-4.5-7-4.5v9z"></path></svg>
                     <span class="mab__pulse"></span>
                 </span>
                 Live
             </button>
             <button class="mab__tab" role="tab" data-i="1" onclick="mabTab(1)">
-                <span class="mab__tabic"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-2 15-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8z"></path></svg></span>
+                <span class="mab__tabic"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm4.59-12.42L10 14.17l-2.59-2.58L6 13l4 4 8-8z"></path></svg></span>
                 Finished
             </button>
             <button class="mab__tab" role="tab" data-i="2" onclick="mabTab(2)">
-                <span class="mab__tabic"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M17 12h-5v5h5v-5zM16 1v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2h-1V1h-2zm3 18H5V8h14v11z"></path></svg></span>
+                <span class="mab__tabic"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10zm0-12H5V6h14v2zm-7 5h5v5h-5z"></path></svg></span>
                 Scheduled
             </button>
             <button class="mab__tab" role="tab" data-i="3" onclick="mabTab(3)">
@@ -320,7 +315,7 @@
                 District
             </button>
             <button class="mab__tab" role="tab" data-i="4" onclick="mabTab(4)">
-                <span class="mab__tabic"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 2 7v2h20V7L12 2zM4 11v6h3v-6H4zm6.5 0v6h3v-6h-3zM17 11v6h3v-6h-3zM2 21h20v-2H2v2z"></path></svg></span>
+                <span class="mab__tabic"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6.5 10h-2v7h2v-7zm6 0h-2v7h2v-7zm8.5 9H2v2h19v-2zm-2.5-9h-2v7h2v-7zm-7-6.74L16.71 6H6.29l5.21-2.74m0-2.26L2 6v2h19V6l-9.5-5z"></path></svg></span>
                 State
             </button>
             <span class="mab__ind" id="mabInd"></span>
@@ -610,7 +605,8 @@ main.container {
     .mab__ind {
         position: absolute; bottom: 0; left: 0; width: 10%; height: 2.5px;
         background: #2563EB; border-radius: 2px 2px 0 0;
-        transform: translateX(50%); /* centred in slot 0 at rest: (20% − 10%)/2 = 5% of track = 50% of self */
+        /* centred in slot i: slot 20%, indicator 10% → offset = 200%·i + 50% of self */
+        transform: translateX(calc(var(--i, 0) * 200% + 50%));
         transition: transform .3s cubic-bezier(.2, 0, 0, 1);
     }
     .mab__tabs::after {
@@ -936,6 +932,64 @@ main.container {
    head row steps aside), the tabs and chips sit in a sticky band at container
    width, and the cards flow into a grid instead of one phone column. Every
    card, empty state, podium and list is the phone's own piece. */
+/* ── Phone header = the app's CrexHeaderSection + CrexTabsSection (2026-12-04) ──
+   Header and board strip sit on a soft blue wash (#D9E8FF → #EDF4FF); the selected
+   tab is a raised card cut from the page colour, sliding between slots, so the tab
+   and the feed below read as one sheet. Desktop keeps its own band. */
+@media (max-width: 720px) {
+    .mab__bar {
+        padding: 12px 12px 0;
+        background: linear-gradient(#D9E8FF, #EDF4FF 150px);
+    }
+    .mab.is-board .mab__bar { background: linear-gradient(#D9E8FF, #EDF4FF 150px); }
+    .mab__head { gap: 10px; padding: 6px 4px 10px; }
+    .mab__brand { display: inline-flex; align-items: flex-start; gap: 4px; flex: 0 0 auto; }
+    .mab__logo { width: 30px; height: 30px; }
+    .mab__beta {
+        margin-top: -1px; padding: 1px 4px; border-radius: 4px;
+        background: rgba(37, 99, 235, .12); color: #2563EB;
+        font-size: 8px; font-weight: 800; letter-spacing: .5px; line-height: 12px;
+    }
+    .mab__search {
+        height: 38px; border-radius: 12px; padding: 0 12px; gap: 8px;
+        background: #fff; border: 1px solid #E5E7EB; color: #64748B; font-size: 13.5px;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, .08);
+    }
+    .mab__search:hover { background: #fff; }
+    .mab__search svg { width: 17px; height: 17px; }
+    .mab__get {
+        margin-left: 2px; height: 38px; border-radius: 22px; padding: 0 14px 0 12px; gap: 5px;
+        background: #2563EB; color: #fff; font-size: 13.5px; font-weight: 700;
+        box-shadow: 0 3px 8px rgba(37, 99, 235, .32), 0 1px 2px rgba(15, 23, 42, .12);
+        transition: transform .1s ease, box-shadow .1s ease;
+    }
+    .mab__get:active { transform: translateY(1px); box-shadow: 0 1px 2px rgba(37, 99, 235, .3); }
+    .mab__get svg { width: 15px; height: 15px; }
+
+    .mab__tabs { margin-top: 14px; height: 64px; }
+    .mab__tabs::after { display: none; }
+    .mab__tab {
+        position: relative; z-index: 1; justify-content: flex-start; gap: 5px;
+        padding: 10px 0 0; font-size: 11px; font-weight: 500; color: #1E293B; white-space: nowrap;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .mab__tab.is-on { color: #2563EB; font-weight: 700; }
+    .mab__tabic, .mab__tabic svg { width: 22px; height: 22px; }
+    .mab__pulse { top: -2px; right: -3px; animation-duration: 1.5s; }
+    /* The raised card: page-coloured, hairline on the sides and top only, its open
+       bottom flowing into the feed. One card slides (300ms emphasized), not five blinking. */
+    .mab__ind {
+        top: 0; bottom: -1px; width: 20%; height: auto; z-index: 0;
+        background: #F5F5F5; border: 1px solid #C7D7F0; border-bottom: 0; border-radius: 14px 14px 0 0;
+        transform: translateX(calc(var(--i, 0) * 100%));
+        transition: transform .3s cubic-bezier(.2, 0, 0, 1), background .25s ease;
+    }
+    .mab.is-board .mab__ind { background: #EBEBF0; }
+    /* Chips sit on the page below the wash, like the app's. */
+    .mab__sports { margin: 0 -12px; padding: 10px 16px 8px; background: #F5F5F5; }
+    .mab.is-board .mab__sports { background: #EBEBF0; }
+}
+
 @media (min-width: 721px) {
     .mab { min-height: 0; max-width: none; padding-bottom: 56px; }
     .mab__head, .mab__nav { display: none !important; }
@@ -1042,8 +1096,7 @@ main.container {
             document.getElementById('mabPanel' + p).classList.toggle('is-on', p === i);
         }
         // Indicator is 10% wide; each slot 20% → offset = slot*i + (slot-ind)/2.
-        var ind = document.getElementById('mabInd');
-        ind.style.transform = 'translateX(' + (i * 200 + 50) + '%)';
+        document.getElementById('mabInd').parentNode.style.setProperty('--i', i);
         // District/State sit on the app's cooler board background (T.BgPage).
         mab.classList.toggle('is-board', i >= 3);
         if (i >= 3) mabCountUp();
