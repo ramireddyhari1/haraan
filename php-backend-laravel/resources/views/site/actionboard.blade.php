@@ -346,7 +346,7 @@
         {{-- ── TAB 0: LIVE — in progress, and what is coming up ───────── --}}
         <div class="mab__panel is-on" id="mabPanel0">
             <div class="mab__ltitle" @if ($abLiveRows->isEmpty()) hidden @endif>
-                <span class="mab__ldot"></span><span class="mab__ltxt">Matches near you</span><span class="mab__lsee">See all</span>
+                <span class="mab__ldot"></span><span class="mab__ltxt">Matches near you</span>
             </div>
             <div class="mab__group">
                 @foreach ($abLiveRows as $m)
@@ -371,7 +371,7 @@
         {{-- ── TAB 1: FINISHED — results, from the SAME feed the Live tab reads ── --}}
         <div class="mab__panel" id="mabPanel1">
             <div class="mab__ltitle" @if ($abFinishedRows->isEmpty()) hidden @endif>
-                <span class="mab__ldot"></span><span class="mab__ltxt">Recent results</span><span class="mab__lsee">See all</span>
+                <span class="mab__ldot"></span><span class="mab__ltxt">Recent results</span>
             </div>
             <div class="mab__group">
                 @foreach ($abFinishedRows as $m)
@@ -780,39 +780,49 @@ main.container {
     .mab__mstat b { display: block; font-size: 13px; font-weight: 800; color: #1D4ED8; }
     .mab__mstat span { display: block; margin-top: 3px; font-size: 11px; line-height: 15px; color: #94A3B8; }
 
-    /* ── Match card, sharpened (2026-10-21) ─────────────────────────────────
-       Same layout as before (codes, score column, status column on the right).
-       Sharpness comes from edges and contrast, not new parts: the Pulse cards'
-       fine blue edge, a tight contact shadow instead of a soft blur, crisper
-       hairlines, and dimmed text that is still legible (#B0BAC8 read as blur).
-       A press sinks the card 1px and closes its shadow. */
-    .mab__group { gap: 12px; }
+    /* ── Match card = the app's MatchGroup + MatchLiveContent (2026-12-04) ──
+       White card, no coloured outline: a two-tone bevel edge (light top, darker
+       bottom) and a wide soft float + tight contact shadow (premiumCardShadow).
+       The format moved off the meta line into the status column, under a sport
+       badge, and LIVE breathes in red — the same red as the beacon. */
+    .mab__group { gap: 10px; }
     .mab__match {
-        border: 1.5px solid #2563EB; border-radius: 14px;
-        box-shadow: 0 1px 2px rgba(15, 23, 42, .08), 0 8px 18px -12px rgba(37, 99, 235, .5);
-        transition: transform .1s ease, box-shadow .12s ease;
+        border: 1px solid #D9DFEA; border-top-color: #F3F6FA; border-radius: 14px;
+        box-shadow: 0 10px 22px -10px rgba(15, 23, 42, .16), 0 1px 3px rgba(15, 23, 42, .10);
+        transition: transform .14s cubic-bezier(.3, .7, .4, 1), box-shadow .14s;
         -webkit-tap-highlight-color: transparent;
     }
-    .mab__match:active { transform: translateY(1px); box-shadow: 0 1px 1px rgba(15, 23, 42, .1); transition: transform .08s ease, box-shadow .08s ease; }
-    .mab__match.is-done { border-color: #BFD0F3; box-shadow: 0 1px 2px rgba(15, 23, 42, .07), 0 6px 14px -12px rgba(15, 23, 42, .35); }
-    .mab__mctx { padding: 10px 14px; }
-    .mab__mlive { font-weight: 800; letter-spacing: .08em; }
-    .mab__msched { font-weight: 800; letter-spacing: .08em; color: #64748B; }
-    .mab__mcomp { font-weight: 800; letter-spacing: .06em; }
-    .mab__mloc, .mab__mkm { color: #8592A6; }
-    .mab__hair { background: #E8EDF4; }
-    .mab__tlogo { box-shadow: 0 1px 2px rgba(15, 23, 42, .1); }
-    .mab__tlogo.is-dim { opacity: .55; }
-    .mab__tname { letter-spacing: -.01em; }
-    .mab__tname.is-dim, .mab__tscore.is-dim { color: #8592A6; }
-    .mab__tscore { font-size: 19px; letter-spacing: -.02em; }
-    .mab__tscore.is-bat { font-weight: 800; color: #0B1220; }
-    .mab__tscore small { font-size: 11px; font-weight: 600; letter-spacing: 0; color: #94A3B8; }
-    .mab__tyet { font-weight: 600; color: #94A3B8; }
-    .mab__vdiv { background: #E8EDF4; }
-    .mab__mstat b { font-size: 12.5px; letter-spacing: .02em; }
-    .mab__mstat span { color: #64748B; font-weight: 500; }
-    /* A finished match's right column carries its result line — ink, not "live" blue. */
+    .mab__match:active { transform: scale(.98); }
+    .mab__mctx { padding: 9px 14px; }
+    .mab__mfill { flex: 1; }
+    .mab__mwhere {
+        flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 3px;
+        font-size: 11px; white-space: nowrap; color: #94A3B8;
+    }
+    .mab__mwhere svg { width: 12px; height: 12px; flex: 0 0 auto; }
+    .mab__mwhere .mab__mloc { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #94A3B8; }
+    .mab__mwhere .mab__mkm { flex: 0 0 auto; color: #475569; font-weight: 600; white-space: pre; }
+    .mab__you { margin-left: 0; }
+    .mab__hair { background: #F0F2F5; }
+    .mab__tname.is-dim, .mab__tscore.is-dim { color: #B0BAC8; }
+    .mab__tscore { font-size: 18px; letter-spacing: -.5px; }
+    .mab__tscore.is-bat { font-weight: 800; color: #0F172A; }
+    .mab__tscore small { font-size: 11px; font-weight: 400; color: #B0BAC8; letter-spacing: 0; }
+    .mab__mstat { width: 100px; display: flex; flex-direction: column; align-items: center; }
+    .mab__mstat .mab__msport {
+        display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
+        margin: 0; padding: 4px 8px; border-radius: 999px; background: #fff; border: 1px solid #E5E7EB;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, .08);
+        font-size: 9px; font-weight: 800; letter-spacing: .5px; color: #0F172A; white-space: nowrap;
+    }
+    .mab__mstat .mab__msport svg { width: 12px; height: 12px; color: #2563EB; flex: 0 0 auto; }
+    .mab__mstat b { margin-top: 8px; font-size: 13px; font-weight: 800; letter-spacing: -.1px; color: #475569; }
+    .mab__mstat b.is-live { color: #E11D2A; animation: mab-live-breathe 2s ease-in-out infinite; }
+    .mab__mstat b.is-sched { color: #2563EB; }
+    .mab__mstat span:not(.mab__msport) { margin-top: 3px; font-size: 11px; line-height: 15px; color: #94A3B8; }
+    @keyframes mab-live-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+    @media (prefers-reduced-motion: reduce) { .mab__mstat b.is-live { animation: none; } }
+    /* A finished match's right column carries its result line — ink, clamped. */
     .mab__match.is-done .mab__mstat b {
         color: #0F172A; font-size: 12px; line-height: 1.3; letter-spacing: 0;
         display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
@@ -978,7 +988,7 @@ main.container {
     .mab__lsee { display: none; } /* the whole list is already on screen */
     .mab__group { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 18px; margin-bottom: 18px; }
     .mab__match { transition: transform .16s cubic-bezier(.2, .7, .3, 1), box-shadow .16s; }
-    .mab__match:hover { transform: translateY(-3px); box-shadow: 0 1px 2px rgba(15, 23, 42, .08), 0 16px 28px -16px rgba(37, 99, 235, .55); }
+    .mab__match:hover { transform: translateY(-3px); box-shadow: 0 18px 30px -14px rgba(15, 23, 42, .22), 0 1px 3px rgba(15, 23, 42, .10); }
     .mabs__card { transition: transform .16s cubic-bezier(.2, .7, .3, 1); }
     .mabs__card:hover { transform: translateY(-2px); }
     .mab__nil { max-width: 620px; margin: 24px auto 0; padding: 18px 18px 24px; }

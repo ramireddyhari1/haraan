@@ -19,6 +19,17 @@
     $yet2 = ($m['isCricket'] ?? true) && $abYetToBat($s2, $o2);
     $place = $m['locality'] !== '' ? $m['locality'] : (strcasecmp($m['venue'], 'Custom Match') !== 0 ? $m['venue'] : '');
     $loc = implode(' · ', array_filter([$place, $m['district']]));
+    // The app's SportBadge + matchFormatLabel: name the sport on the card, and under it
+    // only what the badge doesn't already say ("20 Over Match" → "20 overs"; "Football"
+    // under a FOOTBALL badge is dropped).
+    $sportKey = strtolower((string) ($m['sport'] ?? 'cricket'));
+    $sportName = collect($abSports ?? [])->firstWhere(0, $sportKey)[1] ?? ucfirst(str_replace('_', ' ', $sportKey));
+    $comp = trim((string) ($m['competition'] ?? ''));
+    $fmt = strcasecmp($comp, $sportName) === 0 ? ''
+        : (preg_match('/^(\d+)\s*over/i', $comp, $hit) ? $hit[1] . ' overs' : $comp);
+    $isDone = (bool) ($m['isFinished'] ?? false);
+    $statusLine = $m['isLive'] ? 'LIVE' : ($m['status'] !== '' ? $m['status'] : 'Scheduled');
+    $statusTone = $m['isLive'] ? 'is-live' : (strcasecmp($statusLine, 'Scheduled') === 0 ? 'is-sched' : '');
 @endphp
 <a class="mab__match{{ ($m['isFinished'] ?? false) ? ' is-done' : '' }}" data-sport="{{ $m['sport'] ?? 'cricket' }}" href="{{ route('site.gamehub.actionboard.match', ['id' => $m['id']]) }}">
     <div class="mab__mctx">
@@ -36,19 +47,18 @@
                  crowded out the format and the place. --}}
             <span class="mab__msched">{{ ($m['isFinished'] ?? false) ? 'RESULT' : strtoupper($m['status'] ?: 'SCHEDULED') }}</span>
         @endif
-        <span class="mab__mdot"></span>
-        <span class="mab__mcomp">{{ strtoupper($m['competition'] !== '' ? $m['competition'] : 'Match') }}</span>
-        @if ($loc !== '')
+        {{-- Place + district yield (ellipsis); the measured distance never does — it is
+             the one thing on this line that decides whether to walk over. --}}
+        @php $km = $m['distanceKm'] ?? null; @endphp
+        @if ($loc !== '' || $km !== null)
             <span class="mab__mdot"></span>
-            <span class="mab__mloc">
+            <span class="mab__mwhere">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z"></path><circle cx="12" cy="10" r="2.5"></circle></svg>
-                {{ $loc }}
+                @if ($loc !== '')<span class="mab__mloc">{{ $loc }}</span>@endif
+                @if ($km !== null)<span class="mab__mkm">{{ $loc !== '' ? ' · ' : '' }}{{ $km < 1 ? 'under 1 km' : number_format($km, 1) . ' km' }}</span>@endif
             </span>
-        @endif
-        {{-- Only ever a measured distance — never a guess. --}}
-        @if (($m['distanceKm'] ?? null) !== null)
-            <span class="mab__mdot"></span>
-            <span class="mab__mkm">{{ $m['distanceKm'] < 1 ? 'Under 1 km' : $m['distanceKm'] . ' km' }}</span>
+        @else
+            <span class="mab__mfill"></span>
         @endif
         @if ($m['isMine'])
             <span class="mab__you">
@@ -77,8 +87,9 @@
         </div>
         <div class="mab__vdiv"></div>
         <div class="mab__mstat">
-            <b>{{ $m['isLive'] ? 'LIVE' : ($m['status'] !== '' ? $m['status'] : 'Scheduled') }}</b>
-            <span>{{ $m['competition'] }}</span>
+            <span class="mab__msport">{!! $abSportSvg($sportKey) !!}{{ strtoupper($sportName) }}</span>
+            <b class="{{ $statusTone }}">{{ $statusLine }}</b>
+            @if ($fmt !== '')<span>{{ $fmt }}</span>@endif
         </div>
     </div>
 </a>
