@@ -117,12 +117,6 @@
             .mfoot .mfoot__play svg { width: 22px; height: 22px; flex-shrink: 0; }
             .mfoot .mfoot__play small { display: block; font-size: 9px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: #AEB6C4; }
             .mfoot .mfoot__play b { display: block; font-size: 14.5px; font-weight: 700; line-height: 1.2; }
-            .mfoot .mfoot__apk {
-                display: inline-flex; align-items: center; gap: 7px;
-                font-size: 12.5px; font-weight: 700; color: rgba(231, 236, 244, .75);
-                text-decoration: none;
-            }
-            .mfoot .mfoot__apk:hover { color: #fff; }
             .mfoot .mfoot__cols {
                 display: grid;
                 grid-template-columns: repeat(4, 1fr);
@@ -181,8 +175,6 @@
         footer.mfoot .mfoot__cta-copy p { color: #64748B; }
         /* The Google Play badge stays black — it's Google's badge, not our button. */
         footer.mfoot .mfoot__play { border-color: #000; box-shadow: 0 2px 6px -2px rgba(15, 23, 42, .35); }
-        footer.mfoot .mfoot__apk { color: #1E3A8A; }
-        footer.mfoot .mfoot__apk:hover { color: #2563EB; }
         footer.mfoot .mfoot__col h4 { color: #94A3B8; }
         footer.mfoot .mfoot__col a { color: #334155; }
         footer.mfoot .mfoot__col a:hover { color: #2563EB; }
@@ -191,6 +183,24 @@
         footer.mfoot .mfoot__tag { color: #94A3B8; }
         footer.mfoot .mfoot__meta small { color: #94A3B8; }
         footer.mfoot .mfoot__made { color: #64748B; }
+
+        /* "Made with love in Andhra Pradesh" — a quiet watermark on the page itself,
+           just above the footer, not inside it. Big type in a faint ink, so it reads
+           as a signature in the background; only the heart carries colour. */
+        .mwmark {
+            box-sizing: border-box; max-width: 1140px; margin: 0 auto; padding: 48px 20px 0;
+            font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+            font-size: clamp(38px, 10.5vw, 96px); font-weight: 800; line-height: .98;
+            letter-spacing: -.045em; color: rgba(15, 23, 42, .11);
+            user-select: none; pointer-events: none;
+        }
+        .mwmark span { display: block; }
+        .mwmark svg { display: inline-block; width: .82em; height: .82em; margin: 0 .04em; vertical-align: -.1em; }
+        .mwmark svg path { fill: #E11D48; opacity: .78; }
+        @media (min-width: 721px) {
+            .mwmark { padding: 72px 32px 0; }
+            .mwmark + footer.mfoot { margin-top: 28px; }
+        }
 
         /* Focused checkout: the booking review + payment pages hide the whole site
            header (greeting, search, section tabs) so nothing competes with the order.
@@ -527,6 +537,10 @@
             : 'Book faster, discover events near you, and keep your tickets in your pocket.';
         $footTag   = $footIsHub ? 'Play. Compete. Climb.' : 'Discover. Book. Play.';
     @endphp
+    <div class="mwmark" role="note" aria-label="Made with love in Andhra Pradesh">
+        <span>Made with <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.2c-.3 0-.6-.1-.8-.3C5.4 15.9 2 12.7 2 8.6 2 5.6 4.3 3.3 7.2 3.3c1.9 0 3.6 1 4.8 2.6 1.2-1.6 2.9-2.6 4.8-2.6 2.9 0 5.2 2.3 5.2 5.3 0 4.1-3.4 7.3-9.2 12.3-.2.2-.5.3-.8.3z"/></svg></span>
+        <span>in Andhra Pradesh</span>
+    </div>
     <footer class="mfoot" role="contentinfo">
         <span class="mfoot__accent" aria-hidden="true"></span>
         <div class="mfoot__inner">
@@ -544,10 +558,6 @@
                             <path fill="#FF5C6C" d="m14.6 12-9 10 12.1-7.1z"/>
                         </svg>
                         <span><small>GET IT ON</small><b>Google Play</b></span>
-                    </a>
-                    <a class="mfoot__apk" href="/haraan.apk">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                        Download APK
                     </a>
                 </div>
             </div>
