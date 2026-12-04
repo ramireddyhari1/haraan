@@ -198,6 +198,9 @@ class MatchDetailsViewModel : ViewModel() {
             mvp = mvp(o.optJSONArray("mvp")),
             startLabel = o.optName("startLabel"),
             startIsScheduled = o.optBoolean("startIsScheduled", false),
+            paused = o.optJSONObject("paused")?.let {
+                MatchPause(it.optName("reason").ifBlank { "Play stopped" }, it.optLong("at", 0L))
+            },
         )
     }
 

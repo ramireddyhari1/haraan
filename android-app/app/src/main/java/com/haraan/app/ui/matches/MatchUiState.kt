@@ -11,6 +11,8 @@ data class BowlerStats(val wickets: Int, val runs: Int, val balls: Int) {
 data class Partnership(val runs: Int, val balls: Int)
 data class LastWicket(val name: String, val runs: Int, val balls: Int)
 data class RecentOver(val label: String, val runs: Int, val balls: List<String>)
+/** The scorer stopped play without ending the match. [atMs] is epoch ms, 0 if unknown. */
+data class MatchPause(val reason: String, val atMs: Long)
 
 // ── Full per-innings scorecard, replayed from the ball-by-ball log on the backend ──
 data class ScorecardBatter(
@@ -228,6 +230,8 @@ data class MatchUiState(
     val startLabel: String = "",
     /** True when [startLabel] is a time the creator SET, false when it is when they began. */
     val startIsScheduled: Boolean = false,
+    /** Play stopped by the scorer (rain, bad light…) on a match that is still live. */
+    val paused: MatchPause? = null,
 
     // ── Live-scoring (ScoringWorkstation) state ──
     // 1 = team1 batting/chasing, 2 = team2. Drives which squad/colour the keypad uses.

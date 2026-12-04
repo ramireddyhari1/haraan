@@ -644,6 +644,9 @@ class LiveMatchController extends Controller
                 MemberFeature::MATCHES_SHOT_TYPES,
             ),
             'scoreBlocked' => $scoreBlocked,
+            // Play stopped (rain, bad light…) without ending the match. The scorer sets
+            // sport_state.paused = {reason, at}; viewers show it in place of the live feel.
+            'paused' => $this->pausedState($match),
             'isPrivate' => (bool) $match->is_private,
             'joinCode' => (string) ($match->join_code ?? ''),
             // Squads carry each member's photo where the entry is linked to an account, so
@@ -1698,6 +1701,27 @@ class LiveMatchController extends Controller
 
     /** The match whose squads resolve a fielder's name inside dismissalText(). */
     private ?LiveMatch $matchForDismissals = null;
+
+    /**
+     * A live match the scorer has paused: `{reason, at}` (at = epoch ms), else null. Only
+     * while the match is still live — a finished match is never "paused".
+     */
+    private function pausedState(LiveMatch $match): ?array
+    {
+        if (strtolower((string) $match->status) !== 'live') {
+            return null;
+        }
+        $p = is_array($match->sport_state) ? ($match->sport_state['paused'] ?? null) : null;
+        if (! is_array($p)) {
+            return null;
+        }
+        $reason = mb_substr(trim((string) ($p['reason'] ?? '')), 0, 60);
+
+        return [
+            'reason' => $reason !== '' ? $reason : 'Play stopped',
+            'at' => (int) ($p['at'] ?? 0),
+        ];
+    }
 
     /** Make a stored logo path absolute so the app can load it directly. */
     private function absoluteLogo(?string $logo): string

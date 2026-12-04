@@ -85,7 +85,7 @@ fun MatchHeader(
                 )
                 if (state.isLive) {
                     Spacer(Modifier.width(8.dp))
-                    LivePill()
+                    if (state.paused != null) PausedPill() else LivePill()
                     // Only while live, and only once the server has actually counted
                     // somebody — an empty eye next to a live badge reads as "nobody cares".
                     if (watching > 0) {
@@ -134,8 +134,65 @@ fun MatchHeader(
         // Hairline separating the bar from the hero
         Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFEAEEF3)))
 
+        // Play stopped: say why, in the scorer's own words, right above the score.
+        val pause = state.paused
+        if (state.isLive && pause != null) PausedStrip(pause)
+
         // Live score hero
         LiveScoreCard(state = state)
+    }
+}
+
+private val PauseInk = Color(0xFF92400E)
+private val PauseTint = Color(0xFFFEF3C7)
+
+/** Still, not pulsing: nothing is happening on the field. */
+@Composable
+private fun PausedPill() {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(7.dp))
+            .background(PauseTint)
+            .padding(horizontal = 7.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        // Two bars — the pause mark, drawn, not an icon tile.
+        Row(horizontalArrangement = Arrangement.spacedBy(1.5.dp)) {
+            Box(Modifier.size(width = 2.dp, height = 7.dp).background(PauseInk))
+            Box(Modifier.size(width = 2.dp, height = 7.dp).background(PauseInk))
+        }
+        Text("PAUSED", color = PauseInk, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp)
+    }
+}
+
+@Composable
+private fun PausedStrip(pause: MatchPause) {
+    val since = if (pause.atMs > 0) {
+        java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(pause.atMs))
+    } else null
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFFFFFBEB))
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(3.dp).height(30.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFFF59E0B)))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                "Play stopped · ${pause.reason}",
+                color = PauseInk, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                if (since != null) "Since $since · score resumes here when play restarts"
+                else "Score resumes here when play restarts",
+                color = Color(0xFFA16207), fontSize = 12.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

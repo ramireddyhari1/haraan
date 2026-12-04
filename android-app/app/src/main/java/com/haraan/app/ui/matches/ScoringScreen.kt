@@ -34,6 +34,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Add
@@ -327,6 +329,22 @@ fun ScoringScreen(
                 if (!openRewards()) onBack()
             }
         },
+        initialPause = data.paused,
+        onSetPause = { reason, done ->
+            scope.launch {
+                val token = scoringToken()
+                if (token == null) { done(false); return@launch }
+                persistLock.withLock { }
+                val payload = JSONObject().put(
+                    "paused",
+                    if (reason == null) JSONObject.NULL
+                    else JSONObject().put("reason", reason).put("at", System.currentTimeMillis()),
+                )
+                val ok = repo.updateSportState(token, matchId, payload)
+                done(ok)
+                if (!ok) Toast.makeText(ctx, "Couldn't reach the server — try again.", Toast.LENGTH_LONG).show()
+            }
+        },
         alreadyStarted = data.isLive,
         initialInnings = data.innings,
         initialFirstInningsTotal = initialFirstInningsTotal,
@@ -566,10 +584,16 @@ private fun ScorerLoaded(
      * [done] reports whether the server took it.
      */
     onEndMatch: (outcome: String, done: (Boolean) -> Unit) -> Unit = { _, done -> done(false) },
+    /** Paused when the scorer opened (rain etc.), from the server. */
+    initialPause: MatchPause? = null,
+    /** Stop play with a reason, or resume with null. [done] reports whether the server took it. */
+    onSetPause: (reason: String?, done: (Boolean) -> Unit) -> Unit = { _, done -> done(false) },
 ) {
     val ctx = LocalContext.current
     var showEndMatch by remember { mutableStateOf(false) }
     var ending by remember { mutableStateOf(false) }
+    var pause by remember { mutableStateOf(initialPause) }
+    var pauseBusy by remember { mutableStateOf(false) }
     var state by remember { mutableStateOf(seed) }
     var history by remember { mutableStateOf(listOf<ScorerState>()) }
     // Between balls the keypad steps aside for BALL / UNDO. BALL tells viewers the bowler
@@ -940,19 +964,49 @@ private fun ScorerLoaded(
                 append(" · 1st innings")
             }
         }
-        EndMatchDialog(
+        StopPlaySheet(
             team1 = state.team1Name.ifBlank { state.team1Code.ifBlank { "Team 1" } },
             team2 = state.team2Name.ifBlank { state.team2Code.ifBlank { "Team 2" } },
             situation = situation,
-            ending = ending,
-            onDismiss = { if (!ending) showEndMatch = false },
-            onConfirm = { outcome ->
+            // Already paused: the sheet was opened from "End match" on the paused panel.
+            canPause = pause == null,
+            busy = ending || pauseBusy,
+            onDismiss = { if (!ending && !pauseBusy) showEndMatch = false },
+            onPause = { reason ->
+                pauseBusy = true
+                onSetPause(reason) { ok ->
+                    pauseBusy = false
+                    if (ok) {
+                        pause = MatchPause(reason, System.currentTimeMillis())
+                        showEndMatch = false
+                    }
+                }
+            },
+            onEnd = { outcome ->
                 ending = true
                 onEndMatch(outcome) { ok ->
                     ending = false
                     if (ok) showEndMatch = false
                 }
             },
+        )
+    }
+
+    // Play stopped: the keypad is covered until the scorer resumes (or ends it).
+    val currentPause = pause
+    if (currentPause != null && !showEndMatch) {
+        PausedSheet(
+            pause = currentPause,
+            busy = pauseBusy,
+            onResume = {
+                pauseBusy = true
+                onSetPause(null) { ok ->
+                    pauseBusy = false
+                    if (ok) pause = null
+                }
+            },
+            onStopOptions = { showEndMatch = true },
+            onBack = onBack,
         )
     }
 
@@ -982,7 +1036,7 @@ private fun ScorerLoaded(
             // End the match early — rain, light, people leaving. Without it a cut-short game
             // sat Live until the server abandoned it, and an abandoned game counts for no one.
             if (!matchOver) {
-                ScCircleIcon(Icons.Outlined.Flag, "End match") { showEndMatch = true }
+                ScCircleIcon(Icons.Outlined.Flag, "Stop play") { showEndMatch = true }
                 Spacer(Modifier.width(10.dp))
             }
             // Live commentary (Hero): the scorer's voice to everyone on the match screen.
@@ -2294,132 +2348,352 @@ private fun ChangeBatterConfirm(
 
 // Wicket → how was the batter out? Drives the correct scorecard notation (b / c b / lbw…).
 /**
- * Ending a cricket match before it finished itself. The scorer picks how it ended; "No
- * result" leads because it is what a game cut short usually IS, and it is the honest pick
- * when nobody can say who would have won. Every choice keeps everyone's runs and wickets —
- * the dialog says so, because that is the reason to end a match rather than walk away.
+ * The flag in the scorer's header: stop play. Two different things live behind it, and the
+ * sheet keeps them apart:
+ *  - Pause — rain, bad light, a drinks break. The match stays live; viewers see "Play
+ *    stopped · <reason>" in the scorer's own words until play resumes.
+ *  - End match — for good. "No result" leads because it is what a game cut short usually
+ *    IS. Every choice keeps everyone's runs and wickets.
  */
 @Composable
-private fun EndMatchDialog(
+private fun StopPlaySheet(
     team1: String,
     team2: String,
     situation: String,
-    ending: Boolean,
+    canPause: Boolean,
+    busy: Boolean,
     onDismiss: () -> Unit,
-    onConfirm: (outcome: String) -> Unit,
+    onPause: (reason: String) -> Unit,
+    onEnd: (outcome: String) -> Unit,
 ) {
     val view = androidx.compose.ui.platform.LocalView.current
+    var mode by remember { mutableStateOf(if (canPause) "pause" else "end") }
+    var reason by remember { mutableStateOf("") }
     var picked by remember { mutableStateOf("no_result") }
+
+    BottomSheetFrame(dismissable = !busy, onDismiss = onDismiss) {
+        Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f)) {
+                Text("Stop play", color = ScInk, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp)
+                Spacer(Modifier.height(3.dp))
+                Text(situation, color = ScInk2, fontSize = 13.sp, lineHeight = 18.sp)
+            }
+            Box(
+                Modifier.size(34.dp).clip(CircleShape).background(ScDark)
+                    .clickable(enabled = !busy, onClick = onDismiss),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.Close, "Close", tint = ScInk2, modifier = Modifier.size(18.dp))
+            }
+        }
+
+        if (canPause) {
+            Spacer(Modifier.height(16.dp))
+            // Segmented: a tint + border marks the pick, so it never reads as a second button.
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ScDark).padding(3.dp),
+            ) {
+                listOf("pause" to "Pause for now", "end" to "End match").forEach { (key, label) ->
+                    val on = mode == key
+                    Box(
+                        Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(10.dp))
+                            .background(if (on) ScPanel else Color.Transparent)
+                            .then(if (on) Modifier.border(1.dp, ScTeal.copy(alpha = 0.55f), RoundedCornerShape(10.dp)) else Modifier)
+                            .clickable(enabled = !busy) {
+                                if (mode != key) view.performHapticFeedback(com.haraan.app.ui.Feel.SELECT)
+                                mode = key
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            label, color = if (on) ScTeal else ScInk2, fontSize = 14.sp,
+                            fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        AnimatedContent(
+            targetState = mode,
+            transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
+            label = "stopMode",
+        ) { m ->
+            if (m == "pause") {
+                PauseForm(reason = reason, onReason = { reason = it.take(60) }, busy = busy)
+            } else {
+                EndForm(team1 = team1, team2 = team2, picked = picked, onPick = {
+                    if (picked != it) view.performHapticFeedback(com.haraan.app.ui.Feel.SELECT)
+                    picked = it
+                }, busy = busy)
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        val ready = mode == "end" || reason.isNotBlank()
+        Box(
+            Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(14.dp))
+                .background(if (ready) ScTeal else ScTeal.copy(alpha = 0.35f))
+                .clickable(enabled = ready && !busy) {
+                    view.performHapticFeedback(com.haraan.app.ui.Feel.COMMIT)
+                    if (mode == "pause") onPause(reason.trim()) else onEnd(picked)
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (busy) {
+                CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+            } else {
+                Text(
+                    if (mode == "pause") "Pause match" else "End match for good",
+                    color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+    }
+}
+
+private val PauseReasons = listOf("Rain", "Bad light", "Drinks break", "Injury", "Wet outfield")
+private val PauseAmber = Color(0xFFF59E0B)
+private val PauseInkDark = Color(0xFF92400E)
+
+@Composable
+private fun PauseForm(reason: String, onReason: (String) -> Unit, busy: Boolean) {
+    Column {
+        Text("WHAT HAPPENED", color = ScInk2, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+        Spacer(Modifier.height(10.dp))
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PauseReasons.forEach { r ->
+                val on = reason.trim().equals(r, ignoreCase = true)
+                Box(
+                    Modifier.height(36.dp).clip(RoundedCornerShape(18.dp))
+                        .background(if (on) ScTeal.copy(alpha = 0.08f) else ScPanel)
+                        .border(1.dp, if (on) ScTeal else ScLine, RoundedCornerShape(18.dp))
+                        .clickable(enabled = !busy) { onReason(r) }
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(r, color = if (on) ScTeal else ScInk, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        // Free text: whatever the chips don't cover ("Rain — back at 6:15").
+        Box(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+                .background(ScPanel).border(1.dp, ScLine, RoundedCornerShape(12.dp))
+                .padding(horizontal = 14.dp, vertical = 13.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (reason.isEmpty()) {
+                Text("Or type it — e.g. Rain, back by 6:15", color = ScInk2.copy(alpha = 0.7f), fontSize = 15.sp)
+            }
+            androidx.compose.foundation.text.BasicTextField(
+                value = reason,
+                onValueChange = onReason,
+                enabled = !busy,
+                singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(color = ScInk, fontSize = 15.sp, fontWeight = FontWeight.Medium),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(ScTeal),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences,
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        // What viewers will actually see — the real line, not a description of it.
+        Text("VIEWERS SEE", color = ScInk2, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xFFFFFBEB))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.width(3.dp).height(18.dp).clip(RoundedCornerShape(2.dp)).background(PauseAmber))
+            Spacer(Modifier.width(10.dp))
+            Text(
+                "Play stopped · " + reason.trim().ifBlank { "…" },
+                color = PauseInkDark, fontSize = 13.5.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "The match stays live. Resume and the next ball carries on from here.",
+            color = ScInk2, fontSize = 12.5.sp, lineHeight = 17.sp,
+        )
+    }
+}
+
+@Composable
+private fun EndForm(team1: String, team2: String, picked: String, onPick: (String) -> Unit, busy: Boolean) {
     val options = listOf(
         Triple("no_result", "No result", "Nobody wins"),
         Triple("home", "$team1 won", null),
         Triple("away", "$team2 won", null),
         Triple("tie", "Tie", "Scores level"),
     )
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(dismissOnBackPress = !ending, dismissOnClickOutside = !ending),
-    ) {
+    Column {
+        Text("RESULT", color = ScInk2, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+        Spacer(Modifier.height(10.dp))
+        // One grouped list with hairlines — a choice, not four floating cards.
         Column(
-            Modifier.clip(RoundedCornerShape(20.dp)).background(ScPanel).padding(20.dp)
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).border(1.dp, ScLine, RoundedCornerShape(14.dp)),
         ) {
-            Text("END MATCH", color = ScInk2, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-            Spacer(Modifier.height(4.dp))
-            Text("How did it end?", color = ScInk, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(6.dp))
-            Text(situation, color = ScInk2, fontSize = 13.sp, lineHeight = 18.sp)
-            Spacer(Modifier.height(16.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                options.forEach { (key, label, sub) ->
-                    val on = picked == key
-                    val border by androidx.compose.animation.animateColorAsState(
-                        if (on) ScTeal else ScLine, androidx.compose.animation.core.tween(160), label = "endBorder",
-                    )
-                    val bg by androidx.compose.animation.animateColorAsState(
-                        if (on) ScTeal.copy(alpha = 0.07f) else ScPanel, androidx.compose.animation.core.tween(160), label = "endBg",
-                    )
-                    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                    val pressed by interaction.collectIsPressedAsState()
-                    val scale by androidx.compose.animation.core.animateFloatAsState(
-                        if (pressed) 0.97f else 1f, androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 500f), label = "endPress",
-                    )
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .graphicsLayer { scaleX = scale; scaleY = scale }
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(bg)
-                            .border(if (on) 1.5.dp else 1.dp, border, RoundedCornerShape(14.dp))
-                            .clickable(interactionSource = interaction, indication = null, enabled = !ending) {
-                                if (picked != key) view.performHapticFeedback(com.haraan.app.ui.Feel.SELECT)
-                                picked = key
-                            }
-                            .heightIn(min = 52.dp)
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+            options.forEachIndexed { i, (key, label, sub) ->
+                val on = picked == key
+                if (i > 0) Box(Modifier.fillMaxWidth().padding(start = 16.dp).height(1.dp).background(ScLine))
+                Row(
+                    Modifier.fillMaxWidth()
+                        .background(if (on) ScTeal.copy(alpha = 0.05f) else ScPanel)
+                        .clickable(enabled = !busy) { onPick(key) }
+                        .heightIn(min = 54.dp)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            label, color = if (on) ScTeal else ScInk, fontSize = 15.sp,
+                            fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold,
+                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                        if (sub != null) Text(sub, color = ScInk2, fontSize = 12.sp)
+                    }
+                    Box(
+                        Modifier.size(22.dp).clip(CircleShape)
+                            .background(if (on) ScTeal else Color.Transparent)
+                            .border(if (on) 0.dp else 1.5.dp, if (on) ScTeal else ScLine, CircleShape),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        // A drawn radio: ring always, filled centre when chosen.
-                        Box(
-                            Modifier.size(20.dp).clip(CircleShape)
-                                .border(2.dp, if (on) ScTeal else ScLine, CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = on,
-                                enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 600f)),
-                                exit = androidx.compose.animation.scaleOut(),
-                            ) {
-                                Box(Modifier.size(10.dp).clip(CircleShape).background(ScTeal))
-                            }
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                label, color = ScInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            )
-                            if (sub != null) Text(sub, color = ScInk2, fontSize = 12.sp)
-                        }
+                        if (on) Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(14.dp))
                     }
                 }
             }
-            Spacer(Modifier.height(14.dp))
-            // The reason to end rather than walk away.
-            Text(
-                "Everyone's runs and wickets still go on their careers. Scoring stops for good.",
-                color = ScInk2, fontSize = 12.5.sp, lineHeight = 17.sp,
-            )
-            Spacer(Modifier.height(18.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .height(50.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(enabled = !ending, onClick = onDismiss),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("Keep scoring", color = ScInk2, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "Runs and wickets still go on everyone's career. Scoring stops and can't be reopened.",
+            color = ScInk2, fontSize = 12.5.sp, lineHeight = 17.sp,
+        )
+    }
+}
+
+/**
+ * While play is stopped the keypad is out of reach: this sits over it, says why, and
+ * offers the one thing the scorer is waiting to do — resume. The score stays visible above.
+ */
+@Composable
+private fun PausedSheet(
+    pause: MatchPause,
+    busy: Boolean,
+    onResume: () -> Unit,
+    onStopOptions: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val since = remember(pause.atMs) {
+        if (pause.atMs > 0) java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(pause.atMs)) else null
+    }
+    BottomSheetFrame(dismissable = true, onDismiss = onBack, scrim = 0.25f, tapOutside = false) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Box(Modifier.size(width = 3.dp, height = 11.dp).background(PauseInkDark))
+                Box(Modifier.size(width = 3.dp, height = 11.dp).background(PauseInkDark))
+            }
+            Spacer(Modifier.width(8.dp))
+            Text("PLAY STOPPED", color = PauseInkDark, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            pause.reason, color = ScInk, fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp,
+            maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            (if (since != null) "Since $since · " else "") + "everyone watching sees this",
+            color = ScInk2, fontSize = 13.sp,
+        )
+        Spacer(Modifier.height(20.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.height(52.dp).clip(RoundedCornerShape(14.dp))
+                    .clickable(enabled = !busy, onClick = onStopOptions)
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("End match", color = ScInk2, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.width(8.dp))
+            Row(
+                Modifier.weight(1f).height(52.dp).clip(RoundedCornerShape(14.dp)).background(ScTeal)
+                    .clickable(enabled = !busy) {
+                        view.performHapticFeedback(com.haraan.app.ui.Feel.COMMIT)
+                        onResume()
+                    },
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (busy) {
+                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                } else {
+                    Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Resume play", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 }
-                Spacer(Modifier.width(10.dp))
+            }
+        }
+    }
+}
+
+/** A bottom sheet in a Dialog: full width, top corners rounded, lifts with the keyboard. */
+@Composable
+private fun BottomSheetFrame(
+    dismissable: Boolean,
+    onDismiss: () -> Unit,
+    scrim: Float = 0.45f,
+    tapOutside: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            dismissOnBackPress = dismissable,
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        Box(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = scrim))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    enabled = dismissable && tapOutside,
+                    onClick = onDismiss,
+                ),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .background(ScPanel)
+                    // Swallow taps so touching the sheet never dismisses it.
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 16.dp),
+            ) {
                 Box(
-                    Modifier
-                        .weight(1.3f)
-                        .height(50.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(ScTeal)
-                        .clickable(enabled = !ending) {
-                            view.performHapticFeedback(com.haraan.app.ui.Feel.COMMIT)
-                            onConfirm(picked)
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (ending) {
-                        CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-                    } else {
-                        Text("End match", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
+                    Modifier.align(Alignment.CenterHorizontally).width(36.dp).height(4.dp)
+                        .clip(RoundedCornerShape(2.dp)).background(ScLine)
+                )
+                Spacer(Modifier.height(14.dp))
+                content()
             }
         }
     }
