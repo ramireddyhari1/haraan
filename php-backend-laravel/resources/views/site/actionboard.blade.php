@@ -818,6 +818,20 @@ main.container {
     .mab__mstat span:not(.mab__msport) { margin-top: 3px; font-size: 11px; line-height: 15px; color: #94A3B8; }
     @keyframes mab-live-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
     @media (prefers-reduced-motion: reduce) { .mab__mstat b.is-live { animation: none; } }
+    /* Friends playing (FriendsPlayingStrip) — kept quiet: no fill, a hairline under it,
+       so the score stays the loudest thing on the card. Faces overlap 14px apart. */
+    .mab__pals { display: flex; align-items: center; gap: 8px; padding: 10px 14px 8px; min-width: 0; }
+    .mab__palfaces { display: inline-flex; flex: 0 0 auto; }
+    .mab__palface {
+        position: relative; width: 22px; height: 22px; border-radius: 50%; box-sizing: border-box;
+        border: 1.5px solid #fff; background: #E8F0FE; color: #2563EB;
+        display: inline-flex; align-items: center; justify-content: center;
+        font-size: 10px; font-weight: 700; line-height: 1;
+    }
+    .mab__palface + .mab__palface { margin-left: -8px; }
+    .mab__palface img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+    .mab__palline { min-width: 0; font-size: 12.5px; font-weight: 600; color: #1E293B; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .mab__pals + .mab__hair { background: #EEF1F5; }
     /* A finished match's right column carries its result line — ink, clamped. */
     .mab__match.is-done .mab__mstat b {
         color: #0F172A; font-size: 12px; line-height: 1.3; letter-spacing: 0;

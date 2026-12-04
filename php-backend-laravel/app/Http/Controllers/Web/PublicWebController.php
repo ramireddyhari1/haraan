@@ -1683,9 +1683,13 @@ final class PublicWebController extends Controller
             district: (string) ($viewer->district ?? ''),
             state: (string) ($viewer->state ?? ''),
         );
-        $feed = $near->sort($feed)
-            ->take(40)
-            ->map(function (LiveMatch $m) use ($viewer, $near): array {
+        $feed = $near->sort($feed)->take(40);
+        // Who on each card the viewer knows (by follow) — the app's FriendsPlayingStrip.
+        // Same service as Api\LiveMatchController::index; empty for guests. The app also
+        // merges on-device contacts, which a browser never has.
+        $people = (new \App\Services\FriendsPlaying())->forFeed($viewer, $feed);
+        $feed = $feed
+            ->map(function (LiveMatch $m) use ($viewer, $near, $people): array {
                 // Which side is batting (latest over's tag)? Drives score/overs
                 // attribution and puts the batting side on top of the card.
                 $overSummary = is_array($m->over_summary) ? $m->over_summary : [];
@@ -1763,6 +1767,8 @@ final class PublicWebController extends Controller
                         && (string) $m->district === (string) $viewer->district,
                     'isFeatured' => (string) $m->visibility === LiveMatch::VIS_FEATURED,
                     'distanceKm' => ($d = $near->distanceKm($m)) === null ? null : round($d, 1),
+                    'friends' => $people[(string) $m->id]['friends'] ?? [],
+                    'friendsCount' => $people[(string) $m->id]['friendsCount'] ?? 0,
                 ];
             })
             ->values();

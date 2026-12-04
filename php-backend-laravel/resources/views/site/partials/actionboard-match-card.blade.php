@@ -30,8 +30,37 @@
     $isDone = (bool) ($m['isFinished'] ?? false);
     $statusLine = $m['isLive'] ? 'LIVE' : ($m['status'] !== '' ? $m['status'] : 'Scheduled');
     $statusTone = $m['isLive'] ? 'is-live' : (strcasecmp($statusLine, 'Scheduled') === 0 ? 'is-sched' : '');
+
+    // The app's FriendsPlayingStrip / peoplePlaying(): who on this card the viewer knows,
+    // by follow (the web has no phone book). First names keep it to one line; friends past
+    // the three the server named still count toward "+N". Nothing at all when nobody is known.
+    $pals = array_values(array_filter((array) ($m['friends'] ?? []), fn ($f) => is_array($f) && trim((string) ($f['name'] ?? '')) !== ''));
+    $palLine = '';
+    if ($pals !== []) {
+        $total = max((int) ($m['friendsCount'] ?? 0), count($pals));
+        $first = array_map(fn ($f) => strtok(ltrim(trim((string) $f['name']), '@'), ' ') ?: 'Player', $pals);
+        $verb = (! $m['isLive'] && $isDone) ? 'played' : ($total === 1 ? 'is playing' : 'are playing');
+        $palLine = match (true) {
+            $total === 1 => "{$first[0]} {$verb}",
+            $total === 2 && count($first) >= 2 => "{$first[0]} and {$first[1]} {$verb}",
+            $total === 2 => "{$first[0]} and 1 friend {$verb}",
+            count($first) >= 2 => "{$first[0]}, {$first[1]} +" . ($total - 2) . " {$verb}",
+            default => "{$first[0]} +" . ($total - 1) . " {$verb}",
+        };
+    }
 @endphp
 <a class="mab__match{{ ($m['isFinished'] ?? false) ? ' is-done' : '' }}" data-sport="{{ $m['sport'] ?? 'cricket' }}" href="{{ route('site.gamehub.actionboard.match', ['id' => $m['id']]) }}">
+    @if ($palLine !== '')
+        <div class="mab__pals">
+            <span class="mab__palfaces" aria-hidden="true">
+                @foreach (array_slice($pals, 0, 3) as $f)
+                    <span class="mab__palface">{{ mb_strtoupper(mb_substr(ltrim(trim((string) $f['name']), '@'), 0, 1)) }}@if (!empty($f['avatar']))<img src="{{ $f['avatar'] }}" alt="" loading="lazy" onerror="this.remove()">@endif</span>
+                @endforeach
+            </span>
+            <span class="mab__palline">{{ $palLine }}</span>
+        </div>
+        <div class="mab__hair"></div>
+    @endif
     <div class="mab__mctx">
         {{-- Admin-featured: a star, not a section. Visible to everyone. --}}
         @if ($m['isFeatured'] ?? false)
