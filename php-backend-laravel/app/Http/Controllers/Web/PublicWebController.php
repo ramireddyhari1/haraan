@@ -1754,6 +1754,8 @@ final class PublicWebController extends Controller
                     // result into status, so "finished" is completed_at / a result line.
                     'isLive' => ! $finished && strtolower((string) $m->status) === 'live',
                     'isFinished' => $finished,
+                    // Play stopped by the scorer (rain…): {reason, at}, else null.
+                    'paused' => $finished ? null : \App\Http\Controllers\Api\LiveMatchController::pausedState($m),
                     'isScheduled' => ! $finished && strtolower((string) $m->status) === 'scheduled',
                     'scheduledAt' => $m->scheduled_at?->toIso8601String(),
                     'visibility' => (string) ($m->visibility ?? LiveMatch::VIS_LOCAL),

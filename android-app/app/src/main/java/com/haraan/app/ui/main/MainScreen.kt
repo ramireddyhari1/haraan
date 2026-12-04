@@ -11184,6 +11184,8 @@ internal fun MatchLiveContent(
   sport: String = "cricket",
   /** Drives the beacon, the status colour and the pulse. Never inferred from the label. */
   isLive: Boolean = false,
+  /** The scorer stopped play (rain…): their reason. Swaps the live beacon for a still PAUSED. */
+  pausedReason: String? = null,
   // Cricket-only: when set, a not-yet-batting side shows "Yet to bat" instead of 0.
   // Off for other sports where "0" is a real score (football goals, NBA points…).
   cricketInnings: Boolean = false,
@@ -11242,7 +11244,14 @@ internal fun MatchLiveContent(
       // Live beacon: a red dot inside a soft red halo. GATED on isLive — this used to
       // render unconditionally, so a Scheduled match showed a red "LIVE" here while its
       // own status column said "Scheduled" two inches to the right.
-      if (isLive) {
+      if (isLive && pausedReason != null) {
+        // Still, not pulsing: nothing is happening on the field. Same amber as the match screen.
+        Row(horizontalArrangement = Arrangement.spacedBy(1.5.dp)) {
+          Box(Modifier.size(width = 2.dp, height = 8.dp).background(Color(0xFF92400E)))
+          Box(Modifier.size(width = 2.dp, height = 8.dp).background(Color(0xFF92400E)))
+        }
+        Text("PAUSED", color = Color(0xFF92400E), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp)
+      } else if (isLive) {
         Box(contentAlignment = Alignment.Center) {
           Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0x33E11D2A)))
           Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFFE11D2A)))
@@ -11368,7 +11377,9 @@ internal fun MatchLiveContent(
 
         // Was one green for every state, so a Scheduled match looked as "go" as a live
         // one. State now picks the colour, and red matches the beacon on the strip above.
+        val paused = isLive && pausedReason != null
         val statusColor = when {
+          paused -> Color(0xFF92400E)
           isLive -> Color(0xFFE11D2A)
           statusLine.equals("Scheduled", ignoreCase = true) -> Color(0xFF2563EB)
           else -> Color(0xFF475569)
@@ -11390,13 +11401,26 @@ internal fun MatchLiveContent(
           fontWeight = FontWeight.ExtraBold,
           textAlign = TextAlign.Center,
           letterSpacing = (-0.1).sp,
-          modifier = if (isLive) Modifier.graphicsLayer { alpha = liveAlpha } else Modifier,
+          modifier = if (isLive && !paused) Modifier.graphicsLayer { alpha = liveAlpha } else Modifier,
         )
 
         // Only the part the badge doesn't already say. "Football" under a FOOTBALL badge
-        // is noise; "20 overs" under a CRICKET one is the match length.
+        // is noise; "20 overs" under a CRICKET one is the match length. While paused, the
+        // scorer's reason is the more useful line.
         val formatLine = matchFormatLabel(statusSub, sport)
-        if (formatLine.isNotBlank()) {
+        if (paused) {
+          Spacer(Modifier.height(3.dp))
+          Text(
+            text = pausedReason.orEmpty(),
+            color = Color(0xFFA16207),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            lineHeight = 15.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+          )
+        } else if (formatLine.isNotBlank()) {
           Spacer(Modifier.height(3.dp))
           Text(
             text = formatLine,
@@ -11574,10 +11598,11 @@ private fun LiveFeedGroup(
         team2Logo = if (battingSecond) m.team1Logo.ifBlank { m.team1Emblem } else m.team2Logo.ifBlank { m.team2Emblem },
         score2 = if (battingSecond) m.score1 else m.score2,
         overs2 = if (battingSecond) m.overs1 else m.overs2,
-        statusLine = if (m.isLive) "LIVE" else m.status.ifBlank { "Scheduled" },
+        statusLine = if (m.isLive && m.pausedReason != null) "PAUSED" else if (m.isLive) "LIVE" else m.status.ifBlank { "Scheduled" },
         statusSub = m.competition,
         sport = m.sport,
         isLive = m.isLive,
+        pausedReason = m.pausedReason,
         venue = m.venue,
         district = m.district,
         locality = m.locality,

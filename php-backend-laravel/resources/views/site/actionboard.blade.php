@@ -726,6 +726,11 @@ main.container {
     }
     .mab__beacon span { width: 6px; height: 6px; border-radius: 50%; background: #E11D2A; }
     .mab__mlive { font-size: 10px; font-weight: 800; letter-spacing: .8px; color: #E11D2A; }
+    .mab__pbars { flex: 0 0 auto; display: inline-flex; gap: 1.5px; }
+    .mab__pbars i { display: block; width: 2px; height: 8px; background: #92400E; }
+    .mab__mpaused { font-size: 10px; font-weight: 800; letter-spacing: .8px; color: #92400E; }
+    .mab__mstat b.is-paused { color: #92400E; }
+    .mab__mstat .mab__preason { color: #A16207; font-weight: 600; }
     .mab__msched { font-size: 10px; font-weight: 700; letter-spacing: .6px; color: #94A3B8; }
     .mab__mdot { width: 3px; height: 3px; border-radius: 50%; background: #CBD5E1; flex: 0 0 auto; }
     .mab__mcomp { font-size: 10px; font-weight: 700; letter-spacing: .6px; color: #2563EB; white-space: nowrap; }

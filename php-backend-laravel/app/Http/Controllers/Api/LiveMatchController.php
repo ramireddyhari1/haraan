@@ -135,6 +135,8 @@ class LiveMatchController extends Controller
                 'venueBadge'  => $this->venueBadge($m, $bookings),
                 'competition' => (string) ($m->competition ?? ''),
                 'isLive'      => strtolower((string) $m->status) === 'live',
+                // Play stopped by the scorer (rain…): {reason, at}, else null.
+                'paused'      => self::pausedState($m),
                 // Ended = completed_at is stamped. Cricket writes its result into status
                 // ("X won by 3 wickets"), so the app can't tell finished from status alone.
                 'isFinished'  => $m->isFinished(),
@@ -1706,7 +1708,7 @@ class LiveMatchController extends Controller
      * A live match the scorer has paused: `{reason, at}` (at = epoch ms), else null. Only
      * while the match is still live — a finished match is never "paused".
      */
-    private function pausedState(LiveMatch $match): ?array
+    public static function pausedState(LiveMatch $match): ?array
     {
         if (strtolower((string) $match->status) !== 'live') {
             return null;

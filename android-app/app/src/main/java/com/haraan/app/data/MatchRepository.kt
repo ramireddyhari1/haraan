@@ -91,6 +91,8 @@ data class LiveMatchRow(
   val venueBadgeId: Int = 0,
   /** True when the signed-in viewer created this match (server-scoped) — tags "mine" in the feed. */
   val isMine: Boolean = false,
+  /** Play stopped by the scorer (rain, bad light…): their reason. Null while play is on. */
+  val pausedReason: String? = null,
   /**
    * The server's word that this match has ended (its completed_at is stamped). Null from an
    * older server that doesn't send it — then [hasFinished] reads the status instead.
@@ -635,6 +637,7 @@ class MatchRepository(
           team1Emblem = o.optString("team1Emblem", ""),
           team2Emblem = o.optString("team2Emblem", ""),
           isMine = o.optBoolean("isMine", false),
+          pausedReason = o.optJSONObject("paused")?.optString("reason")?.takeIf { it.isNotBlank() && it != "null" },
           isFinishedFlag = if (o.has("isFinished")) o.optBoolean("isFinished", false) else null,
           isLocalToViewer = o.optBoolean("isLocalToViewer", false),
           isFeatured = o.optBoolean("isFeatured", false),

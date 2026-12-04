@@ -28,8 +28,10 @@
     $fmt = strcasecmp($comp, $sportName) === 0 ? ''
         : (preg_match('/^(\d+)\s*over/i', $comp, $hit) ? $hit[1] . ' overs' : $comp);
     $isDone = (bool) ($m['isFinished'] ?? false);
-    $statusLine = $m['isLive'] ? 'LIVE' : ($m['status'] !== '' ? $m['status'] : 'Scheduled');
-    $statusTone = $m['isLive'] ? 'is-live' : (strcasecmp($statusLine, 'Scheduled') === 0 ? 'is-sched' : '');
+    // Play stopped by the scorer (rain…): a still amber PAUSED and their reason, as in the app.
+    $pause = $m['isLive'] && is_array($m['paused'] ?? null) ? $m['paused'] : null;
+    $statusLine = $pause ? 'PAUSED' : ($m['isLive'] ? 'LIVE' : ($m['status'] !== '' ? $m['status'] : 'Scheduled'));
+    $statusTone = $pause ? 'is-paused' : ($m['isLive'] ? 'is-live' : (strcasecmp($statusLine, 'Scheduled') === 0 ? 'is-sched' : ''));
 
     // The app's FriendsPlayingStrip / peoplePlaying(): who on this card the viewer knows,
     // by follow (the web has no phone book). First names keep it to one line; friends past
@@ -68,7 +70,10 @@
                 <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.6l2.9 5.9 6.5.95-4.7 4.58 1.11 6.47L12 17.45 6.19 20.5 7.3 14.03 2.6 9.45l6.5-.95L12 2.6z"></path></svg>
             </span>
         @endif
-        @if ($m['isLive'])
+        @if ($pause)
+            <span class="mab__pbars" aria-hidden="true"><i></i><i></i></span>
+            <span class="mab__mpaused">PAUSED</span>
+        @elseif ($m['isLive'])
             <span class="mab__beacon"><span></span></span>
             <span class="mab__mlive">LIVE</span>
         @else
@@ -118,7 +123,7 @@
         <div class="mab__mstat">
             <span class="mab__msport">{!! $abSportSvg($sportKey) !!}{{ strtoupper($sportName) }}</span>
             <b class="{{ $statusTone }}">{{ $statusLine }}</b>
-            @if ($fmt !== '')<span>{{ $fmt }}</span>@endif
+            @if ($pause)<span class="mab__preason">{{ $pause['reason'] }}</span>@elseif ($fmt !== '')<span>{{ $fmt }}</span>@endif
         </div>
     </div>
 </a>
