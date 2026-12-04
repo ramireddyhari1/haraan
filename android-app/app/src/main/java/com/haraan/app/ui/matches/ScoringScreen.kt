@@ -71,6 +71,7 @@ import android.widget.Toast
 import com.haraan.app.data.MatchRepository
 import com.haraan.app.data.SquadMember
 import com.haraan.app.data.TokenStore
+import com.haraan.app.ui.membership.memberFrame
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -1189,7 +1190,7 @@ private fun ScorerLoaded(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val bowlerMember = memberFor(activeBowlingSquad, state.bowler.name)
-                ScorerFace(state.bowler.name, bowlerMember?.avatar.orEmpty(), ScTeal, size = 42.dp)
+                ScorerFace(state.bowler.name, bowlerMember?.avatar.orEmpty(), ScTeal, size = 42.dp, tier = com.haraan.app.ui.membership.MemberTier.fromBadge(bowlerMember?.memberBadge))
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -1855,7 +1856,7 @@ private fun CreaseBatter(
     val nameColor by animateColorAsState(if (onStrike) ScTeal else ScInk, label = "batterName")
 
     val face: @Composable () -> Unit = {
-        ScorerFace(b.name, member?.avatar.orEmpty(), if (onStrike) ScTeal else ScInk2, size = 46.dp)
+        ScorerFace(b.name, member?.avatar.orEmpty(), if (onStrike) ScTeal else ScInk2, size = 46.dp, tier = com.haraan.app.ui.membership.MemberTier.fromBadge(member?.memberBadge))
     }
     val text: @Composable () -> Unit = {
         Column(horizontalAlignment = if (mirrored) Alignment.End else Alignment.Start) {
@@ -2246,15 +2247,27 @@ private fun Key(
  * case and has to look deliberate rather than like a failed image load.
  */
 @Composable
-private fun ScorerFace(name: String, photoUrl: String, accent: Color, size: Dp = 38.dp) {
+private fun ScorerFace(
+    name: String,
+    photoUrl: String,
+    accent: Color,
+    size: Dp = 38.dp,
+    /** Pro / Hero: their metal ring and medallion (the profile's frame) replace the accent ring. */
+    tier: com.haraan.app.ui.membership.MemberTier = com.haraan.app.ui.membership.MemberTier.REGULAR,
+) {
+    val member = tier.isMember
     Box(
         modifier = Modifier
+            .memberFrame(tier)
             .size(size)
             .clip(CircleShape)
             .background(accent.copy(alpha = 0.14f))
             // The ring scales with the circle. A 1dp hairline that reads fine at 34dp
             // disappears at 58dp and the face starts looking like a flat sticker.
-            .border(if (size >= 48.dp) 2.dp else 1.5.dp, accent.copy(alpha = 0.55f), CircleShape),
+            .then(
+                if (member) Modifier
+                else Modifier.border(if (size >= 48.dp) 2.dp else 1.5.dp, accent.copy(alpha = 0.55f), CircleShape)
+            ),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -2852,7 +2865,7 @@ private fun BatsmanPicker(
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        ScorerFace(member.name, member.avatar, ScOlive)
+                        ScorerFace(member.name, member.avatar, ScOlive, tier = com.haraan.app.ui.membership.MemberTier.fromBadge(member.memberBadge))
                         Spacer(Modifier.width(12.dp))
                         Text(member.name, color = ScInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         if (member.isVerified) {
@@ -2927,7 +2940,7 @@ private fun BowlerPicker(
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        ScorerFace(member.name, member.avatar, ScTeal)
+                        ScorerFace(member.name, member.avatar, ScTeal, tier = com.haraan.app.ui.membership.MemberTier.fromBadge(member.memberBadge))
                         Spacer(Modifier.width(12.dp))
                         Text(member.name, color = ScInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         if (member.isVerified) {
