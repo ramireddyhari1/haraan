@@ -8,27 +8,29 @@ Keep this file in sync whenever the listing changes.
 ## App name (30 max)
 
 ```
-Haraan: Events & Sports
+Haraan: Ball Tracking & Events
 ```
 
-23/30 — already set in the console.
+30/30. (Was "Haraan: Events & Sports" — changed 2026-12-04 because Play search
+weights the title most, and "haraan ball tracking" found nothing: the words
+"ball tracking" appeared nowhere in the listing.)
 
 ---
 
 ## Short description (80 max)
 
 ```
-Book events and turf near you, and play gully cricket with live scores.
+Cricket ball tracking on one phone, live scores, turf booking and event tickets.
 ```
 
-70/80.
+80/80.
 
 ---
 
 ## Full description (4000 max)
 
 ```
-Haraan is one app for the two things you actually do on a free evening: go out, or go play.
+Haraan is one app for the two things you actually do on a free evening: go out, or go play — with cricket ball tracking from a single phone camera.
 
 Find concerts, comedy nights, workshops and sports events near you, book a turf or court for your game, and follow live gully cricket from your own ground — all in one place.
 
@@ -44,6 +46,14 @@ GO PLAY — TURF & COURT BOOKING
 • Discover turfs and courts near you across cricket, football, badminton, tennis and more
 • See prices, timings, amenities, photos and real reviews before you book
 • Pick your slot and confirm — your booking sits in one place with your event tickets
+
+CRICKET BALL TRACKING — ONE PHONE, NO KIT
+• Point one phone at the pitch and Haraan tracks every delivery
+• Ball speed and the path of every delivery
+• Replays of every delivery, saved to the match
+• Works for gully cricket: tennis ball, stone wickets, any ground
+• Auto mode records and tracks every ball by itself while you score
+• Included with Haraan Pro, or with a booked turf slot that has cameras
 
 GULLY CRICKET, PROPERLY SCORED
 • Create a match, add your squads, name your captain and vice-captain
