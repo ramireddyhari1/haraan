@@ -64,3 +64,5 @@ gradlew      text eol=lf
 *.sqlite binary
 *.sqlite3 binary
 *.pb     binary
+android-app/app/src/debug/assets/ball-detector/*.bin binary
+android-app/app/src/debug/assets/ball-detector/*.tflite binary
