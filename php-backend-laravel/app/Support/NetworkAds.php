@@ -123,6 +123,13 @@ final class NetworkAds
             }
         }
 
+        // An extra line that repeats a derived one (the Google line pasted in before the IDs
+        // were set) is printed once: crawlers flag duplicate records.
+        $lines = array_values(array_unique(array_map(
+            fn (string $line): string => preg_replace('/\s*,\s*/', ', ', $line),
+            $lines,
+        )));
+
         return $lines === [] ? "# No ad networks configured yet.\n" : implode("\n", $lines)."\n";
     }
 }
