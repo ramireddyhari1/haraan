@@ -76,7 +76,8 @@ class MembershipViewModel(app: Application) : AndroidViewModel(app) {
     fun enter() {
         if (_state.value.checkout != CheckoutPhase.Idle) return
         pollJob?.cancel()
-        _state.value = MembershipUiState()
+        // A "Get Hero" button opens on Hero, not on the member's own plan.
+        _state.value = MembershipUiState(selectedPlan = com.haraan.app.data.membership.MembershipNav.takePendingPlan())
         load()
     }
 
@@ -109,7 +110,7 @@ class MembershipViewModel(app: Application) : AndroidViewModel(app) {
                                 else -> offered.firstOrNull() ?: s.interval
                             }
                         },
-                        selectedPlan = s.selectedPlan ?: defaultSelection(c, m),
+                        selectedPlan = s.selectedPlan?.takeIf { code -> c.plans.any { it.code == code } } ?: defaultSelection(c, m),
                     )
                 }
             } catch (e: MembershipException) {

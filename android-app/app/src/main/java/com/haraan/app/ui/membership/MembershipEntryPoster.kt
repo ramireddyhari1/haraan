@@ -114,7 +114,7 @@ fun MembershipEntryPoster() {
         PosterScreen(
             promo = promo,
             onDismiss = { open = false },
-            onAct = { open = false; MembershipNav.open() },
+            onAct = { open = false; MembershipNav.open(promo.planCode) },
         )
     }
 }

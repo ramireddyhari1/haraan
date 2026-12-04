@@ -17,9 +17,17 @@ object MembershipNav {
     )
     val requests: SharedFlow<Unit> = _requests.asSharedFlow()
 
-    fun open() {
+    /** The plan the screen should open on, set by a button that names one ("Get Hero"). */
+    @Volatile private var pendingPlan: String? = null
+
+    /** [planCode] = open straight on that plan's card; null = open on the member's own plan. */
+    fun open(planCode: String? = null) {
+        pendingPlan = planCode?.takeIf { it.isNotBlank() }
         _requests.tryEmit(Unit)
     }
+
+    /** Read once by the Membership screen as it opens. */
+    fun takePendingPlan(): String? = pendingPlan.also { pendingPlan = null }
 
     private val _sportRequests = MutableSharedFlow<Unit>(
         extraBufferCapacity = 1,

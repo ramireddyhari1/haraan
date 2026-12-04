@@ -151,7 +151,7 @@ private fun PromoBody(promo: MembershipPromoConfig, modifier: Modifier, onClose:
                 )
             }
             .border(1.dp, stock.edge, shape)
-            .pressable(haptic = Feel.SELECT) { MembershipNav.open() }
+            .pressable(haptic = Feel.SELECT) { MembershipNav.open(promo.planCode) }
             .semantics(mergeDescendants = true) {
                 role = Role.Button
                 contentDescription = "${promo.title}. ${promo.body}. ${promo.cta}"
