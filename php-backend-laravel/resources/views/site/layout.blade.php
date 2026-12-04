@@ -15,6 +15,9 @@
     <title>{{ $fullTitle }}</title>
     <meta name="theme-color" content="#ffffff">
     @include('site.partials.seo', ['title' => $fullTitle])
+    @if($adsenseAccount = \App\Support\NetworkAds::adsenseAccount())
+        <meta name="google-adsense-account" content="{{ $adsenseAccount }}">
+    @endif
     @stack('head')
     {{-- Favicon: the white Haraan "H" on the #2563EB launcher blue, so the tab,
          the Google result and the phone home screen all show the same mark.

@@ -75,6 +75,26 @@ final class NetworkAds
     }
 
     /**
+     * The AdSense publisher ID ("ca-pub-…") the website declares in its
+     * <meta name="google-adsense-account"> tag, so Google can verify haraan.app while the
+     * account is under review — before any ad spot is switched on. Taken from the console's
+     * "AdSense publisher ID"; while that is empty, from the Google line already in the extra
+     * ads.txt lines. Null when neither names a publisher.
+     */
+    public static function adsenseAccount(): ?string
+    {
+        $client = PlatformRules::string('network_ads.adsense_client');
+        if (preg_match('#^ca-pub-\d{10,20}$#', $client)) {
+            return $client;
+        }
+        if (preg_match('#^\s*google\.com\s*,\s*(pub-\d{10,20})\s*,#mi', PlatformRules::string('network_ads.ads_txt_extra'), $m)) {
+            return 'ca-'.$m[1];
+        }
+
+        return null;
+    }
+
+    /**
      * ads.txt (AdSense, on the website) and app-ads.txt (AdMob, on the developer website listed
      * in Play). Written from the IDs in the console so the two can't drift apart; the extra
      * lines carry mediation partners such as Meta.
