@@ -161,6 +161,9 @@ private fun OfferSheet(s: UpdateState, activity: Activity?) {
 @Composable
 private fun RequiredScreen(s: UpdateState, activity: Activity?) {
     BackHandler { activity?.moveTaskToBack(true) }
+    // Play installs go straight to Play's own full-screen update, once per open; leaving it
+    // lands here, where the button starts it again.
+    LaunchedEffect(activity) { if (activity != null) AppUpdater.autoStartRequired(activity) }
     Box(
         Modifier
             .fillMaxSize()

@@ -54,6 +54,8 @@ data class UpdateInfo(
     val apkUrl: String,
     val storeUrl: String?,
     val remindAfterHours: Int,
+    /** Required because Google Play itself has a newer release (not a version set in /control). */
+    val fromPlay: Boolean = false,
 )
 
 data class UpdateState(
@@ -77,7 +79,10 @@ data class UpdateState(
  */
 interface StoreTransport {
     fun handles(context: Context): Boolean
-    fun start(activity: Activity, onState: (UpdatePhase, Long, Long, String?) -> Unit, fallback: () -> Unit)
+    /** [immediate]: the store's own full-screen update that must finish before the app is used. */
+    fun start(activity: Activity, onState: (UpdatePhase, Long, Long, String?) -> Unit, fallback: () -> Unit, immediate: Boolean = false)
+    /** Whether the store has a newer release of this app for this phone right now. */
+    suspend fun hasUpdate(context: Context): Boolean = false
     fun resume(activity: Activity, onState: (UpdatePhase, Long, Long, String?) -> Unit)
     fun complete()
 }
@@ -116,6 +121,7 @@ object AppUpdater {
     /** A fresh launch of the app (not a rotation or a return from the background). */
     fun newSession() {
         sessionSnoozed = null
+        autoStarted = false
         lastCheckAt = 0L
     }
 
@@ -131,6 +137,7 @@ object AppUpdater {
         lastCheckAt = now
         checkJob = scope.launch {
             val result = runCatching { fetch() }
+                .mapCatching { (published, playForce) -> published?.takeIf { it.required } ?: playRequired(app, playForce) ?: published }
             if (result.isFailure) {
                 // Offline or the server is down: keep whatever is showing.
                 android.util.Log.w("AppUpdater", "update check failed", result.exceptionOrNull())
@@ -188,12 +195,23 @@ object AppUpdater {
         _state.value = null
     }
 
+    private var autoStarted = false
+
+    /** A required update on a Play install: open Play's update without waiting for a tap, once per launch. */
+    fun autoStartRequired(activity: Activity) {
+        val s = _state.value ?: return
+        if (autoStarted || !s.info.required || s.phase != UpdatePhase.OFFER) return
+        if (store?.handles(activity.applicationContext) != true) return
+        autoStarted = true
+        start(activity)
+    }
+
     fun start(activity: Activity) {
         val s = _state.value ?: return
         val app = activity.applicationContext
         val store = store
         if (store != null && store.handles(app)) {
-            store.start(activity, ::applyStore) { openLink(app, s.info.storeUrl ?: s.info.apkUrl) }
+            store.start(activity, ::applyStore, { openLink(app, s.info.storeUrl ?: s.info.apkUrl) }, immediate = s.info.required)
             return
         }
         if (!canSelfInstall(app)) {
@@ -292,7 +310,27 @@ object AppUpdater {
 
     // ── Server ──────────────────────────────────────────────────────────────────────
 
-    private suspend fun fetch(): UpdateInfo? = withContext(Dispatchers.IO) {
+    /**
+     * A phone that installed from Google Play, with /control's "every Play release is required"
+     * on: if Play has a newer release, that is a required update, whatever /control published.
+     */
+    private suspend fun playRequired(context: Context, playForce: Boolean): UpdateInfo? {
+        val store = store?.takeIf { playForce && it.handles(context) } ?: return null
+        if (!runCatching { store.hasUpdate(context) }.getOrDefault(false)) return null
+        return UpdateInfo(
+            required = true,
+            latestVersion = null,
+            message = "A new version of $LABEL is on Google Play. Update to keep using the app.",
+            whatsNew = emptyList(),
+            apkUrl = "",
+            storeUrl = "https://play.google.com/store/apps/details?id=${context.packageName}",
+            remindAfterHours = 0,
+            fromPlay = true,
+        )
+    }
+
+    /** What /control published (null = nothing to offer) and whether Play releases are required. */
+    private suspend fun fetch(): Pair<UpdateInfo?, Boolean> = withContext(Dispatchers.IO) {
         val version = URLEncoder.encode(BuildConfig.VERSION_NAME, "UTF-8")
         val conn = (URL("$BASE_URL/api/app/update?app=$APP&version=$version").openConnection() as HttpURLConnection).apply {
             connectTimeout = 10_000
@@ -303,7 +341,8 @@ object AppUpdater {
             val code = conn.responseCode
             if (code !in 200..299) throw IOException("HTTP $code")
             val root = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-            if (!root.optBoolean("available")) return@withContext null
+            val playForce = root.optBoolean("play_force")
+            if (!root.optBoolean("available")) return@withContext null to playForce
             fun text(key: String) = root.optString(key).takeIf { it.isNotBlank() && it != "null" }
             val notes = root.optJSONArray("whats_new")
             UpdateInfo(
@@ -314,7 +353,7 @@ object AppUpdater {
                 apkUrl = text("apk_url").orEmpty(),
                 storeUrl = text("store_url"),
                 remindAfterHours = root.optInt("remind_after_hours", 24).coerceAtLeast(0),
-            )
+            ) to playForce
         } finally {
             conn.disconnect()
         }

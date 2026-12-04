@@ -65,6 +65,17 @@ class AppUpdateTest extends TestCase
         $this->getJson('/api/app/update?app=member&version=1.0.1')->assertJsonPath('required', false);
     }
 
+    public function test_play_releases_are_required_for_the_member_app_by_default(): void
+    {
+        // Nothing published here, yet the app is told to treat any newer Play release as required.
+        $this->getJson('/api/app/update?app=member&version=1.0.85')
+            ->assertJsonPath('available', false)->assertJsonPath('play_force', true);
+        $this->getJson('/api/app/update?app=partner&version=1.10')->assertJsonPath('play_force', false);
+
+        PlatformRules::save(['app.play_force_update' => false]);
+        $this->getJson('/api/app/update?app=member&version=1.0.85')->assertJsonPath('play_force', false);
+    }
+
     public function test_the_update_check_stays_open_for_a_blocked_member_app(): void
     {
         PlatformRules::save(['app.min_version' => '1.0.60']);

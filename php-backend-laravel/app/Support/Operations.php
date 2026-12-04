@@ -146,6 +146,9 @@ final class Operations
             'whats_new' => $notes,
             'apk_url' => PlatformRules::string("{$s}.apk_url"),
             'store_url' => $app === self::APP_MEMBER ? PlatformRules::string('app.update_url') : null,
+            // Play installs of the member app treat any newer Play release as required; the
+            // app asks Play itself, so this holds even when nothing is published here.
+            'play_force' => $app === self::APP_MEMBER && PlatformRules::bool('app.play_force_update'),
             'remind_after_hours' => PlatformRules::int("{$s}.remind_hours"),
         ];
     }
