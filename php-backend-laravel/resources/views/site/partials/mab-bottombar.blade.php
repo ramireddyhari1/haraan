@@ -1,25 +1,26 @@
 {{--
-    The app's CrexBottomBar — the ONE bottom bar, shared by every app-parity mobile
-    screen (the board, the Home feed, Chat). It used to be inline in actionboard.blade
-    with its own copy of these rules; a second screen wanting the same bar is exactly
-    how two bars start drifting apart.
+    The app's bottom bar (HaraanFloatingNav.kt) — the ONE bottom bar, shared by every
+    app-parity mobile screen (the board, the Home feed, Chat).
 
     Usage: @include('site.partials.mab-bottombar', ['active' => 'Matches'])
     `active` is one of Home | Matches | Chat | Alerts | Player.
 
-    Rules this bar arrived at the hard way (they came from the app, which had already
-    been through them):
-      · Icons are FILLED even when idle, on a solid slate (#5B6472). Outline-on-idle
-        over a washed grey is what made it read thin and cheap.
-      · Active is a PILL behind the icon (46x26, #E8F0FE) plus a small scale lift —
-        not the icon translating upward, which pulls it out of the row's rhythm.
-      · The last slot is the player's own face. A generic silhouette in the one place
-        that stands for "you" is the cheapest thing a bar like this can do.
+    Ported as the app draws it (2026-12-04):
+      · A floating white capsule (16px in from the sides, 64px tall, fully rounded,
+        hairline edge, wide tinted shadow).
+      · The selected tab OPENS into a blue-tint pill carrying its glyph and its name;
+        every other tab is a glyph alone, no labels. The slot's width is the selection:
+        flex-grow springs 1 → 2.6, so as one opens the last one closes.
+      · Glyphs are the app's MemberNavIcons — the partner app's hand: outline at
+        1.7 at rest, 2.05 + one element filled when selected, on the same skeleton,
+        cross-dissolved. Matches is the corner flag, Chat a speech bubble.
+      · The Player tab is the account's own face, slate hairline ring at rest, blue
+        when here.
+    A tap moves the pill at once (before the next page loads), so the bar answers the
+    finger the way the app's does.
 
-    Home and Chat are the app's destinations, not the website's nearest equivalents:
-    Home is the social feed (photo posts + stories), Chat is player-to-player messaging.
-    Pointing them at Pulse and the support desk made them look like the same product
-    wearing the app's labels.
+    Home and Chat are the app's destinations: Home is the social feed, Chat is
+    player-to-player messaging.
 --}}
 @php
     $active = $active ?? '';
@@ -28,122 +29,136 @@
     if (!empty($barAvatar) && !preg_match('~^https?://~i', $barAvatar) && !str_starts_with($barAvatar, '/')) {
         $barAvatar = asset('storage/' . ltrim($barAvatar, '/'));
     }
-    // Real first name only — never derive a letter from placeholder text.
-    $barFirst = trim(strtok(trim($barMe->name ?? ''), ' '));
-    $barInitial = $barFirst !== '' ? mb_strtoupper(mb_substr($barFirst, 0, 1)) : '';
+
+    // MemberNavIcons, path for path. [outline svg body, active svg body].
+    $s = fn (string $d, string $w) => '<path d="' . $d . '" fill="none" stroke="currentColor" stroke-width="' . $w . '" stroke-linecap="round" stroke-linejoin="round"/>';
+    $f = fn (string $d, string $a = '1') => '<path d="' . $d . '" fill="currentColor" fill-opacity="' . $a . '"/>';
+    $house = 'M3.7 10.3 L12 3.9 L20.3 10.3 V18.5 A2 2 0 0 1 18.3 20.5 H5.7 A2 2 0 0 1 3.7 18.5 Z';
+    $door = 'M10 20.5 V16.4 A2 2 0 0 1 14 16.4 V20.5';
+    $flag = 'M7.2 3.6 V20.4 M7.2 4.8 H18.2 L14.8 8.5 L18.2 12.2 H7.2';
+    $pennant = 'M7.2 4.8 H18.2 L14.8 8.5 L18.2 12.2 H7.2 Z';
+    $bubble = 'M4 6.6 A2.8 2.8 0 0 1 6.8 3.8 H17.2 A2.8 2.8 0 0 1 20 6.6 V13.8 A2.8 2.8 0 0 1 17.2 16.6 H11.2 L7.2 19.9 V16.6 H6.8 A2.8 2.8 0 0 1 4 13.8 Z';
+    $lines = 'M8.4 8.6 H15.6 M8.4 11.8 H12.8';
+    $bell = 'M6.3 16.6 V11.1 A5.7 5.7 0 0 1 17.7 11.1 V16.6 L19.3 18.3 H4.7 Z';
+    $knob = 'M12 3.4 V5.4';
+    $clapper = 'M10.1 20.6 A1.9 1.9 0 0 0 13.9 20.6';
+    $clapperSolid = 'M10.1 20.4 H13.9 A1.9 1.9 0 0 1 10.1 20.4 Z';
+    $head = 'M8.3 8 A3.7 3.7 0 1 1 15.7 8 A3.7 3.7 0 1 1 8.3 8 Z';
+    $shoulders = 'M4.6 20.4 V19.4 A4.8 4.8 0 0 1 9.4 14.6 H14.6 A4.8 4.8 0 0 1 19.4 19.4 V20.4';
+    $I = '1.7'; $O = '2.05';
+    $glyphs = [
+        'Home' => [$s($house, $I) . $s($door, $I), $s($house, $O) . $f("$door Z")],
+        'Matches' => [$s($flag, $I), $f($pennant, '.28') . $s($flag, $O)],
+        'Chat' => [$s($bubble, $I) . $s($lines, $I), $f($bubble, '.15') . $s($bubble, $O) . $s($lines, $I)],
+        'Alerts' => [$s($bell, $I) . $s($knob, $I) . $s($clapper, $I), $f($bell, '.15') . $s($bell, $O) . $s($knob, $O) . $f($clapperSolid)],
+        'Player' => [$s($head, $I) . $s($shoulders, $I), $f($head) . $s($shoulders, $O)],
+    ];
+    $authed = auth()->check();
+    $tabs = [
+        ['Home', route('site.feed'), false],
+        ['Matches', route('site.gamehub.actionboard'), false],
+        ['Chat', $authed ? route('site.chat') : '#', ! $authed],
+        ['Alerts', $authed ? route('site.notifications') : '#', ! $authed],
+        ['Player', $authed ? '/profile' : '#', ! $authed],
+    ];
 @endphp
 
 @once
 <style>
-/* ── Floating bottom bar (CrexBottomBar) ───────────────────────────────── */
+/* ── Floating bottom bar (HaraanFloatingNav) ───────────────────────────── */
 .mab__nav {
-    position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 70;
-    height: 72px; background: #fff; border-radius: 26px; border: 1px solid #EDEFF3;
-    box-shadow: 0 7px 22px rgba(0, 0, 0, .09);
-    display: flex; align-items: center; justify-content: space-around;
-    padding: 0 4px;
-    padding-bottom: env(safe-area-inset-bottom, 0);
+    position: fixed; left: 16px; right: 16px; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); z-index: 70;
+    height: 64px; padding: 6px; box-sizing: border-box;
+    background: #fff; border-radius: 32px; border: 1px solid #E6EAF0;
+    box-shadow: 0 12px 28px -6px rgba(15, 27, 51, .18), 0 2px 8px rgba(15, 27, 51, .06);
+    display: flex; align-items: stretch; gap: 2px;
 }
 .mab__navi {
-    /* Equal columns, not `width: 19%` inside space-around — that left the five
-       slots on an uneven rhythm you can see once you look for it. */
-    flex: 1 1 0; min-width: 0;
-    background: none; border: 0; cursor: pointer; text-decoration: none;
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-    /* A solid slate, NOT a washed light grey: the glyphs are filled, so the ink has
-       to carry real weight or the whole bar reads faint. */
-    color: #5B6472; font-family: inherit;
-    -webkit-tap-highlight-color: transparent;
+    position: relative; flex: 1 1 0; min-width: 0;
+    display: flex; align-items: center; justify-content: center;
+    text-decoration: none; color: #677285; font-family: inherit;
+    -webkit-tap-highlight-color: transparent; cursor: pointer;
+    /* Slightly under-damped, like the app's spring(0.72, 380): the open slot
+       overshoots its width a touch and settles. */
+    transition: flex-grow .42s cubic-bezier(.3, 1.35, .5, 1), transform .16s cubic-bezier(.3, 1.4, .5, 1);
 }
-/* The selection indicator is a pill BEHIND the icon, sized so it can never crowd
-   the label — the icon itself stays put on the row's baseline. */
-.mab__navpill {
-    width: 46px; height: 26px; border-radius: 13px;
-    display: inline-flex; align-items: center; justify-content: center;
-    background: transparent; transition: background .22s ease;
+.mab__navi.is-on { flex-grow: 2.6; color: #2563EB; }
+.mab__navi:active { transform: scale(.9); }
+/* The pill — scales and fades with the slot so it travels with the width. */
+.mab__navi::before {
+    content: ""; position: absolute; inset: 0; border-radius: 26px;
+    background: rgba(37, 99, 235, .10);
+    opacity: 0; transform: scale(.82);
+    transition: opacity .3s ease, transform .42s cubic-bezier(.3, 1.35, .5, 1);
 }
-.mab__navpill > svg { width: 23px; height: 23px; display: block; transition: transform .28s cubic-bezier(.2, 1.5, .5, 1); }
-.mab__navl { font-size: 10.5px; font-weight: 500; line-height: 12px; letter-spacing: .1px; }
-.mab__navi.is-on { color: #2563EB; }
-.mab__navi.is-on .mab__navpill { background: #E8F0FE; }
-.mab__navi.is-on .mab__navpill > svg { transform: scale(1.14); }
-.mab__navi.is-on .mab__navl { font-weight: 700; }
-/* The paper plane flies nose-up-and-forward; the tilt is part of the mark, so the
-   active scale has to carry it too or the icon snaps upright on selection. */
-.mab__navi--chat .mab__navpill > svg { transform: rotate(-24deg); }
-.mab__navi--chat.is-on .mab__navpill > svg { transform: rotate(-24deg) scale(1.14); }
+.mab__navi.is-on::before { opacity: 1; transform: scale(1); }
+.mab__navin { position: relative; display: inline-flex; align-items: center; padding: 0 10px; min-width: 0; }
+.mab__navg { position: relative; width: 24px; height: 24px; flex: 0 0 auto; }
+.mab__navg svg { position: absolute; inset: .5px; width: 23px; height: 23px; transition: opacity .3s ease, transform .42s cubic-bezier(.3, 1.35, .5, 1); }
+.mab__navg .is-a { opacity: 0; transform: scale(.9); }
+.mab__navi.is-on .mab__navg .is-o { opacity: 0; }
+.mab__navi.is-on .mab__navg .is-a { opacity: 1; transform: scale(1); }
+/* The word takes no room while closed and only shows once the slot has opened,
+   so it never squeezes or wraps mid-flight. */
+.mab__navl {
+    max-width: 0; margin-left: 0; overflow: hidden; white-space: nowrap; opacity: 0;
+    font-size: 13.5px; font-weight: 700; letter-spacing: -.1px; line-height: 1;
+    transform: translateX(-6px);
+    transition: max-width .42s cubic-bezier(.3, 1.2, .5, 1), margin-left .42s ease, opacity .2s ease, transform .42s ease;
+}
+.mab__navi.is-on .mab__navl {
+    max-width: 90px; margin-left: 7px; opacity: 1; transform: none;
+    transition: max-width .42s cubic-bezier(.3, 1.2, .5, 1), margin-left .42s ease, opacity .24s ease .14s, transform .42s ease;
+}
 @media (hover: hover) {
-    .mab__navi:hover { color: #2563EB; }
-    .mab__navi:not(.is-on):hover .mab__navpill { background: #F2F5FA; }
+    .mab__navi:not(.is-on):hover { color: #2563EB; }
 }
 @media (prefers-reduced-motion: reduce) {
-    .mab__navpill > svg, .mab__navpill, .mab__ava { transition: none; }
+    .mab__navi, .mab__navi::before, .mab__navg svg, .mab__navl { transition: none !important; }
 }
 
-/* Player slot — the user's own face, with the initial underneath as the fallback. */
+/* Player slot — the account's own face. Hairline ring at rest, blue when here. */
 .mab__ava {
-    /* 24px, and a gentler lift than the glyphs get: the ring is drawn OUTSIDE the
-       circle on the web, so the same 1.14 scale pushes it past the 26px pill. */
-    position: relative; width: 24px; height: 24px; border-radius: 50%;
-    background: #F1F5F9; border: 1.5px solid #CBD2DC; overflow: hidden;
-    display: inline-flex; align-items: center; justify-content: center;
-    transition: border-color .22s ease, border-width .22s ease, transform .28s cubic-bezier(.2, 1.5, .5, 1);
+    position: absolute; inset: 0; border-radius: 50%; box-sizing: border-box;
+    border: 1px solid #E6EAF0; padding: 1px; background: #fff;
+    transition: border-color .3s ease, padding .3s ease, border-width .3s ease;
 }
-.mab__navi.is-on .mab__ava { border-width: 2px; border-color: #2563EB; transform: scale(1.06); }
-.mab__avai { font-size: 12px; font-weight: 800; line-height: 1; color: inherit; }
-.mab__ava .mab__avag { width: 16px; height: 16px; }
-.mab__avaimg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+.mab__navi.is-on .mab__ava { border: 1.8px solid #2563EB; padding: 2px; }
+.mab__ava img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
 </style>
 @endonce
 
-<nav class="mab__nav" aria-label="ActionBoard">
-    <a class="mab__navi {{ $active === 'Home' ? 'is-on' : '' }}" href="{{ route('site.feed') }}"
-       @if ($active === 'Home') aria-current="page" @endif>
-        <span class="mab__navpill">
-            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11.05 3.3 4 8.7a2.4 2.4 0 0 0-.95 1.9v7.9A2.5 2.5 0 0 0 5.55 21H8.4a1.1 1.1 0 0 0 1.1-1.1v-4.05a1.3 1.3 0 0 1 1.3-1.3h2.4a1.3 1.3 0 0 1 1.3 1.3V19.9A1.1 1.1 0 0 0 15.6 21h2.85a2.5 2.5 0 0 0 2.5-2.5v-7.9a2.4 2.4 0 0 0-.95-1.9L12.95 3.3a1.55 1.55 0 0 0-1.9 0Z"></path></svg>
-        </span>
-        <span class="mab__navl">Home</span>
-    </a>
-    <a class="mab__navi {{ $active === 'Matches' ? 'is-on' : '' }}" href="{{ route('site.gamehub.actionboard') }}"
-       @if ($active === 'Matches') aria-current="page" @endif>
-        <span class="mab__navpill">
-            {{-- Scoreboard: two score cells over a wide bar, knocked out of the slab
-                 with evenodd so the mark stays one solid shape. --}}
-            <svg viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M5.8 3.4h12.4a3 3 0 0 1 3 3v7.4a3 3 0 0 1-3 3H5.8a3 3 0 0 1-3-3V6.4a3 3 0 0 1 3-3ZM6.2 7h4.9v3.6H6.2zm6.7 0h4.9v3.6h-4.9zM11.1 16.8h1.8v2.4h-1.8zM7.6 19.2h8.8v1.6H7.6z"></path></svg>
-        </span>
-        <span class="mab__navl">Matches</span>
-    </a>
-    <a class="mab__navi mab__navi--chat {{ $active === 'Chat' ? 'is-on' : '' }}" href="{{ auth()->check() ? route('site.chat') : '#' }}"
-       @guest data-login-open @endguest @if ($active === 'Chat') aria-current="page" @endif>
-        <span class="mab__navpill">
-            {{-- The plane is tilted nose-up-and-forward, as in the app. --}}
-            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.3 3 2.9 11.05l6.6 2.6 2.6 6.6z"></path></svg>
-        </span>
-        <span class="mab__navl">Chat</span>
-    </a>
-    <a class="mab__navi {{ $active === 'Alerts' ? 'is-on' : '' }}" href="{{ auth()->check() ? route('site.notifications') : '#' }}"
-       @guest data-login-open @endguest @if ($active === 'Alerts') aria-current="page" @endif>
-        <span class="mab__navpill">
-            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 22.2a2.25 2.25 0 0 0 2.2-1.8h-4.4a2.25 2.25 0 0 0 2.2 1.8Zm7-5.4-1.45-1.4v-4.25a5.8 5.8 0 0 0-4.4-5.65v-.72a1.15 1.15 0 1 0-2.3 0v.72a5.8 5.8 0 0 0-4.4 5.65v4.25L5 16.8a1.05 1.05 0 0 0 .74 1.8h12.52a1.05 1.05 0 0 0 .74-1.8Z"></path></svg>
-        </span>
-        <span class="mab__navl">Alerts</span>
-    </a>
-    <a class="mab__navi {{ $active === 'Player' ? 'is-on' : '' }}" href="{{ auth()->check() ? '/profile' : '#' }}" @guest data-login-open @endguest
-       aria-label="{{ auth()->check() ? ($barMe->name ?? 'Account') : 'Log in' }}">
-        <span class="mab__navpill">
-            {{-- The initial is drawn underneath and the photo laid over it, so a
-                 missing or broken avatar shows a letter rather than an empty disc. --}}
-            <span class="mab__ava">
-                @if ($barInitial !== '')
-                    <span class="mab__avai">{{ $barInitial }}</span>
-                @else
-                    <svg class="mab__avag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8.4" r="3.6"></circle><path d="M4.8 20.4c0-4 3.2-6.6 7.2-6.6s7.2 2.6 7.2 6.6"></path></svg>
-                @endif
-                @if (!empty($barAvatar))
-                    <img class="mab__avaimg" src="{{ $barAvatar }}" alt="" loading="lazy" onerror="this.remove()">
-                @endif
+<nav class="mab__nav" aria-label="Main">
+    @foreach ($tabs as [$label, $href, $needsLogin])
+        @php $on = $active === $label; $useFace = $label === 'Player' && !empty($barAvatar); @endphp
+        <a class="mab__navi{{ $on ? ' is-on' : '' }}" href="{{ $href }}" aria-label="{{ $label === 'Player' && ! $authed ? 'Log in' : $label }}"
+           @if ($needsLogin) data-login-open @endif @if ($on) aria-current="page" @endif>
+            <span class="mab__navin">
+                <span class="mab__navg">
+                    {{-- The glyph is always drawn; a face, when there is one, lies over it,
+                         and a broken photo removes itself to show the glyph again. --}}
+                    <svg class="is-o" viewBox="0 0 24 24" aria-hidden="true">{!! $glyphs[$label][0] !!}</svg>
+                    <svg class="is-a" viewBox="0 0 24 24" aria-hidden="true">{!! $glyphs[$label][1] !!}</svg>
+                    @if ($useFace)
+                        <span class="mab__ava"><img src="{{ $barAvatar }}" alt="" loading="lazy" onerror="this.parentNode.remove()"></span>
+                    @endif
+                </span>
+                <span class="mab__navl" aria-hidden="true">{{ $label }}</span>
             </span>
-        </span>
-        <span class="mab__navl">Player</span>
-    </a>
+        </a>
+    @endforeach
 </nav>
+@once
+<script>
+// Move the pill the instant a tab is tapped, so the bar glides while the next page
+// loads (the app's bar answers before the screen changes). Login-gated tabs open the
+// sheet instead and leave the selection where it is.
+document.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('.mab__navi');
+    if (!a || a.hasAttribute('data-login-open') || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    var nav = a.parentNode;
+    nav.querySelectorAll('.mab__navi.is-on').forEach(function (x) { x.classList.remove('is-on'); });
+    a.classList.add('is-on');
+});
+</script>
+@endonce
