@@ -229,6 +229,8 @@ data class SquadMember(
   val isGuest: Boolean = false,
   val isCaptain: Boolean = false,
   val isViceCaptain: Boolean = false,
+  /** Their @handle when picked from search, so the squad list can show it. Display only. */
+  val username: String? = null,
 )
 
 /**

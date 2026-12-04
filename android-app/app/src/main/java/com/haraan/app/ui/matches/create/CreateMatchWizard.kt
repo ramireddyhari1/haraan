@@ -1887,6 +1887,36 @@ private fun StepTeams(draft: CreateMatchDraft, searchPlayers: suspend (String) -
 }
 
 /**
+ * A player's round photo in the squad picker. The default player picture stands in while it
+ * loads, when it fails, and for anyone without one (guests, free-hand names), so a row is
+ * never an empty circle or a bare letter.
+ */
+@Composable
+private fun SquadFace(avatar: String?, name: String, size: androidx.compose.ui.unit.Dp) {
+    val stand = androidx.compose.ui.res.painterResource(com.haraan.app.R.drawable.ic_default_player_avatar)
+    val url = com.haraan.app.data.ApiConfig.mediaUrl(avatar)
+    Box(Modifier.size(size).clip(CircleShape).background(Color(0xFFE3EAF6))) {
+        if (url == null) {
+            androidx.compose.foundation.Image(
+                stand, name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            AsyncImage(
+                model = url,
+                contentDescription = name,
+                placeholder = stand,
+                error = stand,
+                fallback = stand,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+/**
  * One search hit. Shows the @handle prominently — that's the thing a player shares with
  * a teammate, and the thing that makes two people with the same name distinguishable.
  * Accounts created before usernames existed fall back to their district.
@@ -1910,16 +1940,8 @@ private fun PlayerResultRow(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier.size(34.dp).clip(CircleShape).background(Color(0xFFE3EAF6)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                player.name.trim().take(1).uppercase().ifBlank { "?" },
-                color = Blue, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-            )
-        }
-        Spacer(Modifier.width(10.dp))
+        SquadFace(player.avatar, player.name, 40.dp)
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 player.name.ifBlank { player.playerId },
@@ -2037,7 +2059,13 @@ private fun TeamBlock(
                             player = player,
                             alreadyAdded = already,
                             onAdd = {
-                                squad.add(SquadMember(player.playerId, player.name))
+                                squad.add(
+                                    SquadMember(
+                                        player.playerId, player.name,
+                                        avatar = player.avatar.orEmpty(),
+                                        username = player.username,
+                                    )
+                                )
                                 entry = ""
                                 results = emptyList()
                                 searched = false
@@ -2138,13 +2166,15 @@ private fun TeamBlock(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("${i + 1}", color = Text3, fontSize = 13.sp, modifier = Modifier.width(22.dp))
+                SquadFace(player.avatar, player.name, 36.dp)
+                Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(player.name, color = Text1, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(player.name, color = Text1, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                     val subtitle = when {
                         player.isCaptain -> "Captain"
                         player.isViceCaptain -> "Vice-captain"
                         player.isGuest -> "Guest player"
-                        else -> player.id
+                        else -> player.username?.let { "@$it" } ?: player.id
                     }
                     Text(
                         subtitle,
