@@ -39,6 +39,11 @@ import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -2251,9 +2256,43 @@ private fun HeroCard(
                         )
                     }
                 }
-                val photo = avatarModel(p.avatar)
+                // A photo just uploaded here shows at once, before the profile reloads.
+                var uploadedAvatar by remember(p.playerId) { mutableStateOf<String?>(null) }
+                var uploading by remember { mutableStateOf(false) }
+                var viewing by remember { mutableStateOf(false) }
+                var photoMenu by remember { mutableStateOf(false) }
+                val photo = avatarModel(uploadedAvatar ?: p.avatar)
+                val ctx = LocalContext.current
+                val photoScope = rememberCoroutineScope()
+                val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+                    if (uri == null) return@rememberLauncherForActivityResult
+                    uploading = true
+                    photoScope.launch {
+                        val url = runCatching {
+                            val token = TokenStore.getSignedInToken(ctx) ?: error("signed out")
+                            val jpeg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { profileJpeg(ctx, uri) }
+                            ProfileRepository().uploadAvatar(token, jpeg, "image/jpeg")
+                        }.getOrNull()
+                        uploading = false
+                        if (url != null) {
+                            uploadedAvatar = url
+                            Toast.makeText(ctx, "Profile photo updated", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(ctx, "Couldn't upload the photo. Try again.", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+                val changePhoto = {
+                    pickPhoto.launch(
+                        androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                    )
+                }
                 Box(
-                    Modifier.size(78.dp).clip(CircleShape).background(HaraanColors.Field),
+                    Modifier.size(78.dp).clip(CircleShape).background(HaraanColors.Field)
+                        // Your own photo offers view / change; someone else's opens big.
+                        .pressable(enabled = !uploading && (isSelf || photo != null)) {
+                            if (isSelf) photoMenu = true else viewing = true
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
                     // The monogram is drawn UNDERNEATH the photo, not as an either/or.
@@ -2274,6 +2313,38 @@ private fun HeroCard(
                             modifier = Modifier.fillMaxSize().clip(CircleShape),
                         )
                     }
+                    if (uploading) {
+                        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
+                            androidx.compose.material3.CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+                        }
+                    }
+                }
+                // Your own profile: a camera badge says the photo can be changed.
+                if (isSelf) {
+                    Box(
+                        Modifier.align(Alignment.BottomStart)
+                            .size(28.dp)
+                            .clip(CircleShape).background(Surface)
+                            .border(1.dp, HaraanColors.BorderLight, CircleShape)
+                            .pressable(enabled = !uploading) { changePhoto() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Default.PhotoCamera, "Change profile photo",
+                            tint = Text1, modifier = Modifier.size(15.dp),
+                        )
+                    }
+                }
+                if (photoMenu) {
+                    ProfilePhotoMenu(
+                        hasPhoto = photo != null,
+                        onView = { photoMenu = false; viewing = true },
+                        onChange = { photoMenu = false; changePhoto() },
+                        onDismiss = { photoMenu = false },
+                    )
+                }
+                if (viewing && photo != null) {
+                    ProfilePhotoViewer(photo, p.name, onClose = { viewing = false })
                 }
                 // Level rides the avatar corner, ringed in the page colour so it reads as
                 // a badge on the photo.
@@ -3592,4 +3663,145 @@ private suspend fun captureAndShare(context: android.content.Context, graphicsLa
         addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(android.content.Intent.createChooser(send, "Share player card"))
+}
+
+/**
+ * Your own photo tapped: look at it big, or put a new one up. A small sheet at the bottom,
+ * the way Instagram asks — never a silent jump straight into the gallery.
+ */
+@Composable
+private fun ProfilePhotoMenu(hasPhoto: Boolean, onView: () -> Unit, onChange: () -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(Modifier.fillMaxSize().pressable(haptic = null) { onDismiss() }, contentAlignment = Alignment.BottomCenter) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                    .background(Color.White)
+                    .navigationBarsPadding()
+                    .padding(vertical = 10.dp),
+            ) {
+                Box(
+                    Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp)
+                        .size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFFD9DEE7)),
+                )
+                @Composable
+                fun Choice(label: String, onClick: () -> Unit) = Text(
+                    label,
+                    color = Text1, fontSize = 16.sp, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.fillMaxWidth().pressable { onClick() }.padding(horizontal = 22.dp, vertical = 15.dp),
+                )
+                if (hasPhoto) Choice("View photo", onView)
+                Choice(if (hasPhoto) "Change photo" else "Add a photo", onChange)
+            }
+        }
+    }
+}
+
+/**
+ * Someone's profile photo, full screen on black, like tapping a photo on Instagram. Pinch to
+ * zoom and drag while zoomed; a tap or Back closes it.
+ */
+@Composable
+private fun ProfilePhotoViewer(photo: String, name: String, onClose: () -> Unit) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        var scale by remember { mutableStateOf(1f) }
+        var offset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        scale = (scale * zoom).coerceIn(1f, 5f)
+                        offset = if (scale == 1f) androidx.compose.ui.geometry.Offset.Zero else offset + pan
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = { onClose() },
+                        // Double tap: in to 2.5x, or back out.
+                        onDoubleTap = {
+                            if (scale > 1f) { scale = 1f; offset = androidx.compose.ui.geometry.Offset.Zero } else scale = 2.5f
+                        },
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            AsyncImage(
+                // Google sign-in pictures are stored small; full screen asks Google for a
+                // sharp copy of the same picture.
+                model = remember(photo) {
+                    if ("googleusercontent.com/" in photo) photo.replace(Regex("=s\\d+(-c)?$"), "") + "=s1200-c" else photo
+                },
+                contentDescription = "$name's photo",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        scaleX = scale; scaleY = scale
+                        translationX = offset.x; translationY = offset.y
+                    },
+            )
+            Text(
+                name,
+                color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(horizontal = 20.dp, vertical = 16.dp),
+            )
+            Icon(
+                Icons.Default.Close, "Close",
+                tint = Color.White,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(8.dp)
+                    .size(44.dp)
+                    .pressable { onClose() }
+                    .padding(10.dp),
+            )
+        }
+    }
+}
+
+/**
+ * The picked image as a JPEG of at most 1080px on its long side, upright. Phone photos are
+ * often over the server's 4 MB limit, and a profile photo never needs more than this.
+ */
+private fun profileJpeg(context: android.content.Context, uri: Uri): ByteArray {
+    val resolver = context.contentResolver
+    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    resolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 1080) sample *= 2
+    val raw = resolver.openInputStream(uri)?.use {
+        android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+    } ?: error("unreadable image")
+    // Camera photos carry their rotation in EXIF; without this they upload sideways.
+    val degrees = runCatching {
+        resolver.openInputStream(uri)?.use {
+            when (android.media.ExifInterface(it).getAttributeInt(
+                android.media.ExifInterface.TAG_ORIENTATION,
+                android.media.ExifInterface.ORIENTATION_NORMAL,
+            )) {
+                android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+        } ?: 0f
+    }.getOrDefault(0f)
+    val long = maxOf(raw.width, raw.height).toFloat()
+    val k = if (long > 1080f) 1080f / long else 1f
+    val m = android.graphics.Matrix().apply { postScale(k, k); postRotate(degrees) }
+    val out = android.graphics.Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+    return java.io.ByteArrayOutputStream().use { s ->
+        out.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, s)
+        s.toByteArray()
+    }
 }
