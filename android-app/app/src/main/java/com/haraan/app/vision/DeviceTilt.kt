@@ -73,17 +73,28 @@ object DeviceTilt {
      * [steady] goes null the instant the wobble crosses its limit — a tap on the screen, a
      * gust on the stand — and the ground then fell back from gravity to the assumed camera
      * height and back again, so every band on the pitch jumped a metre and returned. The last
-     * steady reading is kept for [HOLD_MS] while the phone still points within [HOLD_DEG] of
+     * steady reading is kept while the phone still points within [HOLD_DEG] of
      * where it did; a phone that has really been turned is let go at once.
      */
     fun held(nowMs: Long = System.currentTimeMillis()): Reading? {
         steady(nowMs)?.let { return it }
         return synchronized(lock) {
-            val h = lastSteady ?: return@synchronized null
-            if (nowMs - lastSteadyMs > HOLD_MS || samples == 0 || nowMs - lastMs > STALE_MS) return@synchronized null
+            if (samples < MIN_SAMPLES || nowMs - lastMs > STALE_MS) return@synchronized null
             val now = reading(sx, sy, sz) ?: return@synchronized null
-            val off = Math.toDegrees(maxOf(abs(now.pitchRad - h.pitchRad), abs(now.rollRad - h.rollRad)))
-            if (off > HOLD_DEG) null else h
+            /*
+             * NO CLOCK ON IT (field test 2026-12-03). The hold used to run out after 8 s, and a
+             * phone on a light stand with people walking past never read "steady" again — the
+             * ground fell back to the stumps' look, the creases jumped half a metre and floated
+             * over the tin, then came back. Held for as long as the phone points the same way.
+             */
+            val h = lastSteady
+            if (h != null) {
+                val off = Math.toDegrees(maxOf(abs(now.pitchRad - h.pitchRad), abs(now.rollRad - h.rollRad)))
+                if (off <= HOLD_DEG) return@synchronized h
+            }
+            // In a hand: the smoothed gravity is still the tilt to a degree or so, far closer
+            // than what the stumps' few pixels give. Only real shaking is refused.
+            if (wobble <= LOOSE_WOBBLE) now else null
         }
     }
 
@@ -106,6 +117,7 @@ object DeviceTilt {
     private const val MAX_WOBBLE = 0.06
     private const val MIN_SAMPLES = 15
     private const val STALE_MS = 1_500L
-    private const val HOLD_MS = 8_000L
+    /** m/s² of shake under which the smoothed reading is still used when not steady: a hand, not a walk. */
+    private const val LOOSE_WOBBLE = 0.6
     private const val HOLD_DEG = 1.5
 }

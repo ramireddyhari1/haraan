@@ -553,6 +553,13 @@ class PitchGround private constructor(
                 towardX = (near[0] - far[0]) / apart, towardY = (near[1] - far[1]) / apart,
                 stumpsDistanceM = dist, heightMeasured = true, upFromGravity = true,
             )
+            /*
+             * A HAND-PLACED SET'S WIDTH IS NOT A MEASUREMENT (field test 2026-12-03): it is how
+             * wide somebody drew Setup's box, and a box drawn a little wide failed this check, so
+             * the ground fell back to the width-based solve and every crease jumped. The lens
+             * came from Camera2; the hand's width cannot outvote it.
+             */
+            if (lock.source == WicketLockSource.MANUAL) return g
             // The lens check: the far set, projected through this camera, against what it measures.
             val half = PitchGeometry.STUMP_CENTRES_SPAN_M / 2.0
             val a = g.project(0.0, -half) ?: return null

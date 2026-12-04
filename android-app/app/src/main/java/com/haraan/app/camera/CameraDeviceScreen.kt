@@ -1093,6 +1093,21 @@ private fun CameraMode(
     var bowlersEndPinned by remember { mutableStateOf(false) }
     /** The bowler's set was put there by hand (rocks, nothing): drawn as stumps. */
     var bowlersEndHandPlaced by remember { mutableStateOf(false) }
+    /** Both sets as placed at the last Setup/Adjust Done, followed with the camera; see ScenePins. */
+    val scenePins = remember { java.util.concurrent.atomic.AtomicReference<ScenePins?>(null) }
+    /** A finger is moving them, or they went back to the detector: stop following. */
+    fun unpinFromScene() {
+        scenePins.set(null)
+        cameraMotion.clearKeyframe()
+    }
+    /** Hold both sets as they are now, and follow them with the camera from this picture on. */
+    fun pinToScene() {
+        val far = wicketTracker.lock()?.takeIf { it.source == com.haraan.app.vision.WicketLockSource.MANUAL }?.anchor
+        val near = bowlersEndBase?.takeIf { bowlersEndPinned }
+        if (far == null && near == null) { unpinFromScene(); return }
+        scenePins.set(ScenePins(far, near))
+        cameraMotion.pinKeyframe()
+    }
 
     /*
      * CALIBRATING FROM THE STUMPS, AND WHICH END THE PHONE IS AT.
@@ -1295,6 +1310,8 @@ private fun CameraMode(
         wicketTaps = emptyList()
         wicketTapping = false
         // Placed in the old orientation: describes nothing in this one.
+        scenePins.set(null)
+        cameraMotion.clearKeyframe()
         bowlersEndPinned = false
         bowlersEndHandPlaced = false
         adjusting = false
@@ -1770,6 +1787,25 @@ private fun CameraMode(
                                 }
                                 lastDiagnosticsMs = now
                             }
+                        }
+                    }
+                    /*
+                     * THE HAND-PLACED SETS GO WHERE THE PICTURE GOES (field test 2026-12-03).
+                     * Both sets, as placed at Done, moved by the camera's whole move since then
+                     * (see OpenCvCameraMotion.sinceKeyframe): a creeping stand or a nudge moves
+                     * the stumps with the picture instead of leaving them beside the real ones,
+                     * and the bowler's set — never carried before — goes with them.
+                     */
+                    val pins = scenePins.get()
+                    val sinceKey = cameraMotion.sinceKeyframe
+                    if (pins != null && sinceKey != null && sinceKey !== pins.applied) {
+                        pins.applied = sinceKey
+                        pins.far?.let { far ->
+                            wicketTracker.followManual(far.map { sinceKey.apply(it, uprightAspect) })
+                            wicketLock = wicketTracker.lock()
+                        }
+                        pins.near?.let { near ->
+                            if (bowlersEndPinned) bowlersEndBase = near.copy(base = sinceKey.apply(near.base, uprightAspect))
                         }
                     }
                 }
@@ -3823,6 +3859,7 @@ private fun CameraMode(
                     // follow the detector, the bowler's set wandered with every ball (2026-11-20).
                     bowlersEndPinned = bowlersEndBase != null
                     bowlersEndHandPlaced = !nearFound
+                    pinToScene()
                     view.performHapticFeedback(Feel.COMMIT)
                     setupAligning = false
                 },
@@ -3848,17 +3885,20 @@ private fun CameraMode(
                     guide.near.baseY - guide.near.topY,
                 ),
                 onFar = { moved ->
+                    unpinFromScene()
                     wicketTracker.placeManually(moved, uprightAspect)
                     wicketLock = wicketTracker.lock()
                     wicketDiagnostics = wicketTracker.diagnostics()
                 },
                 onNear = { moved ->
+                    unpinFromScene()
                     bowlersEndPinned = true
                     bowlersEndHandPlaced = true
                     bowlersEndBase = moved
                 },
                 onReset = {
                     // Back to the detector for both sets.
+                    unpinFromScene()
                     wicketTracker.clearManualLock()
                     wicketLock = wicketTracker.lock()
                     wicketDiagnostics = wicketTracker.diagnostics()
@@ -3877,6 +3917,7 @@ private fun CameraMode(
                     wicketDiagnostics = wicketTracker.diagnostics()
                     bowlersEndPinned = true
                     bowlersEndBase = near
+                    pinToScene()
                     setupTilt = com.haraan.app.vision.DeviceTilt.steady()
                     setupNote = null
                     stumpsNeedCheck = false
@@ -6582,3 +6623,15 @@ private fun startClip(
 private fun clockLabel(epochMs: Long): String =
     java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.ENGLISH)
         .format(java.time.Instant.ofEpochMilli(epochMs).atZone(java.time.ZoneId.systemDefault()))
+
+/**
+ * The two sets of stumps exactly as Setup or Adjust left them, in the picture of that moment.
+ * The analyser moves them by the camera's move since then; [applied] is the last move used, so
+ * one measurement is applied once.
+ */
+private class ScenePins(
+    val far: com.haraan.app.vision.WicketAnchor?,
+    val near: com.haraan.app.vision.BowlersEnd?,
+) {
+    @Volatile var applied: com.haraan.app.vision.FrameMotion? = null
+}

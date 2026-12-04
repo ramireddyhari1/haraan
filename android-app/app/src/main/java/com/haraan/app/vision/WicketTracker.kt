@@ -1223,6 +1223,21 @@ class WicketTracker {
         placed = anchor
     }
 
+    /**
+     * WHERE THE HAND PUT IT, FOLLOWED WITH THE PHONE. [to] is the placed set moved by the camera's
+     * whole move since it was placed (measured from the picture at Done, not chained frame to
+     * frame), so it is where the hand-placed stumps now are in the picture. Unlike
+     * [placeManually] nothing else is reset: the detector's agreements so far still count.
+     * Ignored unless the lock is still the hand's.
+     */
+    @Synchronized
+    fun followManual(to: WicketAnchor) {
+        if (source != WicketLockSource.MANUAL || anchor == null) return
+        anchor = to
+        placed = to
+        blindFrames = 0
+    }
+
     private fun holdAsManual(kind: WicketKind) {
         this.kind = kind
         source = WicketLockSource.MANUAL

@@ -51,6 +51,52 @@ class OpenCvCameraMotion(
     var framesUnresolved = 0
         private set
 
+    /*
+     * THE PICTURE AS IT WAS WHEN THE STUMPS WERE SET (field test 2026-12-03).
+     *
+     * Hand-placed stumps were carried frame to frame, and a frame's move under the noise
+     * deadband was dropped: a phone sagging slowly on its stand moved the picture a few
+     * pixels a second and the stumps stayed put on screen, then sat beside the real ones.
+     * The bowler's set was never carried at all. Now the frame at Done is kept, and every few
+     * frames the camera's move is measured from IT, not from the frame before — one fit, no
+     * chain, so nothing builds up however slowly the phone creeps.
+     */
+    @Volatile private var keyRequested = false
+    private var keyframe: Mat? = null
+    private var sinceKeyFrames = 0
+    private val recentKey = ArrayDeque<FrameMotion>()
+
+    /** The camera's move since [pinKeyframe], steadied; null until measured or when it could not be. */
+    @Volatile var sinceKeyframe: FrameMotion? = null
+        private set
+
+    /** Keep the next frame as the one the stumps were set on. */
+    fun pinKeyframe() {
+        keyRequested = true
+        sinceKeyframe = null
+    }
+
+    @Volatile private var keyClearRequested = false
+
+    /**
+     * Stop measuring from the kept frame (stumps being dragged, reset). Safe from any thread:
+     * the frame itself is let go on the analyser's next frame, never under it.
+     */
+    fun clearKeyframe() {
+        keyRequested = false
+        keyClearRequested = true
+        sinceKeyframe = null
+    }
+
+    /** On the analyser's thread only. */
+    private fun dropKeyframe() {
+        keyClearRequested = false
+        sinceKeyframe = null
+        synchronized(recentKey) { recentKey.clear() }
+        keyframe?.release()
+        keyframe = null
+    }
+
     /**
      * The camera's move from the previous frame to this one.
      *
@@ -83,6 +129,18 @@ class OpenCvCameraMotion(
             if (previousTurn != null && previousTurn != turn) {
                 previous?.release()
                 previous = null
+                dropKeyframe()
+            }
+            if (keyClearRequested) dropKeyframe()
+            if (keyRequested) {
+                keyRequested = false
+                keyframe?.release()
+                keyframe = gray.clone()
+                sinceKeyFrames = 0
+                synchronized(recentKey) { recentKey.clear() }
+                sinceKeyframe = FrameMotion(0f, 0f, 1f, 0f, inliers = KEY_TRUSTED, total = KEY_TRUSTED)
+            } else {
+                keyframe?.let { key -> if (++sinceKeyFrames % KEY_EVERY == 0) measureFromKey(key, gray) }
             }
             previousTurn = turn
 
@@ -105,6 +163,30 @@ class OpenCvCameraMotion(
             framesUnresolved++
             FrameMotion.STILL
         }
+    }
+
+    /**
+     * One fit from the kept frame to this one. The median of the last few good fits is what is
+     * handed out, so a bowler filling half the picture for one fit cannot throw the stumps.
+     * A fit that fails (the phone re-aimed, the view blocked) leaves the last answer standing.
+     */
+    private fun measureFromKey(key: Mat, now: Mat) {
+        val aspect = now.cols().toFloat() / now.rows().coerceAtLeast(1)
+        val m = fit(key, now, aspect)
+        if (!m.isUsable) return
+        val steadied = synchronized(recentKey) {
+            recentKey.addLast(m)
+            while (recentKey.size > KEY_MEDIAN) recentKey.removeFirst()
+            // The fit that sits closest to the others (a medoid): one whole transform, so its
+            // shift and the pivot it turns about stay a pair.
+            recentKey.minByOrNull { a ->
+                recentKey.sumOf { b ->
+                    (kotlin.math.abs(a.dx - b.dx) + kotlin.math.abs(a.dy - b.dy) +
+                        kotlin.math.abs(a.scale - b.scale) + kotlin.math.abs(a.rotationRad - b.rotationRad)).toDouble()
+                }
+            } ?: m
+        }
+        sinceKeyframe = steadied
     }
 
     private fun fit(prev: Mat, next: Mat, aspect: Float): FrameMotion {
@@ -236,6 +318,7 @@ class OpenCvCameraMotion(
 
     fun release() {
         released = true
+        dropKeyframe()
         previous?.release()
         previous = null
         scratchFull?.release()
@@ -245,6 +328,13 @@ class OpenCvCameraMotion(
 
     private companion object {
         const val TAG = "OpenCvCameraMotion"
+
+        /** Measure from the kept frame on one frame in this many: ~10 a second at 60 fps. */
+        const val KEY_EVERY = 6
+        /** Fits the handed-out move is the median of. */
+        const val KEY_MEDIAN = 3
+        /** Stands in for a fit's support on the kept frame itself, which matches exactly. */
+        const val KEY_TRUSTED = 1000
 
         /**
          * Enough to outvote the batter, the bowler and the ball several times over, and
