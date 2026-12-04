@@ -661,9 +661,13 @@ internal fun clipTrackJson(
     track: List<com.haraan.app.vision.BallSighting>,
     aspect: Float,
     wickets: com.haraan.app.vision.LbwProjection? = null,
+    /** The far stumps, when locked: the flight is sent from the release, the bounce only on the ground. */
+    stumps: com.haraan.app.vision.WicketAnchor? = null,
 ): String? {
     if (aspect <= 0f) return null
-    val run = com.haraan.app.vision.TrailGeometry.runs(track).maxByOrNull { it.size } ?: return null
+    val ground = com.haraan.app.vision.BallPath.groundLine(stumps, aspect)
+    val run = com.haraan.app.vision.TrailGeometry.runs(track).maxByOrNull { it.size }
+        ?.let { com.haraan.app.vision.BallPath.fromRelease(it, aspect, ground) } ?: return null
     if (run.size < 3) return null
     val kept = run.take(150)
     val t0 = kept.first().timestampMs
@@ -680,7 +684,7 @@ internal fun clipTrackJson(
     return JSONObject()
         .put("v", 1)
         .put("aspect", aspect.toDouble())
-        .put("bounce", com.haraan.app.vision.BallPath.bounceIndex(kept, aspect) ?: JSONObject.NULL)
+        .put("bounce", com.haraan.app.vision.BallPath.bounceIndex(kept, aspect, ground) ?: JSONObject.NULL)
         .put("points", points)
         .apply { wickets?.let { put("wickets", wicketsJson(it)) } }
         .toString()

@@ -163,13 +163,14 @@ object LbwProjector {
             ?: return unavailable("the wicket lock carries no scale")
 
         val aspect = lock.aspect
-        val run = TrailGeometry.runs(track).lastOrNull().orEmpty()
+        val ground = BallPath.groundLine(lock.anchor, aspect)
+        val run = BallPath.fromRelease(TrailGeometry.runs(track).lastOrNull().orEmpty(), aspect, ground)
 
         // After the bounce when there is one, because that is the path that reaches the
         // stumps. Before it the ball is still in the air on a different line, and fitting
         // the whole flight would average a delivery's swing into its turn and project
         // neither.
-        val bounceAt = BallPath.bounceIndex(run, aspect)
+        val bounceAt = BallPath.bounceIndex(run, aspect, ground)
         val segment = if (bounceAt != null) run.drop(bounceAt) else run
         if (segment.size < BallPath.MIN_FOR_LINE) {
             return unavailable(

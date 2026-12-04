@@ -306,7 +306,10 @@ data class FlightMetrics(
         ): FlightMetrics {
             // The current flight only. Sightings from before the ball was lost belong to a
             // different delivery and averaging across the gap would describe neither.
-            val whole = TrailGeometry.runs(track).lastOrNull().orEmpty()
+            // ...from the ball's release: a track that started on the arm is cut where the
+            // ball left the hand (see [BallPath.fromRelease]); needs the stumps to judge.
+            val groundEnd = BallPath.groundLine(wicket?.anchor, frameAspect)
+            val whole = BallPath.fromRelease(TrailGeometry.runs(track).lastOrNull().orEmpty(), frameAspect, groundEnd)
             // From behind the bowler (the stumps' ground, no corners) the far end is cut
             // where the track stops behaving like a receding ball: see [FlightTrim].
             val run = if (quad == null && ground != null) FlightTrim.receding(whole, frameAspect, wicket?.anchor?.base) else whole
@@ -351,7 +354,7 @@ data class FlightMetrics(
              * calibration whatsoever, and the quad is still used when there is one, for
              * the one thing only it can give: a length up the pitch in metres.
              */
-            val bounceAt = BallPath.bounceIndex(run, frameAspect)
+            val bounceAt = BallPath.bounceIndex(run, frameAspect, groundEnd)
             val before = if (bounceAt == null) emptyList() else run.take(bounceAt + 1)
             val after = if (bounceAt == null) emptyList() else run.drop(bounceAt)
 

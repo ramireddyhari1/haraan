@@ -92,6 +92,78 @@ class BallPathTest {
         assertNull(BallPath.bounceIndex(run, aspect))
     }
 
+    // ---- the hand is not a bounce (user's net clip, 19 Nov 2026) --------------------------
+
+    private val portrait = 9f / 16f
+
+    /** The far stumps as that clip had them: feet at y 0.527, outer stumps 0.46..0.48 across. */
+    private val farStumps = WicketAnchor(Point2(0.460, 0.527), Point2(0.480, 0.527))
+
+    /**
+     * The clip's track: the arm swinging down to the release at (0.36, 0.43), the tennis ball
+     * going up out of the hand to 0.38, then down to the batter at 0.484 — never on the
+     * ground before the stumps (a full toss into the batter).
+     */
+    private fun armThenBall(): List<BallSighting> {
+        val arm = (0..5).map { k -> 0.18f + k * 0.036f to 0.31f + k * 0.024f }
+        val up = listOf(0.375f to 0.405f, 0.39f to 0.385f, 0.40f to 0.38f)
+        val down = (1..8).map { k -> 0.40f + k * 0.0025f to 0.38f + k * 0.013f }
+        return (arm + up + down).mapIndexed { i, (x, y) -> sighting(i, x, y) }
+    }
+
+    @Test
+    fun `without stumps the hand still reads as a bounce, as it did`() {
+        assertEquals(5, BallPath.bounceIndex(armThenBall(), portrait))
+    }
+
+    @Test
+    fun `with the stumps a turn up in the air is not a bounce`() {
+        val ground = BallPath.groundLine(farStumps, portrait)!!
+        assertTrue("ground line just above the stumps' feet", ground.line in 0.50..0.527)
+        assertNull(BallPath.bounceIndex(armThenBall(), portrait, ground))
+    }
+
+    @Test
+    fun `the flight starts where the ball left the hand`() {
+        val run = armThenBall()
+        val ground = BallPath.groundLine(farStumps, portrait)
+        val flight = BallPath.fromRelease(run, portrait, ground)
+        assertEquals(run.size - 5, flight.size)
+        assertEquals(run[5], flight.first())
+    }
+
+    @Test
+    fun `a real bounce below the stumps' feet is kept, and nothing is cut`() {
+        // Down from the hand to the pitch at 0.56 (nearer the lens than the stumps), up to the batter.
+        val ys = listOf(0.30f, 0.36f, 0.42f, 0.48f, 0.53f, 0.56f, 0.545f, 0.53f, 0.515f)
+        val run = ys.mapIndexed { i, y -> sighting(i, 0.40f + i * 0.008f, y) }
+        val ground = BallPath.groundLine(farStumps, portrait)
+        assertEquals(5, BallPath.bounceIndex(run, portrait, ground))
+        assertEquals(run, BallPath.fromRelease(run, portrait, ground))
+    }
+
+    @Test
+    fun `a turn near the stumps at the end of the track is not the hand`() {
+        // The bench's img6056 at 30 fps: down to the stumps' feet, then on to the bat.
+        val pts = listOf(
+            0.363f to 0.260f, 0.410f to 0.289f, 0.445f to 0.313f, 0.471f to 0.332f, 0.492f to 0.348f,
+            0.523f to 0.374f, 0.534f to 0.386f, 0.543f to 0.397f, 0.551f to 0.407f, 0.559f to 0.417f,
+            0.564f to 0.427f, 0.569f to 0.435f, 0.574f to 0.445f, 0.579f to 0.452f, 0.585f to 0.469f,
+            0.587f to 0.477f, 0.588f to 0.484f, 0.591f to 0.491f, 0.614f to 0.465f, 0.617f to 0.485f,
+        )
+        val run = pts.mapIndexed { i, (x, y) -> sighting(i, x, y) }
+        val stumps = WicketAnchor(Point2(0.575, 0.505), Point2(0.595, 0.505))
+        assertEquals(run, BallPath.fromRelease(run, portrait, BallPath.groundLine(stumps, portrait)))
+    }
+
+    @Test
+    fun `a turn up in the air after the bounce does not cut the flight`() {
+        // Bounce at 0.56, then up into the bat at 0.50 and a deflection dropping and lifting again.
+        val ys = listOf(0.30f, 0.38f, 0.46f, 0.53f, 0.56f, 0.53f, 0.50f, 0.505f, 0.512f, 0.49f, 0.47f)
+        val run = ys.mapIndexed { i, y -> sighting(i, 0.40f + i * 0.008f, y) }
+        assertEquals(run, BallPath.fromRelease(run, portrait, BallPath.groundLine(farStumps, portrait)))
+    }
+
     // ---- angles -------------------------------------------------------------------------
 
     @Test

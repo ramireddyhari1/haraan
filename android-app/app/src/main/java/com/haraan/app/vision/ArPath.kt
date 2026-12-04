@@ -161,8 +161,10 @@ data class ArPath(
             wicket: WicketLock?,
             lbw: LbwProjection?,
         ): ArPath {
-            val run = TrailGeometry.runs(track).lastOrNull().orEmpty()
-            val bounceAt = BallPath.bounceIndex(run, frameAspect)
+            // From the release, and a bounce only where the ground can be: see [BallPath.groundLine].
+            val ground = BallPath.groundLine(wicket?.anchor, frameAspect)
+            val run = BallPath.fromRelease(TrailGeometry.runs(track).lastOrNull().orEmpty(), frameAspect, ground)
+            val bounceAt = BallPath.bounceIndex(run, frameAspect, ground)
             val points = run.mapIndexed { i, s ->
                 ArPoint(
                     ms = s.timestampMs.toDouble(),

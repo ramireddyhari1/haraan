@@ -147,7 +147,7 @@ object BallPath {
      *
      * Y GROWS DOWNWARD, so falling is dy > 0 and rising is dy < 0.
      */
-    fun bounceIndex(run: List<BallSighting>, aspect: Float): Int? {
+    fun bounceIndex(run: List<BallSighting>, aspect: Float, ground: Ground? = null): Int? {
         if (run.size < MIN_EITHER_SIDE * 2) return null
         val flat = run.map { flatten(it, aspect) }
 
@@ -166,6 +166,8 @@ object BallPath {
             // ...and rising out of it.
             val after = flat[i].y - flat[i + MIN_EITHER_SIDE].y
             if (before <= 0.0 || after <= 0.0) continue
+            // Up in the air, above where the ground can be: the hand, not a bounce. See [groundLine].
+            if (ground != null && run[i].y < ground.line) continue
 
             // The lowest point of the two arms, so the deepest turn wins rather than the
             // first one. A ball that bounces and is then cut will produce two turns, and
@@ -178,6 +180,71 @@ object BallPath {
         }
         return best
     }
+
+    /*
+     * A BOUNCE IS ON THE GROUND, AND THE GROUND IS BELOW THE FAR STUMPS' FEET.
+     *
+     * From either end of the pitch the ball pitches nearer the lens than the far stumps, and
+     * ground nearer the lens is lower in the picture. On the user's net clips (19 Nov 2026)
+     * a tennis ball left the hand going UP; the track had started on the arm coming down,
+     * and "falling, then rising" was read as the bounce: a ring drawn in mid-air above the
+     * batter's head, a path like an upside-down V, and the speed fitted to the arm.
+     */
+
+    /**
+     * Where the ground ends in the picture, from the far stumps.
+     *
+     * @property line the highest a bounce may sit (normalised y): the stumps' feet, less
+     *   [GROUND_SLACK_STUMPS] of a stump's height for the ball's own size and a lock a little off.
+     * @property stumpHeight a stump's height in the picture (normalised y).
+     */
+    data class Ground(val line: Double, val stumpHeight: Double)
+
+    /** [Ground] for these far stumps; null without them, and then nothing is ruled out. */
+    fun groundLine(anchor: WicketAnchor?, aspect: Float): Ground? {
+        val a = anchor ?: return null
+        val base = a.base
+        val height = a.top?.let { base.y - it.y }?.takeIf { it > 0.0 }
+            ?: (a.span(aspect) * STUMP_HEIGHT_OVER_SPAN * aspect)
+        return Ground(base.y - height * GROUND_SLACK_STUMPS, height)
+    }
+
+    /**
+     * The flight from the ball's release. A turn from falling to rising well up in the air
+     * — at least a stump's height above where the ground ends — in the first half of the
+     * track is the hand letting go: the arm swung down, the ball went up out of it, and
+     * whatever the track held before it was the arm, not the ball. Only turns before the
+     * first one on the ground count: after the bounce the ball may meet a bat or pads.
+     *
+     * The half and the height are not decoration. Without them the bench lost three called
+     * deliveries (img6056 at 30 fps, net01 at 60 and 30): their tracks reached the stumps,
+     * then jumped to the bat a hair above the stumps' feet — a turn, but at the far end.
+     *
+     * Without [ground] the run is returned as it is.
+     */
+    fun fromRelease(run: List<BallSighting>, aspect: Float, ground: Ground?): List<BallSighting> {
+        if (ground == null || run.size < MIN_EITHER_SIDE * 2 + 1) return run
+        val air = ground.line - ground.stumpHeight
+        val flat = run.map { flatten(it, aspect) }
+        val extent = flat.maxOf { it.y } - flat.minOf { it.y }
+        if (extent < 1e-6) return run
+        val minRebound = extent * MIN_REBOUND_FRACTION
+        var release: Int? = null
+        for (i in MIN_EITHER_SIDE until minOf(flat.size - MIN_EITHER_SIDE, (run.size + 1) / 2)) {
+            val before = flat[i].y - flat[i - MIN_EITHER_SIDE].y
+            val after = flat[i].y - flat[i + MIN_EITHER_SIDE].y
+            if (before <= minRebound || after <= minRebound) continue
+            if (run[i].y >= ground.line) break // the real bounce: nothing after it is the hand
+            if (run[i].y < air) release = i
+        }
+        return release?.let { run.drop(it) } ?: run
+    }
+
+    /** A stump stands 3.1 times the outer stumps' centre span (0.711 m over 0.2286 m). */
+    const val STUMP_HEIGHT_OVER_SPAN = 3.1
+
+    /** How far above the stumps' feet a bounce may still be seen, in stump heights. */
+    const val GROUND_SLACK_STUMPS = 0.3
 
     /**
      * Angle between two directions, in degrees, 0..180.

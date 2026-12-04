@@ -3581,6 +3581,7 @@ private fun CameraMode(
                             wickets = lastMetrics?.lbw?.takeIf {
                                 session.role == com.haraan.app.data.MatchDeviceRole.LBW_REVIEW
                             },
+                            stumps = wicketLock?.anchor,
                         ),
                     )
                 },
