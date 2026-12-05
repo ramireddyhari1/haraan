@@ -27,6 +27,7 @@ final class Ad extends Model
         'login_poster' => 'Login poster carousel',
         'pulse_banner' => 'Pulse — banner strip above the sport filters (app)',
         'actionboard_banner' => 'ActionBoard — top banner under the plan banner (app)',
+        'actionboard_poster' => 'ActionBoard — full-screen poster on opening (app, portrait image 2:3)',
     ];
 
     protected $fillable = [

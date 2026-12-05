@@ -34,7 +34,7 @@ final class MembershipSettings
         'venue_booking_window_days' => ['venues.booking_window_days', 60, 1, 365, 'Default venue booking window (days ahead)', 'For venues that haven’t set their own window. Members’ priority days are added on top.'],
         'insight_sport_cooldown_days' => ['membership.insight_sport_cooldown_days', 7, 0, 90, 'Advanced insights: days before a chosen sport can be swapped', '0 turns the cooldown off.'],
         'promo_snooze_days' => ['membership.promo_snooze_days', 3, 1, 60, 'Actionboard banner: hide for (days) after it is closed', 'Someone who closes the banner does not see it again for this long.'],
-        'interstitial_every_days' => ['membership.interstitial_every_days', 1, 1, 30, 'Full-screen poster: show at most once every (days)', 'Per person. 1 = the first time they open the Actionboard each day.'],
+        'interstitial_every_days' => ['membership.interstitial_every_days', 1, 0, 30, 'Full-screen poster: show at most once every (days)', 'Per person. 0 = every time they open the Actionboard; 1 = the first time each day.'],
         'interstitial_seconds' => ['membership.interstitial_seconds', 8, 0, 30, 'Full-screen poster: closes itself after (seconds)', 'The button fills up as a timer. 0 = stays until they tap.'],
         'device_idle_days' => ['membership.device_idle_days', 30, 1, 365, 'Free a device slot after (days unused)', 'A phone or browser nobody has opened for this long stops counting toward the limit and has to sign in again.'],
     ];

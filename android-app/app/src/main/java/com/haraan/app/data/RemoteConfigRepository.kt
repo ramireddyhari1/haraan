@@ -43,7 +43,12 @@ data class NetworkAdsConfig(
     val pulseUnitId: String? = null,
     /** Banner at the top of the ActionBoard, under the plan banner (hidden for Hero by plan). */
     val actionboardUnitId: String? = null,
+    /** Full-screen ad on opening the ActionBoard, after the membership poster (hidden for Hero by plan). */
+    val actionboardPoster: AdPosterConfig? = null,
 )
+
+/** The ActionBoard full-screen ad: AdMob native unit, at most once every [everyHours] per phone, closes after [seconds] (0 = never). */
+data class AdPosterConfig(val unitId: String, val everyHours: Int, val seconds: Int)
 
 /**
  * The membership banner at the top of the Actionboard, from /control → Finance → Membership
@@ -138,6 +143,7 @@ class RemoteConfigRepository(private val baseUrl: String = ApiConfig.BASE_URL) {
             val adsMatch = ads?.optJSONObject("match")
             val adsPulse = ads?.optJSONObject("pulse")
             val adsActionboard = ads?.optJSONObject("actionboard")
+            val adsPoster = ads?.optJSONObject("actionboard_poster")
             val mt = root.optJSONObject("operations")?.optJSONObject("maintenance")
             fun mtStr(k: String) = mt?.optString(k)?.takeIf { it.isNotBlank() && it != "null" } ?: ""
 
@@ -167,6 +173,13 @@ class RemoteConfigRepository(private val baseUrl: String = ApiConfig.BASE_URL) {
                     matchUnitId = unit(adsMatch),
                     pulseUnitId = unit(adsPulse),
                     actionboardUnitId = unit(adsActionboard),
+                    actionboardPoster = unit(adsPoster)?.let { id ->
+                        AdPosterConfig(
+                            unitId = id,
+                            everyHours = adsPoster!!.optInt("every_hours", 6).coerceIn(0, 168),
+                            seconds = adsPoster.optInt("seconds", 6).coerceIn(3, 30),
+                        )
+                    },
                 ),
                 maintenance = MaintenanceConfig(
                     enabled = mt?.optBoolean("enabled", false) ?: false,
@@ -182,7 +195,7 @@ class RemoteConfigRepository(private val baseUrl: String = ApiConfig.BASE_URL) {
                     if (code == null || price <= 0L) null else MembershipPromoConfig(
                         kind = pStr("kind") ?: "join",
                         posterUrl = pStr("poster_url")?.takeIf { it.startsWith("http") },
-                        interstitialEveryDays = p.optJSONObject("interstitial")?.optInt("every_days", 1)?.coerceAtLeast(1),
+                        interstitialEveryDays = p.optJSONObject("interstitial")?.optInt("every_days", 1)?.coerceAtLeast(0),
                         interstitialSeconds = p.optJSONObject("interstitial")?.optInt("auto_close_seconds", 0)?.coerceIn(0, 60) ?: 0,
                         currentPlanName = pStr("current_plan_name"),
                         plans = arr("plans").mapNotNull { o ->

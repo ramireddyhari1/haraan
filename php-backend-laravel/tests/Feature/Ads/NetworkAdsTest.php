@@ -195,6 +195,36 @@ final class NetworkAdsTest extends TestCase
         $this->getJson('/api/config')->assertJsonPath('ads.actionboard', null);
     }
 
+    public function test_the_full_screen_ad_follows_the_hero_rule_and_carries_its_pacing(): void
+    {
+        $unit = 'ca-app-pub-1234567890123456/5555555555';
+        $this->configureRazorpay();
+        $this->appOn([
+            'network_ads.admob_actionboard_poster_unit_id' => $unit,
+            'network_ads.actionboard_poster_every_hours' => 12,
+            'network_ads.actionboard_poster_seconds' => 5,
+        ]);
+
+        $this->getJson('/api/config')
+            ->assertJsonPath('ads.actionboard_poster.unit_id', $unit)
+            ->assertJsonPath('ads.actionboard_poster.every_hours', 12)
+            ->assertJsonPath('ads.actionboard_poster.seconds', 5);
+
+        $pro = $this->member();
+        $this->paidSubscription($pro, 'pro');
+        $this->asMember($pro)->getJson('/api/config')->assertJsonPath('ads.actionboard_poster.unit_id', $unit);
+
+        $hero = $this->member();
+        $this->paidSubscription($hero, 'hero');
+        $this->asMember($hero)->getJson('/api/config')->assertJsonPath('ads.actionboard_poster', null);
+        \App\Models\Ad::create(['title' => 'Poster', 'placement' => 'actionboard_poster', 'is_active' => true, 'sort_order' => 0]);
+        $this->asMember($hero)->getJson('/api/ads?placement=actionboard_poster')->assertJsonCount(0, 'data');
+        $this->asMember($pro)->getJson('/api/ads?placement=actionboard_poster')->assertJsonCount(1, 'data');
+
+        PlatformRules::save(['network_ads.app_actionboard_poster_enabled' => false]);
+        $this->getJson('/api/config')->assertJsonPath('ads.actionboard_poster', null);
+    }
+
     public function test_a_malformed_unit_id_is_refused(): void
     {
         $this->expectException(\InvalidArgumentException::class);

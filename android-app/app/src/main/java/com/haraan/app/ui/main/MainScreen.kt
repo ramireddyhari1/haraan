@@ -5397,7 +5397,10 @@ private fun CrexMatchesScreen(
 
   // The full-screen membership poster on opening the board (/control → Finance → Membership
   // settings). It decides for itself whether it is due; Hero members never get one.
-  com.haraan.app.ui.membership.MembershipEntryPoster()
+  // Then, for everyone but Hero, the full-screen ad in the same frame (/control → Marketing).
+  var memberPosterDone by remember { mutableStateOf(false) }
+  com.haraan.app.ui.membership.MembershipEntryPoster(onFinished = { memberPosterDone = true })
+  com.haraan.app.ui.ads.ActionBoardAdPoster(canShow = memberPosterDone)
 
   // Photo picker for creating a post: pick up to 10 images, then open the compose screen
   // (review/crop + caption) rather than uploading blind.

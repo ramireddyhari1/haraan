@@ -61,7 +61,7 @@ import kotlin.coroutines.resume
 private const val TEST_NATIVE_UNIT = "ca-app-pub-3940256099942544/2247696110"
 private const val TEST_BANNER_UNIT = "ca-app-pub-3940256099942544/9214589741"
 
-private fun nativeUnit(unitId: String) = if (BuildConfig.DEBUG) TEST_NATIVE_UNIT else unitId
+internal fun nativeUnit(unitId: String) = if (BuildConfig.DEBUG) TEST_NATIVE_UNIT else unitId
 private fun bannerUnit(unitId: String) = if (BuildConfig.DEBUG) TEST_BANNER_UNIT else unitId
 
 /** Whether an ActionBoard list has anything to put between its matches. */
@@ -162,7 +162,11 @@ private fun AdMobNativeCard(unitId: String, position: Int, modifier: Modifier) {
     )
 }
 
-private suspend fun loadNative(context: Context, unitId: String): NativeAd? =
+internal suspend fun loadNative(
+    context: Context,
+    unitId: String,
+    aspect: Int = NativeAdOptions.NATIVE_MEDIA_ASPECT_RATIO_LANDSCAPE,
+): NativeAd? =
     suspendCancellableCoroutine { cont ->
         AdLoader.Builder(context, unitId)
             .forNativeAd { ad -> if (cont.isActive) cont.resume(ad) else ad.destroy() }
@@ -174,7 +178,7 @@ private suspend fun loadNative(context: Context, unitId: String): NativeAd? =
             .withNativeAdOptions(
                 NativeAdOptions.Builder()
                     .setAdChoicesPlacement(NativeAdOptions.ADCHOICES_TOP_RIGHT)
-                    .setMediaAspectRatio(NativeAdOptions.NATIVE_MEDIA_ASPECT_RATIO_LANDSCAPE)
+                    .setMediaAspectRatio(aspect)
                     .build(),
             )
             .build()

@@ -93,9 +93,13 @@ private object PosterPacing {
  * draws one from the plan cards and the server's own prices and benefits.
  */
 @Composable
-fun MembershipEntryPoster() {
-    val promo = RemoteConfigStore.config.membershipPromo ?: return
-    val everyDays = promo.interstitialEveryDays ?: return
+fun MembershipEntryPoster(onFinished: () -> Unit = {}) {
+    val promo = RemoteConfigStore.config.membershipPromo
+    val everyDays = promo?.interstitialEveryDays
+    if (promo == null || everyDays == null) {
+        LaunchedEffect(Unit) { onFinished() }
+        return
+    }
     val context = LocalContext.current
     var open by remember(promo.kind, promo.planCode) { mutableStateOf(false) }
 
@@ -103,17 +107,22 @@ fun MembershipEntryPoster() {
         if (PosterPacing.due(context, promo, everyDays)) {
             PosterPacing.mark(context, promo)
             open = true
+        } else {
+            onFinished()
         }
     }
     if (!open) return
 
+    // Dismissed or timed out hands over to whatever follows (the ActionBoard's full-screen ad);
+    // tapping through to buy the plan does not.
+    val done = { open = false; onFinished() }
     Dialog(
-        onDismissRequest = { open = false },
+        onDismissRequest = done,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         PosterScreen(
             promo = promo,
-            onDismiss = { open = false },
+            onDismiss = done,
             onAct = { open = false; MembershipNav.open(promo.planCode) },
         )
     }

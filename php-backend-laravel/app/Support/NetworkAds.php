@@ -39,7 +39,7 @@ final class NetworkAds
      * The `ads` block of GET /api/config. A spot the app should not fill is null, so an older
      * or newer app can never show an ad the console didn't switch on.
      *
-     * @return array{feed: array{unit_id: string, every: int}|null, match: array{unit_id: string}|null, pulse: array{unit_id: string}|null, actionboard: array{unit_id: string}|null}
+     * @return array{feed: array{unit_id: string, every: int}|null, match: array{unit_id: string}|null, pulse: array{unit_id: string}|null, actionboard: array{unit_id: string}|null, actionboard_poster: array{unit_id: string, every_hours: int, seconds: int}|null}
      */
     public static function appConfig(?User $viewer): array
     {
@@ -52,8 +52,18 @@ final class NetworkAds
             && ! self::actionBoardBannerHiddenFor($viewer)
             ? ['unit_id' => $actionBoardUnit]
             : null;
+        $posterUnit = PlatformRules::string('network_ads.admob_actionboard_poster_unit_id');
+        $poster = $appOn && $posterUnit !== ''
+            && PlatformRules::bool('network_ads.app_actionboard_poster_enabled')
+            && ! self::actionBoardBannerHiddenFor($viewer)
+            ? [
+                'unit_id' => $posterUnit,
+                'every_hours' => PlatformRules::int('network_ads.actionboard_poster_every_hours'),
+                'seconds' => PlatformRules::int('network_ads.actionboard_poster_seconds'),
+            ]
+            : null;
 
-        $off = ['feed' => null, 'match' => null, 'pulse' => null, 'actionboard' => $actionBoard];
+        $off = ['feed' => null, 'match' => null, 'pulse' => null, 'actionboard' => $actionBoard, 'actionboard_poster' => $poster];
         if (self::hiddenFor($viewer) || ! $appOn) {
             return $off;
         }
@@ -73,6 +83,7 @@ final class NetworkAds
                 ? ['unit_id' => $pulseUnit]
                 : null,
             'actionboard' => $actionBoard,
+            'actionboard_poster' => $poster,
         ];
     }
 
@@ -125,7 +136,7 @@ final class NetworkAds
     {
         $publishers = [];
         if ($forApps) {
-            foreach (['network_ads.admob_feed_unit_id', 'network_ads.admob_match_unit_id', 'network_ads.admob_pulse_unit_id', 'network_ads.admob_actionboard_unit_id', 'rewards.admob_ad_unit_id'] as $key) {
+            foreach (['network_ads.admob_feed_unit_id', 'network_ads.admob_match_unit_id', 'network_ads.admob_pulse_unit_id', 'network_ads.admob_actionboard_unit_id', 'network_ads.admob_actionboard_poster_unit_id', 'rewards.admob_ad_unit_id'] as $key) {
                 if (preg_match('#^ca-app-(pub-\d+)/#', PlatformRules::string($key), $m)) {
                     $publishers[] = $m[1];
                 }
