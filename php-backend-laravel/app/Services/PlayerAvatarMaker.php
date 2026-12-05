@@ -78,6 +78,10 @@ class PlayerAvatarMaker
             return ['ok' => false, 'status' => 409, 'error' => 'Your avatar is already made. It can be made only once.'];
         }
 
+        // A full-size phone photo (8–12 MB, 4000px) is far more than the AI needs, and a body
+        // that big makes Google refuse the call outright (HTTP 417). Send a 1600px JPEG.
+        [$bytes, $mime] = self::shrink($bytes, $mime);
+
         $problem = $this->faceProblem($bytes, $mime);
         if ($problem !== null) {
             return ['ok' => false, 'status' => 422, 'error' => $problem];
@@ -139,6 +143,58 @@ class PlayerAvatarMaker
         return $url;
     }
 
+    /**
+     * Down to 1600px on the long side as a JPEG, upright (phone photos are often stored
+     * sideways with an EXIF flag). Small images, and anything GD cannot read, pass through.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private static function shrink(string $bytes, string $mime): array
+    {
+        $max = 1600;
+        if (! function_exists('imagecreatefromstring')) {
+            return [$bytes, $mime];
+        }
+        $size = @getimagesizefromstring($bytes);
+        if (! $size) {
+            return [$bytes, $mime];
+        }
+        [$w, $h] = $size;
+        $orientation = 1;
+        if (function_exists('exif_read_data') && str_contains(strtolower($mime), 'jpeg')) {
+            $exif = @exif_read_data('data://image/jpeg;base64,' . base64_encode($bytes));
+            $orientation = (int) ($exif['Orientation'] ?? 1);
+        }
+        if (max($w, $h) <= $max && strlen($bytes) <= 1_500_000 && $orientation === 1) {
+            return [$bytes, $mime];
+        }
+        // A 12-megapixel photo decodes to ~60 MB in GD; the default 128M is too tight.
+        @ini_set('memory_limit', '512M');
+        $src = @imagecreatefromstring($bytes);
+        if ($src === false) {
+            return [$bytes, $mime];
+        }
+        $src = match ($orientation) {
+            3 => imagerotate($src, 180, 0),
+            6 => imagerotate($src, -90, 0),
+            8 => imagerotate($src, 90, 0),
+            default => $src,
+        };
+        $w = imagesx($src);
+        $h = imagesy($src);
+        $scale = min(1, $max / max($w, $h));
+        $nw = max(1, (int) round($w * $scale));
+        $nh = max(1, (int) round($h * $scale));
+        $dst = imagecreatetruecolor($nw, $nh);
+        imagefill($dst, 0, 0, imagecolorallocate($dst, 255, 255, 255));
+        imagecopyresampled($dst, $src, 0, 0, 0, 0, $nw, $nh, $w, $h);
+        ob_start();
+        imagejpeg($dst, null, 88);
+        $out = (string) ob_get_clean();
+
+        return $out !== '' ? [$out, 'image/jpeg'] : [$bytes, $mime];
+    }
+
     private static function extFor(string $mime): string
     {
         return match (strtolower($mime)) {
@@ -179,6 +235,8 @@ class PlayerAvatarMaker
 
         $model = (string) (config('services.gemini.model') ?: 'gemini-3.6-flash');
         [$url, $headers] = $this->gemini->endpointFor($model);
+        // curl adds "Expect: 100-continue" to big bodies; Google answers that with 417.
+        $headers['Expect'] = '';
         if ($url === null) {
             return null;
         }
@@ -237,6 +295,8 @@ class PlayerAvatarMaker
     {
         $model = trim(PlatformRules::string('player_avatar.model')) ?: self::DEFAULT_MODEL;
         [$url, $headers] = $this->gemini->endpointFor($model);
+        // curl adds "Expect: 100-continue" to big bodies; Google answers that with 417.
+        $headers['Expect'] = '';
         if ($url === null) {
             return null;
         }
