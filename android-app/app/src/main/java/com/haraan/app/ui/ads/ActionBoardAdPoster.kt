@@ -132,7 +132,14 @@ fun ActionBoardAdPoster(canShow: Boolean) {
     var open by remember { mutableStateOf(false) }
     var freeAt by remember { mutableLongStateOf(0L) }
 
-    LaunchedEffect(Unit) {
+    // Keyed on the unit: the config can be refreshed after launch (sign-in, account switch,
+    // Hero bought) and a viewer whose plan hides this ad gets null — drop anything loaded.
+    LaunchedEffect(cfg?.unitId) {
+        if (cfg == null) {
+            sponsor = null
+            native?.destroy()
+            native = null
+        }
         if (!AdPosterPacing.due(context, everyHours)) return@LaunchedEffect
         val house = runCatching {
             ContentRepository().getAds("actionboard_poster", TokenStore.getToken(context))

@@ -62,6 +62,9 @@ object TokenStore {
     } catch (e: Exception) {
       // swallow: saving is best-effort, ViewModel still holds token
     }
+    // /api/config is per viewer (plan promo, which ads to show): a new session must re-ask,
+    // or a Hero who signs in / switches account keeps the guest's "Get Hero" + ads.
+    RemoteBootstrap.reloadConfigSoon(context)
   }
 
   fun clearToken(context: Context) {
@@ -80,6 +83,7 @@ object TokenStore {
     } catch (e: Exception) {
       // swallow
     }
+    RemoteBootstrap.reloadConfigSoon(context)
   }
 
   /**

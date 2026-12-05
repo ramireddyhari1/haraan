@@ -223,6 +223,8 @@ class MembershipViewModel(app: Application) : AndroidViewModel(app) {
         val startsOn = m.scheduledChange?.takeIf { it.plan.code == session.plan.code }?.startsAt?.let { MembershipFormat.date(it) }
         _state.update { it.copy(membership = m, checkout = CheckoutPhase.Succeeded(planName, startsOn, session.plan.code)) }
         load()
+        // The plan banner and ad spots come from /api/config — drop "Get Hero" and ads right away.
+        com.haraan.app.data.RemoteBootstrap.reloadConfigSoon(getApplication())
     }
 
     fun dismissResult() = _state.update { it.copy(checkout = CheckoutPhase.Idle) }
@@ -242,6 +244,7 @@ class MembershipViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
                 load()
+                com.haraan.app.data.RemoteBootstrap.reloadConfigSoon(getApplication())
             } catch (e: MembershipException) {
                 _state.update { it.copy(cancelling = false, message = e.message) }
             }
