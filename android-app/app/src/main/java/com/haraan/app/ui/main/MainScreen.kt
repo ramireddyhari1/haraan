@@ -5793,13 +5793,32 @@ private fun CrexMatchesScreen(
       Column(modifier = Modifier.fillMaxSize()) {
         // Fixed app bar that lifts (frost + elevation) as the list scrolls beneath it —
         // the scroll-aware top bar that reads as a polished, native-quality app.
+        // Index 0 is a 1dp anchor (see the list): the plan banner and ad rows after it are 0dp
+        // for Hero, and a list that starts with 0dp rows reports index > 0 while at the top.
         val scrolled = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 8
-        val topElev by animateDpAsState(if (scrolled) 8.dp else 0.dp, label = "topBarElev")
+        val topElev by animateDpAsState(if (scrolled) 6.dp else 0.dp, label = "topBarElev")
         Column(
           modifier = Modifier
             .fillMaxWidth()
             .zIndex(1f)
-            .shadow(topElev)
+            // A painted fade under the bar, not .shadow(): an elevation shadow is drawn by the
+            // renderer above sibling overlays, so it bled as a grey line across the status-bar
+            // edge of the profile and every other screen opened over the board.
+            .drawWithContent {
+              drawContent()
+              val h = topElev.toPx()
+              if (h > 0f) {
+                drawRect(
+                  Brush.verticalGradient(
+                    listOf(Color.Black.copy(alpha = 0.08f), Color.Transparent),
+                    startY = size.height,
+                    endY = size.height + h,
+                  ),
+                  topLeft = androidx.compose.ui.geometry.Offset(0f, size.height),
+                  size = androidx.compose.ui.geometry.Size(size.width, h),
+                )
+              }
+            }
             .background(currentBg)
         ) {
           // Header + board strip sit on a soft blue wash; the selected tab is a card of the
@@ -5869,6 +5888,8 @@ private fun CrexMatchesScreen(
           bottom = 116.dp
         )
       ) {
+        // 1dp anchor so "at the top" is index 0 / offset 0 even when the rows below are empty.
+        item(key = "top-anchor") { Spacer(Modifier.height(1.dp)) }
         if (selectedTab == 0) {
           // ── LIVE: in-progress matches first, then what's coming up ──
           // The membership banner (/control → Finance → Membership settings). The server sends
@@ -8533,7 +8554,13 @@ private fun CrexTabsSection(
     // Pro / Hero, for everyone — free and brand-new players included. It is a door, not a
     // page: the plans screen owns sign-in and checkout, so this tab opens it and the board
     // stays on whichever tab the reader was on.
-    TabItem("Plans", Icons.Outlined.WorkspacePremium, badge = "Go Pro")
+    // The badge sells the next plan up, from the server's per-viewer promo: Free sees "Go Pro",
+    // Pro "Go Hero", and a top-plan (Hero) member nothing — they already have it all.
+    TabItem(
+      "Plans",
+      Icons.Outlined.WorkspacePremium,
+      badge = com.haraan.app.data.RemoteConfigStore.config.membershipPromo?.let { "Go ${it.planName}" },
+    ),
   )
   val plansIndex = tabs.lastIndex
   val ink = Color(0xFF1E293B)
