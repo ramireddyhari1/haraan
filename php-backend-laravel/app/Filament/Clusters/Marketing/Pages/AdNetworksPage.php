@@ -67,12 +67,13 @@ class AdNetworksPage extends Page implements HasForms
             $app['feed'] ? 'app match lists' : null,
             $app['match'] ? 'app match screen' : null,
             $app['pulse'] ? 'app Pulse banner' : null,
+            $app['actionboard'] ? 'app ActionBoard top banner' : null,
             NetworkAds::webSlot('feed', null) ? 'website match lists' : null,
             NetworkAds::webSlot('match', null) ? 'website match pages' : null,
         ]);
 
         return ($live === [] ? 'No Google ad spot is live.' : 'Live now: '.implode(', ', $live).'.')
-            .' Haraan sponsors in Marketing → Ads (placements “ActionBoard — match lists”, “Match detail” and “Pulse — banner strip”) show first.'
+            .' Haraan sponsors in Marketing → Ads (placements “ActionBoard — match lists”, “Match detail”, “Pulse — banner strip” and “ActionBoard — top banner”) show first.'
             .' '.url('/ads.txt').' and '.url('/app-ads.txt').' are written from these IDs.';
     }
 

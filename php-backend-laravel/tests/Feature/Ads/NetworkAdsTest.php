@@ -148,6 +148,53 @@ final class NetworkAdsTest extends TestCase
             ->assertJsonPath('ads.match', null);
     }
 
+    public function test_the_actionboard_banner_reaches_free_and_pro_but_not_hero(): void
+    {
+        $unit = 'ca-app-pub-1234567890123456/4444444444';
+        $this->configureRazorpay();
+        $this->appOn(['network_ads.admob_actionboard_unit_id' => $unit]);
+
+        // Signed out and Free: the banner.
+        $this->getJson('/api/config')->assertJsonPath('ads.actionboard.unit_id', $unit);
+        $free = $this->member();
+        $this->asMember($free)->getJson('/api/config')->assertJsonPath('ads.actionboard.unit_id', $unit);
+
+        // Pro has "No ads" — every other spot is empty, but this banner stays.
+        $pro = $this->member();
+        $this->paidSubscription($pro, 'pro');
+        $this->asMember($pro)->getJson('/api/config')
+            ->assertJsonPath('ads.feed', null)
+            ->assertJsonPath('ads.actionboard.unit_id', $unit);
+
+        // Hero has "No ActionBoard banner ad".
+        $hero = $this->member();
+        $this->paidSubscription($hero, 'hero');
+        $this->asMember($hero)->getJson('/api/config')->assertJsonPath('ads.actionboard', null);
+    }
+
+    public function test_haraan_actionboard_banners_follow_the_same_plan_rule(): void
+    {
+        $this->configureRazorpay();
+        \App\Models\Ad::create([
+            'title' => 'Turf sale', 'placement' => 'actionboard_banner', 'is_active' => true, 'sort_order' => 0,
+        ]);
+
+        $pro = $this->member();
+        $this->paidSubscription($pro, 'pro');
+        $this->asMember($pro)->getJson('/api/ads?placement=actionboard_banner')->assertJsonCount(1, 'data');
+
+        $hero = $this->member();
+        $this->paidSubscription($hero, 'hero');
+        $this->asMember($hero)->getJson('/api/ads?placement=actionboard_banner')->assertJsonCount(0, 'data');
+    }
+
+    public function test_the_actionboard_banner_has_its_own_switch(): void
+    {
+        $unit = 'ca-app-pub-1234567890123456/4444444444';
+        $this->appOn(['network_ads.admob_actionboard_unit_id' => $unit, 'network_ads.app_actionboard_enabled' => false]);
+        $this->getJson('/api/config')->assertJsonPath('ads.actionboard', null);
+    }
+
     public function test_a_malformed_unit_id_is_refused(): void
     {
         $this->expectException(\InvalidArgumentException::class);

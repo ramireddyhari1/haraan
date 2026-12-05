@@ -22,6 +22,13 @@ final class NetworkAds
     /** Google's ads.txt certification authority ID — the same for every publisher. */
     private const GOOGLE_TAG_ID = 'f08c47fec0942fa0';
 
+    /** The ActionBoard top banner follows its own plan switch, not "No ads". */
+    public static function actionBoardBannerHiddenFor(?User $viewer): bool
+    {
+        return PlatformRules::bool('ops.network_ads_disabled')
+            || app(MemberEntitlements::class)->allows($viewer, MemberFeature::ADS_ACTIONBOARD_BANNER_HIDDEN);
+    }
+
     public static function hiddenFor(?User $viewer): bool
     {
         return PlatformRules::bool('ops.network_ads_disabled')
@@ -32,12 +39,22 @@ final class NetworkAds
      * The `ads` block of GET /api/config. A spot the app should not fill is null, so an older
      * or newer app can never show an ad the console didn't switch on.
      *
-     * @return array{feed: array{unit_id: string, every: int}|null, match: array{unit_id: string}|null, pulse: array{unit_id: string}|null}
+     * @return array{feed: array{unit_id: string, every: int}|null, match: array{unit_id: string}|null, pulse: array{unit_id: string}|null, actionboard: array{unit_id: string}|null}
      */
     public static function appConfig(?User $viewer): array
     {
-        $off = ['feed' => null, 'match' => null, 'pulse' => null];
-        if (self::hiddenFor($viewer) || ! PlatformRules::bool('network_ads.app_enabled')) {
+        $appOn = PlatformRules::bool('network_ads.app_enabled');
+        $actionBoardUnit = PlatformRules::string('network_ads.admob_actionboard_unit_id');
+        // Decided on its own: a plan with "No ads" (Pro) still gets this one banner unless
+        // its "No ActionBoard banner ad" switch is on (Hero).
+        $actionBoard = $appOn && $actionBoardUnit !== ''
+            && PlatformRules::bool('network_ads.app_actionboard_enabled')
+            && ! self::actionBoardBannerHiddenFor($viewer)
+            ? ['unit_id' => $actionBoardUnit]
+            : null;
+
+        $off = ['feed' => null, 'match' => null, 'pulse' => null, 'actionboard' => $actionBoard];
+        if (self::hiddenFor($viewer) || ! $appOn) {
             return $off;
         }
 
@@ -55,6 +72,7 @@ final class NetworkAds
             'pulse' => PlatformRules::bool('network_ads.app_pulse_enabled') && $pulseUnit !== ''
                 ? ['unit_id' => $pulseUnit]
                 : null,
+            'actionboard' => $actionBoard,
         ];
     }
 
@@ -107,7 +125,7 @@ final class NetworkAds
     {
         $publishers = [];
         if ($forApps) {
-            foreach (['network_ads.admob_feed_unit_id', 'network_ads.admob_match_unit_id', 'network_ads.admob_pulse_unit_id', 'rewards.admob_ad_unit_id'] as $key) {
+            foreach (['network_ads.admob_feed_unit_id', 'network_ads.admob_match_unit_id', 'network_ads.admob_pulse_unit_id', 'network_ads.admob_actionboard_unit_id', 'rewards.admob_ad_unit_id'] as $key) {
                 if (preg_match('#^ca-app-(pub-\d+)/#', PlatformRules::string($key), $m)) {
                     $publishers[] = $m[1];
                 }

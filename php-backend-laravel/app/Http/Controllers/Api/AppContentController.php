@@ -42,7 +42,11 @@ final class AppContentController extends Controller
         // Ad-free is a member plan feature. The list is simply empty — the app already
         // renders nothing for an empty placement, so no client needs to know why.
         $viewer = $request->attributes->get('auth_user');
-        if ($entitlements->allows($viewer instanceof User ? $viewer : null, MemberFeature::ADS_HIDDEN)) {
+        // The ActionBoard top banner has its own plan switch (Pro keeps it, Hero doesn't).
+        $adFreeFeature = request('placement') === 'actionboard_banner'
+            ? MemberFeature::ADS_ACTIONBOARD_BANNER_HIDDEN
+            : MemberFeature::ADS_HIDDEN;
+        if ($entitlements->allows($viewer instanceof User ? $viewer : null, $adFreeFeature)) {
             return response()->json(['data' => []]);
         }
 

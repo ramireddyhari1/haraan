@@ -58,6 +58,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -3894,6 +3896,102 @@ private val PulseGreenInk = Color(0xFF14532D)
 private val PulseGreenTint = Color(0xFFE7F5ED)
 private val PulseBand = Brush.verticalGradient(listOf(Color(0xFF0F8A4E), Color(0xFF0B6B3C)))
 
+/**
+ * "Made with ♥ in Andhra Pradesh" — the website's watermark (`.mwmark` in site/layout.blade.php),
+ * drawn the same way: heavy, tight type in a faint slate ink, so it reads as a signature in
+ * the background; only the heart carries colour.
+ */
+@Composable
+private fun MadeWithLoveMark() {
+  val ink = Color(0xFF0F172A).copy(alpha = 0.11f)
+  val style = androidx.compose.ui.text.TextStyle(
+    fontFamily = com.haraan.app.ui.theme.PlusJakartaSans,
+    fontWeight = FontWeight.ExtraBold,
+    fontSize = 40.sp,
+    lineHeight = 40.sp,
+    letterSpacing = (-1.8).sp,
+    color = ink,
+  )
+  Column(
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(start = 4.dp, top = 40.dp, bottom = 8.dp)
+      .semantics(mergeDescendants = true) { contentDescription = "Made with love in Andhra Pradesh" },
+  ) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Text("Made with", style = style)
+      Icon(
+        imageVector = Icons.Filled.Favorite,
+        contentDescription = null,
+        tint = Color(0xFFE11D48).copy(alpha = 0.78f),
+        modifier = Modifier.padding(start = 6.dp).size(34.dp),
+      )
+    }
+    Text("in Andhra Pradesh", style = style)
+  }
+}
+
+/**
+ * The banner at the top of the ActionBoard, framed like the plan banner above it (22dp corners,
+ * soft shadow, hairline edge). Haraan sponsors from /control win; otherwise Google fills it.
+ * Collapsed to nothing until something has actually loaded, so there is never an empty card.
+ * Re-checks /control every 30s while on screen, so sponsors <-> Google switch with no update.
+ */
+@Composable
+private fun ActionBoardTopBanner(modifier: Modifier = Modifier) {
+  val ctx = LocalContext.current
+  var sponsors by remember { mutableStateOf<List<com.haraan.app.data.AdItem>>(emptyList()) }
+  LaunchedEffect(Unit) {
+    val repo = com.haraan.app.data.ContentRepository()
+    while (true) {
+      sponsors = runCatching {
+        repo.getAds("actionboard_banner", com.haraan.app.data.TokenStore.getToken(ctx))
+      }.getOrDefault(sponsors)
+      delay(30_000)
+    }
+  }
+  val googleUnit = if (sponsors.isEmpty()) com.haraan.app.data.RemoteConfigStore.config.ads.actionboardUnitId else null
+  if (sponsors.isEmpty() && googleUnit == null) return
+
+  val shape = RoundedCornerShape(22.dp)
+  var googleLoaded by remember(googleUnit) { mutableStateOf(false) }
+  val shown = sponsors.isNotEmpty() || googleLoaded
+  Box(
+    modifier = modifier
+      .fillMaxWidth()
+      .then(if (shown) Modifier else Modifier.height(1.dp).alpha(0f))
+      .shadow(10.dp, shape, ambientColor = Color.Black.copy(alpha = 0.06f), spotColor = Color(0xFF1D4ED8).copy(alpha = 0.16f))
+      .clip(shape)
+      .background(Color.White)
+      .border(1.dp, Color(0xFFDCE4F2), shape),
+  ) {
+    if (sponsors.isNotEmpty()) {
+      Box(Modifier.fillMaxWidth().height(PULSE_BANNER_HEIGHT.dp)) {
+        PulseBannerPager(slides = sponsors.map { PulseBannerSlide.Remote(it) }, shape = shape, paused = false)
+      }
+    } else if (googleUnit != null) {
+      Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
+        Text(
+          "ADVERTISEMENT",
+          color = HaraanColors.TextSecondary.copy(alpha = 0.7f),
+          fontSize = 9.sp,
+          fontWeight = FontWeight.Bold,
+          letterSpacing = 1.sp,
+          modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
+        )
+        com.haraan.app.ui.ads.PulseGoogleBanner(
+          unitId = googleUnit,
+          heightDp = 90,
+          onLoaded = { googleLoaded = it },
+          modifier = Modifier.fillMaxWidth(),
+          // 16dp page margins + 10dp card padding, each side.
+          horizontalInsetDp = 52,
+        )
+      }
+    }
+  }
+}
+
 /** One page of the Pulse banner strip. */
 private sealed interface PulseBannerSlide {
   /** A banner booked in /control → Ads (placement "pulse_banner"). Opens its CTA link. */
@@ -5800,6 +5898,10 @@ private fun CrexMatchesScreen(
           item(key = "membership-promo") {
             com.haraan.app.ui.membership.MembershipPromoBanner(Modifier.padding(top = 4.dp, bottom = 12.dp))
           }
+          // Right under the plan banner: a Haraan sponsor from /control (placement
+          // "actionboard_banner"), else a Google banner. Hidden for plans with "No ActionBoard
+          // banner ad" (Hero) — the server sends nothing to them.
+          item(key = "actionboard-top-banner") { ActionBoardTopBanner(Modifier.padding(bottom = 12.dp)) }
           if (contactsAsk) item {
             ContactsOptInCard(
               onAllow = { contactsPermission.launch(android.Manifest.permission.READ_CONTACTS) },
@@ -6035,6 +6137,9 @@ private fun CrexMatchesScreen(
             )
           }
         }
+        // Same signature as the website's pages: "Made with ♥ in Andhra Pradesh", big and
+        // faint at the very end of every ActionBoard tab.
+        item(key = "made-with-love") { MadeWithLoveMark() }
       }
       }
       }

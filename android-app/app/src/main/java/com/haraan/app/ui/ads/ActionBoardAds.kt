@@ -362,9 +362,11 @@ fun PulseGoogleBanner(
     heightDp: Int,
     onLoaded: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    /** Total horizontal space around the banner (page margins + any card padding). */
+    horizontalInsetDp: Int = 32,
 ) {
     val context = LocalContext.current
-    val widthDp = LocalConfiguration.current.screenWidthDp - 32
+    val widthDp = LocalConfiguration.current.screenWidthDp - horizontalInsetDp
     var ready by remember { mutableStateOf(false) }
 
     LaunchedEffect(unitId) {
