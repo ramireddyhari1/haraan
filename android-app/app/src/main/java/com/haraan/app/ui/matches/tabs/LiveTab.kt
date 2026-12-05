@@ -51,6 +51,11 @@ fun LiveTab(state: MatchUiState, modifier: Modifier = Modifier, ads: List<AdItem
         // Main live card: batting + bowler + this over + last 3 overs
         item { LiveActionCard(state) }
 
+        // Over-by-over: the last few overs, ball by ball.
+        if (state.recentOvers.isNotEmpty()) {
+            item { RecentOversCard(state.recentOvers.takeLast(3)) }
+        }
+
         // Win chance bar (only when a probability can actually be known)
         WinProbability.estimate(state)?.let { pct ->
             item { WinChanceCard(state, pct) }
@@ -71,9 +76,16 @@ private fun ChaseCard(state: MatchUiState) {
     val target = first.runs + 1
     val maxOvers = Regex("(\\d+)").find(state.competition)?.value?.toIntOrNull()?.takeIf { it > 0 } ?: 20
     val ballsBowled = chase.overs.split(".").let { (it.getOrNull(0)?.toIntOrNull() ?: 0) * 6 + (it.getOrNull(1)?.toIntOrNull() ?: 0) }
-    val ballsLeft = (maxOvers * 6 - ballsBowled).coerceAtLeast(0)
+    val totalBalls = maxOvers * 6
+    val ballsLeft = (totalBalls - ballsBowled).coerceAtLeast(0)
     val need = (target - chase.runs).coerceAtLeast(0)
-    val rrr = if (ballsLeft > 0) String.format("%.2f", need / (ballsLeft / 6.0)) else "—"
+    val crr = if (ballsBowled > 0) chase.runs * 6.0 / ballsBowled else 0.0
+    val rrr = if (ballsLeft > 0) need * 6.0 / ballsLeft else null
+    // True from the two rates alone: scoring faster than they need to, or not.
+    val ahead = rrr != null && ballsBowled > 0 && crr >= rrr
+    val statusColor = if (ahead) Color(0xFF16A34A) else CrexColors.AccentRed
+    val runFrac = (chase.runs.toFloat() / target).coerceIn(0f, 1f)
+    val ballFrac = (ballsBowled.toFloat() / totalBalls).coerceIn(0f, 1f)
 
     Column(
         modifier = Modifier
@@ -81,27 +93,164 @@ private fun ChaseCard(state: MatchUiState) {
             .clip(RoundedCornerShape(16.dp))
             .background(CrexColors.Surface)
             .border(1.dp, CrexColors.Border, RoundedCornerShape(16.dp))
-            .padding(16.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 14.dp)
     ) {
+        // The equation, said the way a commentator says it.
         Text(
-            "${chase.battingName} need $need off $ballsLeft",
-            color = CrexColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Black
+            buildAnnotatedString {
+                withStyle(SpanStyle(color = CrexColors.TextPrimary, fontWeight = FontWeight.Bold)) { append(chase.battingName) }
+                withStyle(SpanStyle(color = CrexColors.TextSecondary)) { append(" need ") }
+                withStyle(SpanStyle(color = CrexColors.TextPrimary, fontWeight = FontWeight.Black, fontSize = 20.sp)) { append("$need") }
+                withStyle(SpanStyle(color = CrexColors.TextSecondary)) { append(if (need == 1) " run from " else " runs from ") }
+                withStyle(SpanStyle(color = CrexColors.TextPrimary, fontWeight = FontWeight.Black, fontSize = 20.sp)) { append("$ballsLeft") }
+                withStyle(SpanStyle(color = CrexColors.TextSecondary)) { append(if (ballsLeft == 1) " ball" else " balls") }
+            },
+            fontSize = 15.sp,
         )
+
+        Spacer(Modifier.height(14.dp))
+        // Runs: how much of the target is already on the board.
+        ChaseTrack(
+            label = "Runs", done = "${chase.runs}", of = "$target",
+            frac = runFrac, color = CrexColors.AccentBlue,
+        )
+        Spacer(Modifier.height(10.dp))
+        // Balls: how much of the innings is used up.
+        ChaseTrack(
+            label = "Balls", done = "$ballsBowled", of = "$totalBalls",
+            frac = ballFrac, color = Color(0xFF94A3B8),
+        )
+
+        Spacer(Modifier.height(14.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(CrexColors.Border))
         Spacer(Modifier.height(12.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            ChaseStat("TARGET", "$target")
-            ChaseStat("CRR", chase.runRate)
-            ChaseStat("REQ RATE", rrr)
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            RateFigure("CRR", String.format("%.2f", crr))
+            Spacer(Modifier.width(18.dp))
+            RateFigure("REQ", rrr?.let { String.format("%.2f", it) } ?: "—")
+            Spacer(Modifier.weight(1f))
+            if (rrr != null && ballsBowled > 0) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(statusColor))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (ahead) "Ahead of the rate" else "Behind the rate",
+                        color = statusColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
         }
     }
 }
 
+/** One line of the chase: a label, a thin track filled to [frac], and "done / of". */
 @Composable
-private fun ChaseStat(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, color = CrexColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Black)
-        Spacer(Modifier.height(2.dp))
-        Text(label, color = CrexColors.TextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
+private fun ChaseTrack(label: String, done: String, of: String, frac: Float, color: Color) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = CrexColors.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(42.dp))
+        Box(
+            modifier = Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(CrexColors.DotBall)
+        ) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(frac).clip(RoundedCornerShape(3.dp)).background(color))
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            buildAnnotatedString {
+                withStyle(SpanStyle(color = CrexColors.TextPrimary, fontWeight = FontWeight.Bold)) { append(done) }
+                withStyle(SpanStyle(color = CrexColors.TextMuted)) { append(" / $of") }
+            },
+            fontSize = 12.sp,
+            modifier = Modifier.widthIn(min = 52.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+        )
+    }
+}
+
+@Composable
+private fun RateFigure(label: String, value: String) {
+    Row(verticalAlignment = Alignment.Bottom) {
+        Text(label, color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
+        Spacer(Modifier.width(5.dp))
+        Text(value, color = CrexColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/**
+ * The last few overs as a cricket app shows them: one line per over, newest first — the
+ * over number, every ball as it went, and what the over cost.
+ */
+@Composable
+private fun RecentOversCard(overs: List<RecentOver>) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(CrexColors.Surface)
+            .border(1.dp, CrexColors.Border, RoundedCornerShape(16.dp))
+            .padding(top = 14.dp, bottom = 6.dp)
+    ) {
+        Text(
+            "RECENT OVERS", color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+            letterSpacing = 1.sp, modifier = Modifier.padding(horizontal = 16.dp),
+        )
+        Spacer(Modifier.height(6.dp))
+        overs.reversed().forEachIndexed { i, over ->
+            if (i > 0) Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(1.dp).background(CrexColors.Border))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.width(44.dp)) {
+                    Text("OVER", color = CrexColors.TextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
+                    Text(over.label.ifBlank { "—" }, color = CrexColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Black)
+                }
+                Row(
+                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (over.balls.isEmpty()) {
+                        Text("—", color = CrexColors.TextMuted, fontSize = 12.sp)
+                    } else {
+                        over.balls.forEach { RecentBall(it) }
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("${over.runs}", color = CrexColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Black)
+                    Text(if (over.runs == 1) "run" else "runs", color = CrexColors.TextMuted, fontSize = 10.sp)
+                }
+            }
+        }
+    }
+}
+
+/** One delivery: a boundary or wicket is filled in its colour; everything else is quiet. */
+@Composable
+private fun RecentBall(raw: String) {
+    val b = raw.trim()
+    val up = b.uppercase()
+    val wicket = up == "W" || (up.startsWith("W") && !up.startsWith("WD"))
+    val extra = !wicket && up.any { it.isLetter() }
+    val (bg, fg, edge) = when {
+        wicket -> Triple(CrexColors.AccentRed, Color.White, Color.Transparent)
+        up == "6" -> Triple(Color(0xFF16A34A), Color.White, Color.Transparent)
+        up == "4" -> Triple(CrexColors.AccentBlue, Color.White, Color.Transparent)
+        extra -> Triple(Color(0xFFFFF7E6), Color(0xFFB45309), Color(0xFFF5D48A))
+        up == "0" || up == "•" || up == "." -> Triple(CrexColors.Background, CrexColors.TextMuted, CrexColors.Border)
+        else -> Triple(CrexColors.Surface, CrexColors.TextPrimary, CrexColors.NormalBall)
+    }
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minWidth = 26.dp)
+            .height(26.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .border(1.dp, edge, CircleShape)
+            .padding(horizontal = if (b.length > 1) 6.dp else 0.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(if (up == "0") "•" else b, color = fg, fontSize = if (b.length > 2) 9.sp else 11.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -191,32 +340,6 @@ private fun LiveActionCard(state: MatchUiState) {
             }
         }
 
-        // Last 3 overs boxes
-        val last3 = state.recentOvers.takeLast(3)
-        if (last3.isNotEmpty()) {
-            Spacer(Modifier.height(16.dp))
-            Text("LAST 3 OVERS", color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-            Spacer(Modifier.height(8.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                last3.forEach { over ->
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(CrexColors.Background)
-                            .border(1.dp, CrexColors.Border, RoundedCornerShape(12.dp))
-                            .padding(vertical = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text("${over.runs}", color = CrexColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Black)
-                        Spacer(Modifier.height(2.dp))
-                        Box(Modifier.width(20.dp).height(2.dp).clip(RoundedCornerShape(1.dp)).background(CrexColors.AccentRed))
-                        Spacer(Modifier.height(4.dp))
-                        Text(over.label, color = CrexColors.TextMuted, fontSize = 10.sp)
-                    }
-                }
-            }
-        }
     }
 }
 
