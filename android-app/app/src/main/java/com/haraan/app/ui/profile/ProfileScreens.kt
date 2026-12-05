@@ -140,6 +140,9 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
@@ -859,6 +862,17 @@ fun PlayerProfileScreen(
     // read as the list behind it glitching rather than as navigating to a person. The
     // bottom-bar tab (showTopBar = false) is not navigated TO, so it never slides.
     val enter = remember { androidx.compose.animation.core.Animatable(if (showTopBar) 0f else 1f) }
+    val statusTopPx = androidx.compose.foundation.layout.WindowInsets.statusBars
+        .getTop(androidx.compose.ui.platform.LocalDensity.current).toFloat()
+    // White status-bar icons over the navy; put back what was there when the profile closes.
+    val hostView = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val window = (hostView.context as? android.app.Activity)?.window
+        val ctl = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, hostView) }
+        val before = ctl?.isAppearanceLightStatusBars
+        ctl?.isAppearanceLightStatusBars = false
+        onDispose { if (before != null) ctl.isAppearanceLightStatusBars = before }
+    }
     LaunchedEffect(Unit) {
         if (enter.value < 1f) enter.animateTo(1f, tween(280, easing = FastOutSlowInEasing))
     }
@@ -879,16 +893,11 @@ fun PlayerProfileScreen(
             // up over it, and cards/tabs carry their own white.
             .background(Surface)
             .drawBehind {
-                val band = 330.dp.toPx().coerceAtMost(size.height)
-                drawRect(
-                    Brush.verticalGradient(
-                        0f to Color(0xFFD9E8FF),
-                        0.55f to Color(0xFFEDF4FF),
-                        1f to Surface,
-                        endY = band,
-                    ),
-                    size = androidx.compose.ui.geometry.Size(size.width, band),
-                )
+                // The header band's navy runs up behind the status bar and the top bar, so
+                // the bar and the band below read as one dark head, as on a player page.
+                // +2dp overlaps the band item below, so no hairline of white shows at the seam.
+                val h = (statusTopPx + if (showTopBar) 62.dp.toPx() else 0f).coerceAtMost(size.height)
+                drawRect(ProfileBandColor, size = androidx.compose.ui.geometry.Size(size.width, h))
             }
             .then(modifier)
     ) {
@@ -925,6 +934,7 @@ fun PlayerProfileScreen(
                 title = barTitle,
                 leadingIcon = Icons.AutoMirrored.Filled.ArrowBack,
                 onLeading = onBack,
+                onDark = true,
                 verified = loaded?.isVerified == true,
                 onMore = if (otherPlayer) ({ showMore = true }) else null,
                 feedMuted = bellState,
@@ -1191,24 +1201,30 @@ private fun ProfileContent(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 16.dp),
     ) {
+        // The dark name + headshot band, edge to edge (the list's side padding is undone).
+        item {
+            Box(
+                Modifier.layout { measurable, constraints ->
+                    val bleed = 16.dp.roundToPx()
+                    val w = constraints.maxWidth + bleed * 2
+                    val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
+                    layout(constraints.maxWidth, placeable.height) { placeable.place(-bleed, 0) }
+                },
+            ) {
+                ProfileBand(
+                    p, e,
+                    isSelf = p.social?.isSelf ?: isSelf,
+                    accountLabel = if (onOpenAccounts != null) (p.username?.let { "@$it" } ?: p.name) else null,
+                    onOpenAccounts = onOpenAccounts,
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+        }
         // Your own handle, as the tappable account chip. Above the hero rather than
         // inside it: the hero describes the player, this switches WHICH player the app
         // is acting as, and merging the two invites a mis-tap on identity.
-        if (onOpenAccounts != null) {
-            item {
-                AccountChip(
-                    // Always show the chevron so it reads as an account switcher you can tap
-                    // to add or switch accounts — even when there's only one signed in.
-                    label = p.username?.let { "@$it" } ?: p.name,
-                    showChevron = true,
-                    onClick = onOpenAccounts,
-                    modifier = Modifier.padding(bottom = 6.dp),
-                )
-            }
-        }
-
         // Identity — photo, tier, level, trust+ID, and now the social counts, all in
         // one hero block (each fact appears once, only here).
         item {
@@ -2339,6 +2355,236 @@ private fun AboutCard(rows: List<Pair<String, String>>) {
     }
 }
 
+/** The profile header band — the brand navy the AI avatar is made on, so the two meet. */
+internal val ProfileBandColor = Color(0xFF0D2B4A)
+
+/** Whole years since a yyyy-MM-dd birth date, or null. */
+private fun ageYears(dob: String?): Int? {
+    val parts = dob?.take(10)?.split("-")?.mapNotNull { it.toIntOrNull() } ?: return null
+    if (parts.size != 3) return null
+    val now = java.util.Calendar.getInstance()
+    var age = now.get(java.util.Calendar.YEAR) - parts[0]
+    val m = now.get(java.util.Calendar.MONTH) + 1
+    if (m < parts[1] || (m == parts[1] && now.get(java.util.Calendar.DAY_OF_MONTH) < parts[2])) age--
+    return age.takeIf { it in 5..90 }
+}
+
+/**
+ * The top of a player profile, the way cricket apps draw a player page: a dark band with the
+ * first name small, the surname big, "sport · role · style · age" under it, and the player's
+ * headshot standing on the band's bottom edge at the right. The headshot is the AI avatar
+ * (made on this same navy); a swipe shows the profile photo.
+ */
+@Composable
+private fun ProfileBand(
+    p: PlayerProfile,
+    e: PlayerExtras,
+    isSelf: Boolean,
+    accountLabel: String? = null,
+    onOpenAccounts: (() -> Unit)? = null,
+) {
+    var uploadedAvatar by remember(p.playerId) { mutableStateOf<String?>(null) }
+    var uploading by remember { mutableStateOf(false) }
+    var viewing by remember { mutableStateOf(false) }
+    var photoMenu by remember { mutableStateOf(false) }
+    val photo = avatarModel(uploadedAvatar ?: p.avatar)
+    var madeAvatar by remember(p.playerId) { mutableStateOf<String?>(null) }
+    var makeAvatarOpen by remember { mutableStateOf(false) }
+    val avatarPic = avatarModel(madeAvatar ?: p.playerAvatar)
+    val pics = listOfNotNull(avatarPic, photo)
+    val pager = androidx.compose.foundation.pager.rememberPagerState { pics.size.coerceAtLeast(1) }
+    val shown = pics.getOrNull(pager.currentPage) ?: photo
+    val onAvatarPage = avatarPic != null && pager.currentPage == 0
+    val canMakeAvatar = isSelf && avatarPic == null && p.avatarSetup.canMake
+    val ctx = LocalContext.current
+    val photoScope = rememberCoroutineScope()
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        uploading = true
+        photoScope.launch {
+            val url = runCatching {
+                val token = TokenStore.getSignedInToken(ctx) ?: error("signed out")
+                val jpeg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { profileJpeg(ctx, uri) }
+                ProfileRepository().uploadAvatar(token, jpeg, "image/jpeg")
+            }.getOrNull()
+            uploading = false
+            if (url != null) {
+                uploadedAvatar = url
+                Toast.makeText(ctx, "Profile photo updated", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(ctx, "Couldn't upload the photo. Try again.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    val changePhoto = {
+        pickPhoto.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+
+    // "Nitish / KUMAR REDDY": the first word small, the rest big.
+    val words = p.name.trim().ifBlank { "Player" }.split(Regex("\\s+"))
+    val first = if (words.size > 1) words.first() else null
+    val last = (if (words.size > 1) words.drop(1) else words).joinToString(" ").uppercase()
+    val sportKey = mainSportKey(p)
+    val details = mainSportDetails(p, sportKey)
+    val how = (if (sportKey == "cricket") details.firstOrNull { it.first == "Role" } else details.firstOrNull())?.second
+    val line = listOfNotNull(
+        sportName(sportKey), how, cricketStyleLine(p, sportKey), ageYears(p.dateOfBirth)?.let { "$it yrs" },
+    ).joinToString("  ·  ")
+    val onBand = Color.White
+
+    Column(Modifier.fillMaxWidth().background(ProfileBandColor)) {
+        if (onOpenAccounts != null && accountLabel != null) {
+            Row(
+                Modifier.padding(start = 14.dp, top = 6.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .pressable { onOpenAccounts() }
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(accountLabel, color = onBand, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Icon(Icons.Default.KeyboardArrowDown, "Switch account", tint = onBand.copy(alpha = 0.8f), modifier = Modifier.size(20.dp))
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f).padding(start = 20.dp, end = 8.dp, top = 14.dp, bottom = 22.dp)) {
+                if (first != null) {
+                    Text(first, color = onBand.copy(alpha = 0.9f), fontSize = 19.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                }
+                Row(verticalAlignment = Alignment.Top) {
+                    Text(
+                        last,
+                        color = onBand, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold,
+                        lineHeight = 30.sp, letterSpacing = 0.2.sp, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (p.isVerified) {
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Default.Verified, "Verified", tint = Color(0xFF6FA8FF), modifier = Modifier.padding(top = 6.dp).size(19.dp))
+                    }
+                }
+                if (line.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(sportIcon(sportKey), null, tint = onBand.copy(alpha = 0.75f), modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(line, color = onBand.copy(alpha = 0.8f), fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 2, lineHeight = 17.sp)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "LVL ${e.level}",
+                        color = onBand, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(999.dp))
+                            .border(1.dp, onBand.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 9.dp, vertical = 3.dp),
+                    )
+                    p.memberBadge?.let { badge ->
+                        val tier = com.haraan.app.ui.membership.MemberTier.fromBadge(badge)
+                        if (tier.isMember) {
+                            Spacer(Modifier.width(8.dp))
+                            com.haraan.app.ui.membership.MemberTierChip(tier, compact = true)
+                        }
+                    }
+                }
+            }
+            // The headshot stands on the band's bottom edge, like a player cut-out.
+            Box(
+                Modifier.padding(end = 14.dp, top = 12.dp).width(132.dp).height(152.dp)
+                    .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+                    .background(Color.White.copy(alpha = 0.06f))
+                    .pressable(enabled = !uploading && (isSelf || shown != null)) {
+                        if (isSelf) photoMenu = true else viewing = true
+                    },
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                if (avatarPic != null) {
+                    androidx.compose.foundation.pager.HorizontalPager(
+                        state = pager,
+                        beyondViewportPageCount = 1,
+                        modifier = Modifier.fillMaxSize(),
+                    ) { i ->
+                        AsyncImage(
+                            model = pics.getOrNull(i),
+                            contentDescription = if (i == 0) "Avatar" else "Profile photo",
+                            contentScale = ContentScale.Crop,
+                            alignment = Alignment.TopCenter,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    if (pics.size > 1) {
+                        Row(
+                            Modifier.align(Alignment.BottomCenter).padding(bottom = 7.dp)
+                                .clip(RoundedCornerShape(999.dp)).background(Color.Black.copy(alpha = 0.35f))
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            repeat(pics.size) { i ->
+                                Box(
+                                    Modifier.size(6.dp).clip(CircleShape)
+                                        .background(if (i == pager.currentPage) Color.White else Color.White.copy(alpha = 0.45f)),
+                                )
+                            }
+                        }
+                    }
+                } else if (photo != null) {
+                    AsyncImage(
+                        model = photo, contentDescription = "Profile photo",
+                        contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    // No picture yet: a quiet silhouette slot, and on your own profile the way in.
+                    Column(
+                        Modifier.fillMaxSize().border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(Icons.Default.PhotoCamera, null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(26.dp))
+                        if (canMakeAvatar) {
+                            Spacer(Modifier.height(6.dp))
+                            Text("Make your\navatar", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, lineHeight = 15.sp)
+                        }
+                    }
+                }
+                if (uploading) {
+                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
+                        androidx.compose.material3.CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+                    }
+                }
+                if (isSelf && (avatarPic != null || photo != null)) {
+                    Box(
+                        Modifier.align(Alignment.TopEnd).padding(6.dp).size(28.dp)
+                            .clip(CircleShape).background(Color.Black.copy(alpha = 0.38f))
+                            .pressable(enabled = !uploading) { photoMenu = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Default.PhotoCamera, "Change picture", tint = Color.White, modifier = Modifier.size(15.dp))
+                    }
+                }
+            }
+        }
+    }
+
+    if (photoMenu) {
+        ProfilePhotoMenu(
+            hasPhoto = shown != null,
+            viewLabel = if (onAvatarPage) "View avatar" else "View photo",
+            onView = { photoMenu = false; viewing = true },
+            onChange = { photoMenu = false; changePhoto() },
+            onMakeAvatar = if (canMakeAvatar) ({ photoMenu = false; makeAvatarOpen = true }) else null,
+            onDismiss = { photoMenu = false },
+        )
+    }
+    if (viewing && shown != null) {
+        ProfilePhotoViewer(shown, p.name, onClose = { viewing = false })
+    }
+    if (makeAvatarOpen) {
+        MakeAvatarSheet(onMade = { madeAvatar = it }, onDismiss = { makeAvatarOpen = false })
+    }
+}
+
 // ─────────────────────────────────────────────────────────── Hero card ──────────
 @Composable
 private fun HeroCard(
@@ -2362,227 +2608,12 @@ private fun HeroCard(
     // Flat, Instagram-style header: avatar left, the three counts on the same row to its
     // right, then name / tier / handle / location as plain text below — no blue card.
     Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp)) {
-        Row(verticalAlignment = Alignment.Top) {
-            // Avatar. The blue arc is a COMPLETION meter, so it only means something on
-            // your own profile — on someone else's it's a progress bar for a chore that
-            // isn't yours. There, the ring is a plain hairline that just frames the photo.
-            Box(contentAlignment = Alignment.Center) {
-                // A white mount with a soft shadow lifts the photo off the sky band; the old
-                // pale-grey hairline disappeared against it.
-                Box(
-                    Modifier.size(88.dp)
-                        .shadow(10.dp, CircleShape, clip = false,
-                            ambientColor = Color(0xFF1E3A8A).copy(alpha = 0.18f),
-                            spotColor = Color(0xFF1E3A8A).copy(alpha = 0.22f))
-                        .clip(CircleShape).background(Color.White),
-                )
-                Canvas(Modifier.size(92.dp)) {
-                    val sw = 3.dp.toPx()
-                    drawArc(
-                        color = if (isSelf) HaraanColors.Field.copy(alpha = 0.85f) else Color.Transparent,
-                        startAngle = -90f, sweepAngle = 360f, useCenter = false,
-                        style = DrawStroke(width = sw, cap = StrokeCap.Round),
-                    )
-                    if (isSelf) {
-                        drawArc(
-                            color = BlueBright,
-                            startAngle = -90f, sweepAngle = 360f * (e.profilePct / 100f), useCenter = false,
-                            style = DrawStroke(width = sw, cap = StrokeCap.Round),
-                        )
-                    }
-                }
-                // A photo just uploaded here shows at once, before the profile reloads.
-                var uploadedAvatar by remember(p.playerId) { mutableStateOf<String?>(null) }
-                var uploading by remember { mutableStateOf(false) }
-                var viewing by remember { mutableStateOf(false) }
-                var photoMenu by remember { mutableStateOf(false) }
-                val photo = avatarModel(uploadedAvatar ?: p.avatar)
-                val ctx = LocalContext.current
-                val photoScope = rememberCoroutineScope()
-                val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-                    if (uri == null) return@rememberLauncherForActivityResult
-                    uploading = true
-                    photoScope.launch {
-                        val url = runCatching {
-                            val token = TokenStore.getSignedInToken(ctx) ?: error("signed out")
-                            val jpeg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { profileJpeg(ctx, uri) }
-                            ProfileRepository().uploadAvatar(token, jpeg, "image/jpeg")
-                        }.getOrNull()
-                        uploading = false
-                        if (url != null) {
-                            uploadedAvatar = url
-                            Toast.makeText(ctx, "Profile photo updated", Toast.LENGTH_SHORT).show()
-                        } else {
-                            Toast.makeText(ctx, "Couldn't upload the photo. Try again.", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
-                val changePhoto = {
-                    pickPhoto.launch(
-                        androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                    )
-                }
-                Box(
-                    Modifier.size(78.dp).clip(CircleShape).background(HaraanColors.Field)
-                        // Your own photo offers view / change; someone else's opens big.
-                        .pressable(enabled = !uploading && (isSelf || photo != null)) {
-                            if (isSelf) photoMenu = true else viewing = true
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    // The monogram is drawn UNDERNEATH the photo, not as an either/or.
-                    // A profile whose avatar URL 404s (or is still loading) used to render
-                    // as a blank grey disc — the single cheapest-looking thing on the
-                    // screen, and it happens on real accounts.
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_default_player_avatar),
-                        contentDescription = "Profile photo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().clip(CircleShape),
-                    )
-                    if (photo != null) {
-                        AsyncImage(
-                            model = photo,
-                            contentDescription = "Profile photo",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize().clip(CircleShape),
-                        )
-                    }
-                    if (uploading) {
-                        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
-                            androidx.compose.material3.CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
-                        }
-                    }
-                }
-                // Your own profile: a camera badge says the photo can be changed.
-                if (isSelf) {
-                    Box(
-                        Modifier.align(Alignment.BottomStart)
-                            .size(28.dp)
-                            .clip(CircleShape).background(Surface)
-                            .border(1.dp, HaraanColors.BorderLight, CircleShape)
-                            .pressable(enabled = !uploading) { changePhoto() },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Default.PhotoCamera, "Change profile photo",
-                            tint = Text1, modifier = Modifier.size(15.dp),
-                        )
-                    }
-                }
-                if (photoMenu) {
-                    ProfilePhotoMenu(
-                        hasPhoto = photo != null,
-                        onView = { photoMenu = false; viewing = true },
-                        onChange = { photoMenu = false; changePhoto() },
-                        onDismiss = { photoMenu = false },
-                    )
-                }
-                if (viewing && photo != null) {
-                    ProfilePhotoViewer(photo, p.name, onClose = { viewing = false })
-                }
-                // Level rides the avatar corner, ringed in the page colour so it reads as
-                // a badge on the photo.
-                Box(
-                    Modifier.align(Alignment.BottomEnd)
-                        .clip(RoundedCornerShape(999.dp)).background(BlueBright)
-                        .border(2.5.dp, Surface, RoundedCornerShape(999.dp))
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                ) {
-                    Text(
-                        "LVL ${e.level}",
-                        color = Color.White,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.3.sp,
-                    )
-                }
-            }
-            Spacer(Modifier.width(16.dp))
-            // Name moved UP beside the avatar, with the three counts directly beneath it.
-            Column(Modifier.weight(1f)) {
-                // Name owns its own line. Sharing it with the tier chip left real names
-                // like "HARIHARAN REDDY RAMIREDDY" clipped to "HARIHARAN REDDY …" — the
-                // person's name is the one thing on this screen that must not be cut.
-                Row(verticalAlignment = Alignment.Top) {
-                    Text(
-                        p.name.ifBlank { "Player" },
-                        color = Text1,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.45).sp,
-                        maxLines = 2,
-                        lineHeight = 24.sp,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    p.memberBadge?.let { badge ->
-                        Spacer(Modifier.width(6.dp))
-                        // The server sets member_badge only while this player's plan includes it.
-                        // Pro and Hero wear their own mark; any other code keeps the plain label.
-                        val tier = com.haraan.app.ui.membership.MemberTier.fromBadge(badge)
-                        if (tier.isMember) {
-                            com.haraan.app.ui.membership.MemberTierChip(
-                                tier,
-                                compact = true,
-                                modifier = Modifier.padding(top = 3.dp),
-                            )
-                        } else Text(
-                            badge.uppercase(),
-                            color = BlueBright,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 0.6.sp,
-                            modifier = Modifier
-                                .padding(top = 4.dp)
-                                .clip(RoundedCornerShape(5.dp))
-                                .border(1.dp, BlueBright.copy(alpha = 0.45f), RoundedCornerShape(5.dp))
-                                .padding(horizontal = 5.dp, vertical = 1.dp),
-                        )
-                    }
-                    if (p.isVerified) {
-                        Spacer(Modifier.width(6.dp))
-                        // Nudged down to sit on the first line's baseline rather than the
-                        // middle of a name that wrapped to two.
-                        Icon(
-                            Icons.Default.Verified,
-                            contentDescription = "Verified",
-                            tint = BlueBright,
-                            modifier = Modifier.padding(top = 4.dp).size(17.dp),
-                        )
-                    }
-                }
-                // Which sport this person plays, and how — read straight off the name, the
-                // way a team sheet does: "Cricket · Batsman", "Football · Striker". Until now
-                // the profile never said what sport it belonged to.
-                val sportKey = mainSportKey(p)
-                val sportLabel = sportName(sportKey)
-                if (sportLabel != null) {
-                    val details = mainSportDetails(p, sportKey)
-                    // Cricket's bat/bowl styles ride along as shorthand below, so only its role goes here.
-                    val how = (if (sportKey == "cricket") details.firstOrNull { it.first == "Role" } else details.firstOrNull())?.second
-                    Spacer(Modifier.height(6.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(sportIcon(sportKey), null, tint = BlueBright, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            // Cricket adds how they bat and bowl in scorecard shorthand: "Cricket · Batter · RHB · RM".
-                            listOfNotNull(sportLabel, how, cricketStyleLine(p, sportKey)).joinToString("  ·  "),
-                            color = Text2, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(if (sportLabel != null) 12.dp else 16.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SocialCount(matches, "Matches", modifier = Modifier.weight(1f))
-                    SocialCount(followers, "Followers", onClick = onOpenFollowers, modifier = Modifier.weight(1f))
-                    SocialCount(following, "Following", onClick = onOpenFollowing, modifier = Modifier.weight(1f))
-                }
-            }
+        // Name and picture live in the dark band above (ProfileBand); the hero starts with
+        // the three counts.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            SocialCount(matches, "Matches", modifier = Modifier.weight(1f))
+            SocialCount(followers, "Followers", onClick = onOpenFollowers, modifier = Modifier.weight(1f))
+            SocialCount(following, "Following", onClick = onOpenFollowing, modifier = Modifier.weight(1f))
         }
 
         // The player's OWN words first, then the metadata that describes them.
@@ -2673,9 +2704,9 @@ private fun HeroCard(
 }
 
 /**
- * The hero, drawn from what the opener already knew, while the profile loads. Same
- * geometry as [HeroCard] (92dp ring, 78dp photo, name beside it, counts below the name)
- * so the real hero lands in place instead of replacing a spinner. Only the facts we don't
+ * The profile head, drawn from what the opener already knew, while the profile loads. Same
+ * geometry as [ProfileBand] (navy band, name left, headshot slot right) and the counts under
+ * it, so the real header lands in place instead of replacing a spinner. Only the facts we don't
  * have yet — the counts and the action row — breathe as placeholders.
  */
 @Composable
@@ -2695,49 +2726,36 @@ private fun ProfileLoadingHeader(preview: ProfilePreview) {
             .clip(RoundedCornerShape(6.dp)).background(Track),
     )
 
-    Column(Modifier.fillMaxWidth().padding(16.dp)) {
-        Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
-                Box(Modifier.size(92.dp), contentAlignment = Alignment.Center) {
-                    Box(
-                        Modifier.size(88.dp)
-                            .shadow(10.dp, CircleShape, clip = false,
-                                ambientColor = Color(0xFF1E3A8A).copy(alpha = 0.18f),
-                                spotColor = Color(0xFF1E3A8A).copy(alpha = 0.22f))
-                            .clip(CircleShape).background(Color.White),
-                    )
-                    Box(Modifier.size(78.dp).clip(CircleShape).background(HaraanColors.Field)) {
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_default_player_avatar),
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        avatarModel(preview.avatar)?.let {
-                            AsyncImage(
-                                model = it, contentDescription = "Profile photo",
-                                contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        preview.name.ifBlank { "Player" },
-                        color = Text1, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.45).sp, maxLines = 2, lineHeight = 24.sp,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Row(Modifier.fillMaxWidth()) {
-                        repeat(3) {
-                            Column(Modifier.weight(1f).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Bar(26.dp, 22.dp)
-                                Spacer(Modifier.height(6.dp))
-                                Bar(46.dp, 8.dp)
-                            }
-                        }
+    // The same navy band as the loaded profile (ProfileBand), so the real one lands in place:
+    // the name we already know, a breathing slot where the headshot will stand.
+    val words = preview.name.trim().ifBlank { "Player" }.split(Regex("\\s+"))
+    val first = if (words.size > 1) words.first() else null
+    val last = (if (words.size > 1) words.drop(1) else words).joinToString(" ").uppercase()
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().background(ProfileBandColor), verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f).padding(start = 20.dp, end = 8.dp, top = 14.dp, bottom = 22.dp)) {
+                if (first != null) Text(first, color = Color.White.copy(alpha = 0.9f), fontSize = 19.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                Text(
+                    last, color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold,
+                    lineHeight = 30.sp, letterSpacing = 0.2.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(10.dp))
+                Box(Modifier.width(150.dp).height(10.dp).graphicsLayer { alpha = a * 0.5f }.clip(RoundedCornerShape(5.dp)).background(Color.White.copy(alpha = 0.3f)))
+            }
+            Box(
+                Modifier.padding(end = 14.dp, top = 12.dp).width(132.dp).height(152.dp)
+                    .graphicsLayer { alpha = a }
+                    .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+                    .background(Color.White.copy(alpha = 0.10f)),
+            )
+        }
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(Modifier.fillMaxWidth()) {
+                repeat(3) {
+                    Column(Modifier.weight(1f).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Bar(26.dp, 22.dp)
+                        Spacer(Modifier.height(6.dp))
+                        Bar(46.dp, 8.dp)
                     }
                 }
             }
@@ -2749,12 +2767,12 @@ private fun ProfileLoadingHeader(preview: ProfilePreview) {
                 Spacer(Modifier.height(12.dp))
                 Text(sub, color = Text2, fontSize = 13.sp, fontWeight = FontWeight.Medium, lineHeight = 18.sp)
             }
+            Spacer(Modifier.height(12.dp))
+            Box(
+                Modifier.fillMaxWidth().height(46.dp).graphicsLayer { alpha = a }
+                    .clip(RoundedCornerShape(12.dp)).background(Track),
+            )
         }
-        Spacer(Modifier.height(12.dp))
-        Box(
-            Modifier.fillMaxWidth().height(46.dp).graphicsLayer { alpha = a }
-                .clip(RoundedCornerShape(12.dp)).background(Track),
-        )
     }
 }
 
@@ -3500,6 +3518,8 @@ private fun TopBar(
     /** Feed mute state for the bell: true = muted, false = on, null = no bell. */
     feedMuted: Boolean? = null,
     onBell: () -> Unit = {},
+    /** White icons and title for the navy profile head; the light screens keep dark ink. */
+    onDark: Boolean = false,
 ) {
     // One button language for the whole bar: back, bell and ⋯ are the SAME 40dp frosted
     // circle with a 20dp icon. They used to be three different things (a 36dp white disc
@@ -3513,8 +3533,8 @@ private fun TopBar(
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BarButton(onClick = onLeading) {
-            Icon(leadingIcon, "Back", tint = Text1, modifier = Modifier.size(20.dp))
+        BarButton(onClick = onLeading, onDark = onDark) {
+            Icon(leadingIcon, "Back", tint = if (onDark) Color.White else Text1, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.width(12.dp))
         // Title + tick live in ONE weighted slot that fills the middle, so the buttons on
@@ -3522,7 +3542,7 @@ private fun TopBar(
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             if (title.isNotBlank()) Text(
                 title,
-                color = Text1,
+                color = if (onDark) Color.White else Text1,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = (-0.2).sp,
@@ -3532,24 +3552,24 @@ private fun TopBar(
             )
             if (verified && title.isNotBlank()) {
                 Spacer(Modifier.width(5.dp))
-                Icon(Icons.Default.Verified, "Verified", tint = BlueBright, modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.Verified, "Verified", tint = if (onDark) Color(0xFF6FA8FF) else BlueBright, modifier = Modifier.size(16.dp))
             }
         }
         if (feedMuted != null) {
             Spacer(Modifier.width(8.dp))
-            BarButton(onClick = onBell) {
+            BarButton(onClick = onBell, onDark = onDark) {
                 Icon(
                     if (feedMuted) Icons.Outlined.NotificationsOff else Icons.Outlined.NotificationsNone,
                     contentDescription = if (feedMuted) "Show their posts in my feed" else "Stop seeing their posts",
-                    tint = if (feedMuted) Text3 else Text1,
+                    tint = if (onDark) (if (feedMuted) Color.White.copy(alpha = 0.6f) else Color.White) else (if (feedMuted) Text3 else Text1),
                     modifier = Modifier.size(20.dp),
                 )
             }
         }
         if (onMore != null) {
             Spacer(Modifier.width(8.dp))
-            BarButton(onClick = onMore) {
-                Icon(Icons.Default.MoreVert, "More options", tint = Text1, modifier = Modifier.size(20.dp))
+            BarButton(onClick = onMore, onDark = onDark) {
+                Icon(Icons.Default.MoreVert, "More options", tint = if (onDark) Color.White else Text1, modifier = Modifier.size(20.dp))
             }
         }
     }
@@ -3557,12 +3577,12 @@ private fun TopBar(
 
 /** The profile bar's one button shape: a 40dp frosted circle. */
 @Composable
-private fun BarButton(onClick: () -> Unit, content: @Composable () -> Unit) {
+private fun BarButton(onClick: () -> Unit, onDark: Boolean = false, content: @Composable () -> Unit) {
     Box(
         Modifier
             .size(40.dp)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.78f))
+            .background(if (onDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.78f))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { content() }
@@ -3829,7 +3849,14 @@ private suspend fun captureAndShare(context: android.content.Context, graphicsLa
  * the way Instagram asks — never a silent jump straight into the gallery.
  */
 @Composable
-private fun ProfilePhotoMenu(hasPhoto: Boolean, onView: () -> Unit, onChange: () -> Unit, onDismiss: () -> Unit) {
+private fun ProfilePhotoMenu(
+    hasPhoto: Boolean,
+    viewLabel: String = "View photo",
+    onView: () -> Unit,
+    onChange: () -> Unit,
+    onMakeAvatar: (() -> Unit)? = null,
+    onDismiss: () -> Unit,
+) {
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
@@ -3853,8 +3880,71 @@ private fun ProfilePhotoMenu(hasPhoto: Boolean, onView: () -> Unit, onChange: ()
                     color = Text1, fontSize = 16.sp, fontWeight = FontWeight.Medium,
                     modifier = Modifier.fillMaxWidth().pressable { onClick() }.padding(horizontal = 22.dp, vertical = 15.dp),
                 )
-                if (hasPhoto) Choice("View photo", onView)
-                Choice(if (hasPhoto) "Change photo" else "Add a photo", onChange)
+                if (onMakeAvatar != null) Choice("Make your Haraan avatar", onMakeAvatar)
+                if (hasPhoto) Choice(viewLabel, onView)
+                Choice(if (hasPhoto) "Change profile photo" else "Add a profile photo", onChange)
+            }
+        }
+    }
+}
+
+/**
+ * For a player who set up their profile before avatars existed (or whose avatar /control
+ * cleared): the same face-photo step as profile setup, in a bottom sheet.
+ */
+@Composable
+private fun MakeAvatarSheet(onMade: (String) -> Unit, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var face by remember { mutableStateOf(FaceAvatarUi()) }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = { if (!face.making) onDismiss() },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(Modifier.fillMaxSize().pressable(haptic = null) { if (!face.making) onDismiss() }, contentAlignment = Alignment.BottomCenter) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                    .background(Color.White)
+                    .pressable(haptic = null) { }
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("Your player avatar", color = Text1, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(18.dp))
+                FaceAvatarPicker(
+                    ui = face,
+                    onPicked = { uri ->
+                        face = FaceAvatarUi(photo = uri, making = true)
+                        scope.launch {
+                            val token = TokenStore.getSignedInToken(ctx)
+                            val jpeg = readFaceJpeg(ctx, uri)
+                            face = when {
+                                token == null -> FaceAvatarUi(error = "Please sign in again.")
+                                jpeg == null -> FaceAvatarUi(error = "Couldn't read that photo. Try another one.")
+                                else -> when (val r = ProfileRepository().makePlayerAvatar(token, jpeg, "image/jpeg")) {
+                                    is com.haraan.app.data.AvatarResult.Made -> {
+                                        onMade(r.playerAvatar)
+                                        face.copy(making = false, avatarUrl = r.playerAvatar)
+                                    }
+                                    is com.haraan.app.data.AvatarResult.Rejected -> FaceAvatarUi(error = r.message)
+                                    is com.haraan.app.data.AvatarResult.Unavailable -> FaceAvatarUi(error = r.message.ifBlank { "Couldn't make your avatar just now. Try again in a minute." })
+                                }
+                            }
+                        }
+                    },
+                )
+                if (face.avatarUrl != null) {
+                    Spacer(Modifier.height(18.dp))
+                    Text(
+                        "Done",
+                        color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(HaraanColors.EventsBlue)
+                            .pressable { onDismiss() }.padding(vertical = 13.dp),
+                    )
+                }
             }
         }
     }

@@ -363,6 +363,13 @@ fun PlayerProfileSetupScreen(
     // Live handle availability. Defaults to "can't tell", so any caller that doesn't wire
     // it up still lets the player through — the server re-checks on save regardless.
     checkUsername: suspend (String) -> UsernameCheck = { UsernameCheck.Unknown },
+    // The AI-avatar rules for this player (from /control) and the call that makes it. The
+    // defaults mean "no avatar step" — the old optional photo picker — for any caller that
+    // doesn't wire them up.
+    avatarSetup: com.haraan.app.data.AvatarSetup = com.haraan.app.data.AvatarSetup(),
+    makeAvatar: suspend (jpeg: ByteArray) -> com.haraan.app.data.AvatarResult = {
+        com.haraan.app.data.AvatarResult.Unavailable("")
+    },
     modifier: Modifier = Modifier,
 ) {
     var name by remember { mutableStateOf("") }
@@ -384,6 +391,8 @@ fun PlayerProfileSetupScreen(
     var height by remember { mutableStateOf("") }
     var nationality by remember { mutableStateOf("Indian") }
     var photoUri by remember { mutableStateOf<Uri?>(null) }
+    var face by remember { mutableStateOf(FaceAvatarUi()) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     // Account privacy (Instagram-style). Default public — Haraan is a public-first product,
     // and only a public account's photos appear on the social Home feed.
     var isPrivate by remember { mutableStateOf(false) }
@@ -428,7 +437,39 @@ fun PlayerProfileSetupScreen(
         !checkingUsername &&
         usernameState !is UsernameCheck.Rejected
 
-    val step1Valid = name.isNotBlank() && gender.isNotBlank() && dobIso.isNotBlank() && usernameOk
+    // The front-face photo gates step 1 only when /control requires it AND the AI can run.
+    // If the AI failed (not the photo), the player goes on and makes the avatar later from
+    // their profile — an outage must never strand someone on setup.
+    val avatarStep = avatarSetup.canMake
+    val avatarOk = !face.making && (
+        !avatarStep || !avatarSetup.required ||
+            face.avatarUrl != null || (face.unavailable && face.photo != null)
+        )
+    val onFacePicked: (Uri) -> Unit = { uri ->
+        photoUri = uri
+        face = FaceAvatarUi(photo = uri, making = true)
+        scope.launch {
+            val jpeg = readFaceJpeg(context, uri)
+            face = if (jpeg == null) {
+                FaceAvatarUi(error = "Couldn't read that photo. Try another one.")
+            } else {
+                when (val r = makeAvatar(jpeg)) {
+                    is com.haraan.app.data.AvatarResult.Made -> face.copy(making = false, avatarUrl = r.playerAvatar)
+                    // Not one clear face: drop the photo so a wrong picture can't slip through.
+                    is com.haraan.app.data.AvatarResult.Rejected -> {
+                        photoUri = null
+                        FaceAvatarUi(error = r.message)
+                    }
+                    is com.haraan.app.data.AvatarResult.Unavailable -> face.copy(
+                        making = false, unavailable = true,
+                        error = "${r.message.ifBlank { "Couldn't make your avatar just now." }} You can carry on — we'll keep this as your profile photo and you can make the avatar from your profile.",
+                    )
+                }
+            }
+        }
+    }
+
+    val step1Valid = name.isNotBlank() && gender.isNotBlank() && dobIso.isNotBlank() && usernameOk && avatarOk
     val step2Valid = state.isNotBlank() && district.isNotBlank()
     val step3Valid = primarySport.isNotBlank() &&
         SPORT_REQUIRED[primarySport].orEmpty().all { !sportAttrs[it].isNullOrBlank() }
@@ -448,6 +489,8 @@ fun PlayerProfileSetupScreen(
     )
     val missingField: String? = when (step) {
         0 -> when {
+            face.making -> "a moment while your avatar is made"
+            !avatarOk -> "a front-face photo"
             name.isBlank() -> "your name"
             username.isBlank() -> "a username"
             usernameState is UsernameCheck.Rejected -> "an available username"
@@ -555,11 +598,15 @@ fun PlayerProfileSetupScreen(
 
                 when (s) {
                     0 -> {
-                        AvatarPicker(
-                            photoUri = photoUri,
-                            initial = firstName?.take(1).orEmpty(),
-                            onPick = { photoUri = it },
-                        )
+                        if (avatarStep) {
+                            FaceAvatarPicker(ui = face, onPicked = onFacePicked)
+                        } else {
+                            AvatarPicker(
+                                photoUri = photoUri,
+                                initial = firstName?.take(1).orEmpty(),
+                                onPick = { photoUri = it },
+                            )
+                        }
                         Spacer(Modifier.height(22.dp))
 
                         FieldLabel("Full name")
@@ -767,7 +814,7 @@ fun PlayerProfileSetupScreen(
             // button to be poked at. Named field, not a generic "complete all fields".
             if (missingField != null && !saving) {
                 Text(
-                    text = "Add $missingField to continue",
+                    text = if (face.making) "Making your avatar…" else "Add $missingField to continue",
                     color = Text2,
                     fontSize = 13.sp,
                     modifier = Modifier
@@ -790,7 +837,10 @@ fun PlayerProfileSetupScreen(
                                 onSave(
                                     name.trim(), state, district.trim(),
                                     primarySport, sportAttrs.toMap(),
-                                    gender, dobIso, birthPlace.trim(), height, nationality, photoUri,
+                                    // Once the avatar is made the server has already kept the face
+                                    // photo as the profile photo — don't upload it a second time.
+                                    gender, dobIso, birthPlace.trim(), height, nationality,
+                                    if (face.avatarUrl != null) null else photoUri,
                                     username.trim(), isPrivate,
                                 )
                                 onDone()

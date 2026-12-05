@@ -2,6 +2,8 @@
 <paths>
     <!-- Generated share images live in cacheDir/shared/. -->
     <cache-path name="shared" path="shared/" />
+    <!-- The front-face selfie taken for the AI avatar, before it is uploaded. -->
+    <cache-path name="selfies" path="selfies/" />
     <!-- Bowling-session videos on Android 9 and older, kept in the app's own Movies folder. -->
     <external-files-path name="session_movies" path="Movies/Haraan Sessions/" />
 </paths>

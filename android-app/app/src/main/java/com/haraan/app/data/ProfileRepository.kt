@@ -261,6 +261,12 @@ data class PlayerProfile(
   val name: String,
   val bio: String?,
   val avatar: String?,
+  /**
+   * The AI player-card portrait, made once from a front-face photo. The profile shows it
+   * first and [avatar] (the photo they change whenever they like) on a swipe. Null until made.
+   */
+  val playerAvatar: String? = null,
+  val avatarSetup: AvatarSetup = AvatarSetup(),
   val district: String?,
   val state: String?,
   val isOrganizer: Boolean,
@@ -324,6 +330,25 @@ data class PlayerProfile(
   val height: String? = null,
   val nationality: String? = null,
 )
+
+/**
+ * The AI-avatar rules from /control, as the server applies them to this player. The default
+ * (all false) is what an older server that knows nothing of avatars means.
+ */
+data class AvatarSetup(
+  val enabled: Boolean = false,
+  val required: Boolean = false,
+  val canMake: Boolean = false,
+)
+
+/** What came back from making the AI avatar. */
+sealed class AvatarResult {
+  data class Made(val playerAvatar: String, val photo: String?) : AvatarResult()
+  /** The photo was turned away (not one clear front face) or the avatar is already made. */
+  data class Rejected(val message: String) : AvatarResult()
+  /** The AI is off or failed, or the network dropped — nothing was used up. */
+  data class Unavailable(val message: String) : AvatarResult()
+}
 
 /**
  * Thrown when the profile API answers with a non-2xx status. Carries the HTTP
@@ -631,6 +656,14 @@ class ProfileRepository(
       name = json.optString("name", ""),
       bio = json.optString("bio", null).cleanNull(),
       avatar = json.optString("avatar", null).cleanNull(),
+      playerAvatar = json.optString("player_avatar", null).cleanNull(),
+      avatarSetup = json.optJSONObject("avatar_setup")?.let {
+        AvatarSetup(
+          enabled = it.optBoolean("enabled", false),
+          required = it.optBoolean("required", false),
+          canMake = it.optBoolean("can_make", false),
+        )
+      } ?: AvatarSetup(),
       district = json.optString("district", null).cleanNull(),
       state = json.optString("state", null).cleanNull(),
       isOrganizer = json.optBoolean("is_organizer", false),
@@ -882,6 +915,59 @@ class ProfileRepository(
           throw IllegalStateException(parseError(body))
         }
         JSONObject(body).optString("url", "")
+      } finally {
+        connection.disconnect()
+      }
+    }
+
+  /**
+   * Make the player's AI avatar from a front-face photo (POST /api/players/player-avatar).
+   * Two AI calls on the server, so it gets a long read timeout. Never throws.
+   */
+  suspend fun makePlayerAvatar(token: String, imageBytes: ByteArray, mimeType: String): AvatarResult =
+    withContext(Dispatchers.IO) {
+      val boundary = "----HaraanBoundary${System.currentTimeMillis()}"
+      val connection = (URL("${baseUrl.trimEnd('/')}/api/players/player-avatar").openConnection() as HttpURLConnection).apply {
+        requestMethod = "POST"
+        doOutput = true
+        connectTimeout = 20000
+        readTimeout = 120000
+        setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+        setRequestProperty("Accept", "application/json")
+        setRequestProperty("Authorization", "Bearer $token")
+      }
+      val ext = when (mimeType.lowercase()) {
+        "image/png" -> "png"
+        "image/webp" -> "webp"
+        else -> "jpg"
+      }
+      try {
+        connection.outputStream.use { out ->
+          val crlf = "\r\n"
+          out.write("--$boundary$crlf".toByteArray())
+          out.write("Content-Disposition: form-data; name=\"photo\"; filename=\"face.$ext\"$crlf".toByteArray())
+          out.write("Content-Type: $mimeType$crlf$crlf".toByteArray())
+          out.write(imageBytes)
+          out.write("$crlf--$boundary--$crlf".toByteArray())
+        }
+        val code = connection.responseCode
+        val stream = if (code >= 400) connection.errorStream else connection.inputStream
+        val body = stream?.let { BufferedReader(InputStreamReader(it)).use { r -> r.readText() } } ?: ""
+        val json = runCatching { JSONObject(body) }.getOrNull()
+        val error = json?.optString("error", "")?.takeIf { it.isNotBlank() }
+          ?: json?.optString("message", "")?.takeIf { it.isNotBlank() }
+        when {
+          code in 200..299 && json != null -> {
+            val made = json.optString("player_avatar", "")
+            if (made.isBlank()) AvatarResult.Unavailable("Couldn't make your avatar. Please try again.")
+            else AvatarResult.Made(made, json.optString("avatar", null).cleanNull())
+          }
+          code == 422 || code == 409 -> AvatarResult.Rejected(error ?: "Use a clear front-facing photo of yourself.")
+          code == 429 -> AvatarResult.Unavailable("Too many tries. Please wait a few minutes.")
+          else -> AvatarResult.Unavailable(error ?: "Couldn't make your avatar just now. Please try again.")
+        }
+      } catch (_: Exception) {
+        AvatarResult.Unavailable("Couldn't reach Haraan. Check your connection and try again.")
       } finally {
         connection.disconnect()
       }

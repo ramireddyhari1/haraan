@@ -146,6 +146,79 @@ class ViewAppUser extends ViewRecord
                         ->send();
                 }),
 
+            // Support fixes one player's avatar: upload their front-face photo and the AI makes it
+            // (the player's one-time limit doesn't apply here), or set a finished picture as it is.
+            Action::make('updateAvatar')
+                ->label(fn (): string => filled($this->getRecord()->player_avatar) ? 'Update avatar' : 'Make avatar')
+                ->icon('heroicon-m-user-circle')
+                ->color('primary')
+                ->modalHeading(fn (): string => 'Avatar for ' . ($this->getRecord()->name ?: 'this player'))
+                ->modalDescription('Upload a clear front-face photo of the player. Haraan AI turns it into their avatar, the same way the app does (one AI call). Their profile photo is not touched.')
+                ->modalSubmitActionLabel('Save avatar')
+                ->schema([
+                    \Filament\Schemas\Components\Text::make(fn (): \Illuminate\Support\HtmlString => new \Illuminate\Support\HtmlString(
+                        filled($this->getRecord()->player_avatar)
+                            ? '<div style="display:flex;gap:12px;align-items:center"><img src="' . e(\App\Support\MediaUrl::resolve($this->getRecord()->player_avatar)) . '" style="width:84px;height:96px;object-fit:cover;border-radius:10px;background:#0D2B4A"><span style="color:#64748b;font-size:13px">Current avatar — saving replaces it.</span></div>'
+                            : '<span style="color:#64748b;font-size:13px">No avatar yet.</span>'
+                    )),
+                    \Filament\Forms\Components\FileUpload::make('photo')
+                        ->label('Front-face photo')
+                        ->image()
+                        ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
+                        ->maxSize(8192)
+                        ->storeFiles(false)
+                        ->required(),
+                    \Filament\Forms\Components\Toggle::make('as_is')
+                        ->label('This is already a finished avatar — use it as it is (no AI)')
+                        ->default(false),
+                ])
+                ->action(function (array $data): void {
+                    $record = $this->getRecord();
+                    $file = $data['photo'] ?? null;
+                    if (! $file instanceof \Livewire\Features\SupportFileUploads\TemporaryUploadedFile) {
+                        Notification::make()->title('Choose a photo first')->danger()->send();
+
+                        return;
+                    }
+                    $bytes = (string) $file->get();
+                    $mime = (string) ($file->getMimeType() ?: 'image/jpeg');
+                    $maker = app(\App\Services\PlayerAvatarMaker::class);
+
+                    if ((bool) ($data['as_is'] ?? false)) {
+                        $maker->setAsIs($record, $bytes, $mime);
+                        AdminAction::log('user.avatar_set', ['as_is' => true], $record);
+                        Notification::make()->title('Avatar saved')->success()->send();
+
+                        return;
+                    }
+
+                    $result = $maker->makeFromBytes($record, $bytes, $mime, byAdmin: true);
+                    if (! $result['ok']) {
+                        Notification::make()->title('Avatar not made')->body($result['error'] ?? '')->danger()->persistent()->send();
+
+                        return;
+                    }
+                    AdminAction::log('user.avatar_set', ['as_is' => false], $record);
+                    Notification::make()->title('Avatar made')->body('It shows on their profile now.')->success()->send();
+                }),
+
+            // The AI avatar is one-time for the player; this is the only way to let them redo it.
+            Action::make('remakeAvatar')
+                ->label('Let them remake avatar')
+                ->icon('heroicon-m-arrow-path')
+                ->color('gray')
+                ->visible(fn (): bool => filled($this->getRecord()->player_avatar))
+                ->requiresConfirmation()
+                ->modalHeading('Let this player make a new avatar?')
+                ->modalDescription('Their current AI avatar is removed. The next time they open their profile they are asked for a front-face photo again. Their profile photo is not touched.')
+                ->action(function (): void {
+                    $record = $this->getRecord();
+                    app(\App\Services\PlayerAvatarMaker::class)->reset($record);
+                    AdminAction::log('user.avatar_reset', [], $record);
+
+                    Notification::make()->title('Avatar cleared — they can make a new one')->success()->send();
+                }),
+
             ResetPasswordAction::make(),
 
             Action::make('revokeSessions')

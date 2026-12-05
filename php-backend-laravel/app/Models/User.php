@@ -777,6 +777,8 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
         'remember_token',
         'app_authentication_secret',
         'app_authentication_recovery_codes',
+        // The photo the AI avatar was made from. Private: never in any JSON.
+        'face_photo',
     ];
 
     /** @return array<string, string> */
@@ -787,6 +789,7 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             'last_seen_at'      => 'datetime',
             'is_verified'       => 'boolean',
             'verified_at'       => 'datetime',
+            'player_avatar_at'  => 'datetime',
             'password'          => 'hashed',
             'date_of_birth'     => 'date',
             'sport_attributes'  => 'array',

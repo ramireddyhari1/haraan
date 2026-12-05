@@ -7438,7 +7438,20 @@ private fun CrexMatchesScreen(
     }
 
     if (gateStep == 2) {
+      // The AI-avatar rules for this player, read once when setup opens. Until they arrive the
+      // setup shows the plain photo picker; an older server never sends them at all.
+      var setupAvatar by remember { mutableStateOf(com.haraan.app.data.AvatarSetup()) }
+      LaunchedEffect(Unit) {
+        val token = com.haraan.app.data.TokenStore.getSignedInToken(context) ?: return@LaunchedEffect
+        runCatching { profileRepository.fetchMe(token) }.getOrNull()?.let { setupAvatar = it.avatarSetup }
+      }
       com.haraan.app.ui.profile.PlayerProfileSetupScreen(
+        avatarSetup = setupAvatar,
+        makeAvatar = { jpeg ->
+          val token = com.haraan.app.data.TokenStore.getSignedInToken(context)
+          if (token == null) com.haraan.app.data.AvatarResult.Unavailable("Please sign in again.")
+          else profileRepository.makePlayerAvatar(token, jpeg, "image/jpeg")
+        },
         onClose = { gateStep = 0; pendingRankedAction = null },
         onSave = { name, st, district, primarySport, sportAttributes, gender, dob, birthPlace, height, nationality, photoUri, username, isPrivate ->
           val token = com.haraan.app.data.TokenStore.getToken(context)

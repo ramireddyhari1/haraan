@@ -92,6 +92,17 @@ class GeminiText
         return is_readable($path) ? $path : '';
     }
 
+    /**
+     * The generateContent URL and auth headers for any Gemini model — Vertex when its service
+     * account is set (production), else the AI Studio key. Shared with {@see PlayerAvatarMaker}.
+     *
+     * @return array{0: ?string, 1: array<string,string>}
+     */
+    public function endpointFor(string $model): array
+    {
+        return $this->endpoint($model);
+    }
+
     /** @return array{0: ?string, 1: array<string,string>} */
     private function endpoint(string $model): array
     {

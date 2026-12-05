@@ -135,6 +135,10 @@ final class PlayersController extends Controller
             'name' => $user->name,
             'bio' => $user->bio,
             'avatar' => $user->avatar,
+            // The AI player-card portrait, made once from a front-face photo. The profile shows
+            // it first and the photo above on a swipe. Null until the player makes one.
+            'player_avatar' => $user->player_avatar,
+            'avatar_setup' => $this->avatarSetup($user),
             'district' => $user->district,
             'state' => $user->state,
             'player_role' => $user->player_role,
@@ -1330,6 +1334,53 @@ final class PlayersController extends Controller
             'message' => 'Profile photo updated',
             'avatar' => $url,
             'url' => $url,
+        ]);
+    }
+
+    /**
+     * Whether this player may (still) make their AI avatar, and whether setup insists on it.
+     * The app reads these instead of its own idea of the rules.
+     *
+     * @return array{enabled: bool, required: bool, can_make: bool}
+     */
+    private function avatarSetup(User $user): array
+    {
+        $maker = app(\App\Services\PlayerAvatarMaker::class);
+        $enabled = $maker->enabled();
+
+        return [
+            'enabled' => $enabled,
+            'required' => $enabled && PlatformRules::bool('player_avatar.required'),
+            'can_make' => $enabled && ! $maker->locked($user),
+        ];
+    }
+
+    /**
+     * POST /api/players/player-avatar — a front-face photo in, the AI avatar out.
+     * One-time: once made, only /control can let the player make it again.
+     */
+    public function makePlayerAvatar(Request $request): JsonResponse
+    {
+        $user = $request->attributes->get('auth_user');
+        if (! $user instanceof User) {
+            return response()->json(['error' => 'Unauthorized'], 401);
+        }
+
+        $request->validate([
+            'photo' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:8192'], // 8 MB
+        ]);
+
+        $result = app(\App\Services\PlayerAvatarMaker::class)->make($user, $request->file('photo'));
+        if (! $result['ok']) {
+            return response()->json(['error' => $result['error'] ?? 'Could not make the avatar.'], $result['status'] ?? 422);
+        }
+
+        $user->refresh();
+
+        return response()->json([
+            'player_avatar' => $user->player_avatar,
+            'avatar' => $user->avatar,
+            'avatar_setup' => $this->avatarSetup($user),
         ]);
     }
 
