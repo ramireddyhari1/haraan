@@ -1066,6 +1066,8 @@ class LiveMatchController extends Controller
             $member['photo'] = $real ? (string) ($this->avatarFor($id, $cache) ?? '') : '';
             $member['is_verified'] = $real && (bool) ($users[$id]->is_verified ?? false);
             $member['member_badge'] = $real ? ($badges[$id] ?? null) : null;
+            // Their AI player avatar (made once from a face photo), for the live board.
+            $member['player_avatar'] = $real ? (string) ($users[$id]->player_avatar ?? '') : '';
 
             return $member;
         }, $squad);

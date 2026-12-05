@@ -231,6 +231,8 @@ data class SquadMember(
   val isViceCaptain: Boolean = false,
   /** Their @handle when picked from search, so the squad list can show it. Display only. */
   val username: String? = null,
+  /** Their AI player avatar, when they have made one. Blank otherwise. */
+  val playerAvatar: String = "",
 )
 
 /**

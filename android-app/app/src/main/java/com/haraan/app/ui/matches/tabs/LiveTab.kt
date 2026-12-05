@@ -27,6 +27,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import coil.compose.AsyncImage
 import com.haraan.app.data.AdItem
+import com.haraan.app.data.ApiConfig
+import com.haraan.app.R
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
 import com.haraan.app.ui.matches.*
 
 @Composable
@@ -136,10 +140,10 @@ private fun LiveActionCard(state: MatchUiState) {
         }
         Spacer(Modifier.height(10.dp))
 
-        BatterLine(state.striker, state.strikerStats, isStriker = true)
+        BatterLine(state.striker, state.strikerStats, isStriker = true, avatar = liveAvatarFor(state, state.striker))
         if (state.nonStriker.isNotBlank()) {
             Spacer(Modifier.height(10.dp))
-            BatterLine(state.nonStriker, state.nonStrikerStats, isStriker = false)
+            BatterLine(state.nonStriker, state.nonStrikerStats, isStriker = false, avatar = liveAvatarFor(state, state.nonStriker))
         }
 
         // Live partnership (real values only).
@@ -157,6 +161,10 @@ private fun LiveActionCard(state: MatchUiState) {
 
         // Bowler
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (state.bowler.isNotBlank()) {
+                LiveAvatar(liveAvatarFor(state, state.bowler), state.bowler)
+                Spacer(Modifier.width(10.dp))
+            }
             Text("BOWLER", color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
             val figures = state.bowlerStats?.let { "${it.wickets}-${it.runs} (${it.overs})" } ?: ""
             Text(
@@ -213,16 +221,11 @@ private fun LiveActionCard(state: MatchUiState) {
 }
 
 @Composable
-private fun BatterLine(name: String, stats: BatterStats?, isStriker: Boolean) {
+private fun BatterLine(name: String, stats: BatterStats?, isStriker: Boolean, avatar: String = "") {
     val sr = if (stats != null && stats.balls > 0) String.format("%.1f", stats.runs.toFloat() / stats.balls * 100) else "0.0"
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(
-                modifier = Modifier.size(28.dp).clip(CircleShape).background(CrexColors.Background).border(1.dp, CrexColors.Border, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(name.firstOrNull()?.toString() ?: "?", color = CrexColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
+            LiveAvatar(avatar, name)
             Text(
                 name + if (isStriker) "*" else "",
                 color = if (isStriker) CrexColors.AccentGreen else CrexColors.TextPrimary,
@@ -273,5 +276,33 @@ private fun WinChanceCard(state: MatchUiState, pct: Int) {
                     .background(Brush.horizontalGradient(listOf(CrexColors.AccentBlue, Color(0xFF1D4ED8))))
             )
         }
+    }
+}
+
+/**
+ * The AI player avatar of whoever is at the crease / bowling, by their squad entry. Blank
+ * when they have none (guests, players who never made one).
+ */
+private fun liveAvatarFor(state: MatchUiState, name: String): String {
+    val key = name.trim().trimEnd('*').trim()
+    if (key.isEmpty()) return ""
+    val all = state.homeSquad + state.awaySquad
+    val m = all.firstOrNull { it.name.trim().equals(key, ignoreCase = true) }
+        ?: all.firstOrNull { it.name.trim().startsWith(key, ignoreCase = true) || key.startsWith(it.name.trim(), ignoreCase = true) }
+    return m?.playerAvatar.orEmpty()
+}
+
+/** Their AI avatar on navy; with none, the default Haraan player picture. */
+@Composable
+private fun LiveAvatar(avatar: String, name: String, size: androidx.compose.ui.unit.Dp = 36.dp) {
+    val url = androidx.compose.runtime.remember(avatar) { if (avatar.isBlank()) null else ApiConfig.mediaUrl(avatar) }
+    val mod = Modifier.size(size).clip(CircleShape).background(Color(0xFF0D2B4A)).border(1.dp, CrexColors.Border, CircleShape)
+    if (url != null) {
+        AsyncImage(model = url, contentDescription = name, contentScale = ContentScale.Crop, modifier = mod)
+    } else {
+        Image(
+            painter = painterResource(id = R.drawable.ic_default_player_avatar),
+            contentDescription = name, contentScale = ContentScale.Crop, modifier = mod,
+        )
     }
 }

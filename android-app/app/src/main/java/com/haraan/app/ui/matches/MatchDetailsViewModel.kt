@@ -377,6 +377,7 @@ class MatchDetailsViewModel : ViewModel() {
                         isVerified = ov.optBoolean("is_verified", false),
                         memberBadge = ov.optName("member_badge").ifBlank { null },
                         isGuest = id.isBlank(),
+                        playerAvatar = ov.optName("player_avatar"),
                     )
                 }
             }
