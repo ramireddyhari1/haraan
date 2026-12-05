@@ -310,7 +310,7 @@ private fun OverLogBall(raw: String) {
         modifier = Modifier
             .defaultMinSize(minWidth = 30.dp)
             .height(30.dp)
-            .clip(CircleShape)
+            .clip(RoundedCornerShape(8.dp))
             .background(bg)
             .padding(horizontal = if (b.length > 1) 7.dp else 0.dp),
         contentAlignment = Alignment.Center,
