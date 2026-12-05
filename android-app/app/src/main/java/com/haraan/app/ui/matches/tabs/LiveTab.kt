@@ -277,12 +277,16 @@ private fun OverLogRow(over: OverLogEntry) {
         }
         Spacer(Modifier.width(10.dp))
         Column(
-            modifier = Modifier.fillMaxHeight().width(62.dp).background(Color(0xFFF3F5F9)),
+            // The players' jersey blue (the AI avatars), deepening downwards.
+            modifier = Modifier
+                .fillMaxHeight()
+                .width(62.dp)
+                .background(Brush.verticalGradient(listOf(Color(0xFF1E6AD0), Color(0xFF1452A6)))),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Text("${over.runs}", color = CrexColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Text("Runs", color = CrexColors.TextMuted, fontSize = 11.sp)
+            Text("${over.runs}", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            Text("Runs", color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp)
         }
     }
 }
