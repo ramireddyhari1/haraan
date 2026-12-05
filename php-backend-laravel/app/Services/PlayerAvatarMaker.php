@@ -80,6 +80,8 @@ class PlayerAvatarMaker
 
         // A full-size phone photo (8–12 MB, 4000px) is far more than the AI needs, and a body
         // that big makes Google refuse the call outright (HTTP 417). Send a 1600px JPEG.
+        // (Both AI calls also switch off Guzzle's "Expect: 100-continue", which it adds to
+        // bodies over 1 MB and which Google answers with 417.)
         [$bytes, $mime] = self::shrink($bytes, $mime);
 
         $problem = $this->faceProblem($bytes, $mime);
@@ -235,8 +237,6 @@ class PlayerAvatarMaker
 
         $model = (string) (config('services.gemini.model') ?: 'gemini-3.6-flash');
         [$url, $headers] = $this->gemini->endpointFor($model);
-        // curl adds "Expect: 100-continue" to big bodies; Google answers that with 417.
-        $headers['Expect'] = '';
         if ($url === null) {
             return null;
         }
@@ -248,7 +248,7 @@ class PlayerAvatarMaker
             . 'helmet or a hand, and bright enough to see the face.';
 
         try {
-            $res = Http::timeout(25)->withHeaders($headers)->post($url, [
+            $res = Http::timeout(25)->withOptions(['expect' => false])->withHeaders($headers)->post($url, [
                 'contents' => [[
                     'role' => 'user',
                     'parts' => [
@@ -295,8 +295,6 @@ class PlayerAvatarMaker
     {
         $model = trim(PlatformRules::string('player_avatar.model')) ?: self::DEFAULT_MODEL;
         [$url, $headers] = $this->gemini->endpointFor($model);
-        // curl adds "Expect: 100-continue" to big bodies; Google answers that with 417.
-        $headers['Expect'] = '';
         if ($url === null) {
             return null;
         }
@@ -319,7 +317,7 @@ class PlayerAvatarMaker
         $parts[] = ['text' => $prompt];
 
         try {
-            $res = Http::timeout(self::TIMEOUT_SECONDS)->withHeaders($headers)->post($url, [
+            $res = Http::timeout(self::TIMEOUT_SECONDS)->withOptions(['expect' => false])->withHeaders($headers)->post($url, [
                 'contents' => [[
                     'role' => 'user',
                     'parts' => $parts,
