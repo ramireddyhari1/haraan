@@ -17,6 +17,15 @@ class UserForm
     {
         return $schema
             ->components([
+                // The player's AI avatar and profile photo, so support can see what the
+                // player looks like in the app while editing them. Players only.
+                Section::make('Pictures')
+                    ->description('Click a picture to open it full size. To change the avatar, use “Update avatar” on the player’s page.')
+                    ->visible(fn (?\App\Models\User $record): bool => $record !== null && (filled($record->player_id) || filled($record->player_avatar)))
+                    ->schema([
+                        \Filament\Schemas\Components\Text::make(fn (?\App\Models\User $record) => \App\Filament\Resources\AppUsers\Schemas\PlayerPictures::html($record)),
+                    ]),
+
                 Section::make('Staff account')
                     ->description('Who this person is and what they can access. To add an employee, give them a role that grants admin access (Operations, Finance or Marketing).')
                     ->columns(2)

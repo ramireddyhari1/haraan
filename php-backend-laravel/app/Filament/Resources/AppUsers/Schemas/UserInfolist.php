@@ -35,6 +35,13 @@ class UserInfolist
                         ->wrap(),
                 ]),
 
+            Section::make('Pictures')
+                ->description('The AI avatar shows first on their profile; swiping shows the profile photo. Click to open full size.')
+                ->visible(fn (User $record): bool => filled($record->player_id) || filled($record->player_avatar))
+                ->schema([
+                    \Filament\Schemas\Components\Text::make(fn (User $record) => PlayerPictures::html($record)),
+                ]),
+
             // 1. User Header & Primary Identity
             Section::make('User Identity & Contact')
                 ->description('Core account identity, verified credentials, and communication details.')
