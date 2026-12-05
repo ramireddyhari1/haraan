@@ -51,8 +51,16 @@ fun LiveTab(state: MatchUiState, modifier: Modifier = Modifier, ads: List<AdItem
         // Main live card: batting + bowler + this over + last 3 overs
         item { LiveActionCard(state) }
 
-        // Over-by-over: the last few overs, ball by ball.
-        if (state.recentOvers.isNotEmpty()) {
+        // Over-by-over: every over of the innings, newest first — bowler, batters, score.
+        if (state.overLog.isNotEmpty()) {
+            item {
+                Text(
+                    "Recent overs", color = CrexColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            items(state.overLog.size) { i -> OverLogRow(state.overLog[i]) }
+        } else if (state.recentOvers.isNotEmpty()) {
             item { RecentOversCard(state.recentOvers.takeLast(3)) }
         }
 
@@ -222,6 +230,91 @@ private fun RecentOversCard(overs: List<RecentOver>) {
                 }
             }
         }
+    }
+}
+
+/**
+ * One over: "Ov 12" and the score when it ended on the left; the bowler, who faced him and
+ * every ball in the middle; what the over cost in a shaded column on the right.
+ */
+@Composable
+private fun OverLogRow(over: OverLogEntry) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .clip(RoundedCornerShape(14.dp))
+            .background(CrexColors.Surface)
+            .border(1.dp, CrexColors.Border, RoundedCornerShape(14.dp)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.width(70.dp).padding(start = 14.dp, top = 12.dp, bottom = 12.dp)) {
+            Text("Ov ${over.over}", color = CrexColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            if (over.score.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(over.score, color = CrexColors.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+        Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
+            val who = buildAnnotatedString {
+                if (over.bowler.isNotBlank()) {
+                    withStyle(SpanStyle(color = CrexColors.TextPrimary, fontWeight = FontWeight.SemiBold)) { append(over.bowler) }
+                    if (over.batters.isNotEmpty()) append(" to ")
+                }
+                append(over.batters.joinToString(", "))
+            }
+            if (who.isNotEmpty()) {
+                Text(who, color = CrexColors.TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(8.dp))
+            }
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                over.balls.forEach { OverLogBall(it) }
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(
+            modifier = Modifier.fillMaxHeight().width(62.dp).background(Color(0xFFF3F5F9)),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text("${over.runs}", color = CrexColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("Runs", color = CrexColors.TextMuted, fontSize = 11.sp)
+        }
+    }
+}
+
+/** A ball in the over list: soft tints — red for a wicket, amber for four, green for six, grey for extras. */
+@Composable
+private fun OverLogBall(raw: String) {
+    val b = raw.trim()
+    val up = b.uppercase()
+    val wicket = up == "W" || (up.startsWith("W") && !up.startsWith("WD"))
+    val extra = !wicket && up.any { it.isLetter() }
+    val (bg, fg) = when {
+        wicket -> Color(0xFFFDE8E8) to Color(0xFFDC2626)
+        up == "6" -> Color(0xFFDCFCE7) to Color(0xFF15803D)
+        up == "4" -> Color(0xFFFEF3C7) to Color(0xFFB45309)
+        extra -> Color(0xFFEEF1F5) to Color(0xFF475569)
+        up == "0" || up == "•" || up == "." -> Color(0xFFF5F6F8) to Color(0xFF9AA3AF)
+        else -> Color(0xFFF1F3F6) to CrexColors.TextPrimary
+    }
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minWidth = 30.dp)
+            .height(30.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .padding(horizontal = if (b.length > 1) 7.dp else 0.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            if (up == "0") "•" else b, color = fg,
+            fontSize = if (b.length > 2) 10.sp else if (up == "0") 16.sp else 12.sp, fontWeight = FontWeight.Bold,
+        )
     }
 }
 

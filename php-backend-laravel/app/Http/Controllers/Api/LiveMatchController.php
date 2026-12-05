@@ -559,6 +559,7 @@ class LiveMatchController extends Controller
                 fn ($b) => $b !== ''
             ));
         }
+        $commentary = $this->buildCommentary($match);
         $recentOvers = [];
         foreach (array_slice($overSummary, -3) as $idx => $over) {
             $balls = array_map('strval', $over['balls'] ?? []);
@@ -715,12 +716,15 @@ class LiveMatchController extends Controller
             'ballInPlay' => strtolower((string) $match->status) === 'live'
                 && \App\Support\BallInPlay::since($match->id) !== null,
             'recentOvers' => $recentOvers,
+            // Every over of the current innings, newest first, with who bowled it, who
+            // faced it and the score when it ended — the app's "Recent overs" list.
+            'overLog' => $this->overLog($commentary),
             'toss' => (string) ($match->decision ?? ''),
             // Full per-innings scorecards, replayed from the ball-by-ball log so the
             // scorecard tab shows EVERY innings, batter and bowler — not just the live two.
             'inningsCards' => $cards,
             // Ball-by-ball commentary feed (newest first), replayed from the log.
-            'commentary' => $this->buildCommentary($match),
+            'commentary' => $commentary,
             // Impact ranking (MVP tab) derived from the same replayed cards.
             'mvp' => $this->buildMvp($match, $cards, $viewer),
             // Current partnership + last wicket, derived from the live innings — real
@@ -1744,6 +1748,61 @@ class LiveMatchController extends Controller
     }
 
     /** Sum the numeric run value of a list of ball codes (ignores W, wd, nb, etc.). */
+    /**
+     * The current innings, over by over, newest first, from the replayed commentary:
+     * `over` (1-based), `bowler`, `batters` (who faced, in order), `balls` (chip labels),
+     * `runs` (in the over) and `score` (the innings total when the over ended, "R-W").
+     *
+     * @param  array<int, array<string, mixed>>  $feed  buildCommentary's output (newest first)
+     * @return list<array<string, mixed>>
+     */
+    private function overLog(array $feed): array
+    {
+        $innings = 0;
+        foreach ($feed as $e) {
+            $innings = max($innings, (int) ($e['innings'] ?? 0));
+        }
+
+        $overs = [];
+        $total = 0;
+        $wkts = 0;
+        foreach (array_reverse($feed) as $e) {
+            if (($e['kind'] ?? '') !== 'ball' || (int) ($e['innings'] ?? 0) !== $innings) {
+                continue;
+            }
+            $no = (int) explode('.', (string) ($e['over'] ?? '0'))[0] + 1;
+            $runs = (int) ($e['runs'] ?? 0);
+            $wicket = (bool) ($e['wicket'] ?? false);
+            $total += $runs;
+            $wkts += $wicket ? 1 : 0;
+
+            $ball = match ((string) ($e['label'] ?? '')) {
+                'W' => 'W',
+                'wd' => $runs > 1 ? 'WD+' . ($runs - 1) : 'WD',
+                'nb' => $runs > 1 ? 'NB+' . ($runs - 1) : 'NB',
+                'b' => $runs . 'B',
+                'lb' => $runs . 'LB',
+                default => (string) $runs,
+            };
+
+            $o = $overs[$no] ?? ['over' => $no, 'bowler' => '', 'batters' => [], 'balls' => [], 'runs' => 0, 'score' => ''];
+            $bowler = (string) ($e['bowler'] ?? '');
+            if ($o['bowler'] === '' && $bowler !== '') {
+                $o['bowler'] = $bowler;
+            }
+            $striker = (string) ($e['striker'] ?? '');
+            if ($striker !== '' && ! in_array($striker, $o['batters'], true)) {
+                $o['batters'][] = $striker;
+            }
+            $o['balls'][] = $ball;
+            $o['runs'] += $runs;
+            $o['score'] = $total . '-' . $wkts;
+            $overs[$no] = $o;
+        }
+
+        return array_values(array_reverse($overs));
+    }
+
     private function sumBalls(array $balls): int
     {
         $total = 0;

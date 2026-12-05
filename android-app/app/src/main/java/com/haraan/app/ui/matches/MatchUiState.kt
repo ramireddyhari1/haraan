@@ -11,6 +11,16 @@ data class BowlerStats(val wickets: Int, val runs: Int, val balls: Int) {
 data class Partnership(val runs: Int, val balls: Int)
 data class LastWicket(val name: String, val runs: Int, val balls: Int)
 data class RecentOver(val label: String, val runs: Int, val balls: List<String>)
+
+/** One over of the current innings for the "Recent overs" list: who bowled it, who faced, and the score when it ended. */
+data class OverLogEntry(
+    val over: Int,
+    val bowler: String,
+    val batters: List<String>,
+    val balls: List<String>,
+    val runs: Int,
+    val score: String,
+)
 /** The scorer stopped play without ending the match. [atMs] is epoch ms, 0 if unknown. */
 data class MatchPause(val reason: String, val atMs: Long)
 
@@ -204,6 +214,8 @@ data class MatchUiState(
     /** The scorer tapped BALL and the result isn't in yet — the bowler is running in. */
     val ballInPlay: Boolean = false,
     val recentOvers: List<RecentOver> = emptyList(),
+    /** Every over of the current innings, newest first (server `overLog`). */
+    val overLog: List<OverLogEntry> = emptyList(),
     val ballsLeft: Int? = null,
     val runsNeeded: Int? = null,
     /** Team1's win probability as a 0..100 percent sent by the backend; -1 = not supplied. */

@@ -174,6 +174,7 @@ class MatchDetailsViewModel : ViewModel() {
             thisOver = stringList(o.optJSONArray("thisOver")),
             ballInPlay = o.optBoolean("ballInPlay", false),
             recentOvers = recentOvers(o.optJSONArray("recentOvers")),
+            overLog = overLog(o.optJSONArray("overLog")),
             partnership = o.optJSONObject("partnership")?.let { Partnership(it.optInt("runs"), it.optInt("balls")) },
             lastWicket = o.optJSONObject("lastWicket")?.let { LastWicket(it.optName("name"), it.optInt("runs"), it.optInt("balls")) },
             winProbability = o.optInt("winProbability", -1),
@@ -341,6 +342,22 @@ class MatchDetailsViewModel : ViewModel() {
     private fun stringList(arr: JSONArray?): List<String> {
         if (arr == null) return emptyList()
         return (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
+    }
+
+    /** JSON array of {over, bowler, batters[], balls[], runs, score} -> [OverLogEntry] list (newest first). */
+    private fun overLog(arr: JSONArray?): List<OverLogEntry> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val ov = arr.optJSONObject(i) ?: return@mapNotNull null
+            OverLogEntry(
+                over = ov.optInt("over"),
+                bowler = ov.optString("bowler").takeUnless { it == "null" }.orEmpty(),
+                batters = stringList(ov.optJSONArray("batters")),
+                balls = stringList(ov.optJSONArray("balls")),
+                runs = ov.optInt("runs"),
+                score = ov.optString("score").takeUnless { it == "null" }.orEmpty(),
+            )
+        }
     }
 
     /** JSON array of {label/over, runs, balls[]} -> [RecentOver] list. */
