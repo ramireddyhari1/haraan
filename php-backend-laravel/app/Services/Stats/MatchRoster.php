@@ -97,9 +97,10 @@ final class MatchRoster
 
     /**
      * Merge structured figures into a registered player's row (cricket's replay is keyed by
-     * squad id). An id no longer in either squad still gets a row, with no side.
+     * squad id). An id no longer in either squad still gets a row, with no side. The id may
+     * arrive as an int: PHP turns an all-digit array key ("123") into one.
      */
-    public function mergeById(string $playerId, ?string $name, callable $merge): void
+    public function mergeById(string|int $playerId, ?string $name, callable $merge): void
     {
         $id = self::cleanId($playerId);
         if ($id === '') {

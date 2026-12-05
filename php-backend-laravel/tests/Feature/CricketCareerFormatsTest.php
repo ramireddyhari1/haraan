@@ -93,8 +93,10 @@ class CricketCareerFormatsTest extends TestCase
         $this->assertNotNull(collect($gully['groups'])->firstWhere('title', 'Fielding'));
 
         $t20 = array_column(collect($formats['t20']['groups'])->firstWhere('title', 'Batting')['stats'], 'value', 'label');
-        $this->assertSame('1 / 0', $t20['50s / 100s']);
-        $this->assertNull(collect($formats['t20']['groups'])->firstWhere('title', 'Fielding'));
+        $this->assertSame('1', $t20['50s']);
+        $this->assertSame('0', $t20['100s']);
+        // Fielding always shows (Crex-style), even with no dismissals yet.
+        $this->assertSame('0', collect($formats['t20']['groups'])->firstWhere('title', 'Fielding')['lead']['value']);
 
         $this->assertSame('One Day', $formats['odi']['label']);
     }
