@@ -63,7 +63,10 @@ android {
             buildConfigField("String", "API_BASE_URL", "\"${project.findProperty("DEV_API_BASE_URL") ?: "https://haraan.app"}\"")
         }
         release {
-            buildConfigField("String", "API_BASE_URL", "\"https://haraan.app\"")
+            // -PRELEASE_API_BASE_URL=http://127.0.0.1:8000 tests a release-signed build on a phone
+            // against a local server (over `adb reverse`) without uninstalling the Play install.
+            // Never set it for a build that is uploaded.
+            buildConfigField("String", "API_BASE_URL", "\"${project.findProperty("RELEASE_API_BASE_URL") ?: "https://haraan.app"}\"")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Sign with the release key when the keystore is present (Play upload). Without

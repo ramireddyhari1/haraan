@@ -149,7 +149,8 @@ final class MatchPlayerStatsCalculator
                 $roster->mergeById($pid, $b['name'] ?? null, function (array $s) use ($b, $inningsNo): array {
                     $bowl = $s['bowling'] ?? ['innings' => [], 'balls' => 0, 'runs' => 0, 'wickets' => 0, 'maidens' => 0];
                     $bowl['innings'][] = ['no' => $inningsNo + 1, 'balls' => $b['balls'], 'runs' => $b['runs'],
-                        'wickets' => $b['wickets'], 'maidens' => $b['maidens'] ?? 0];
+                        'wickets' => $b['wickets'], 'maidens' => $b['maidens'] ?? 0,
+                        'dots' => $b['dots'] ?? 0, 'wides' => $b['wides'] ?? 0, 'noballs' => $b['noballs'] ?? 0];
                     $bowl['balls'] += $b['balls'];
                     $bowl['runs'] += $b['runs'];
                     $bowl['wickets'] += $b['wickets'];

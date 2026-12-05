@@ -116,13 +116,28 @@ final class PlayerCareerService
             'bowling_innings' => 0, 'wickets' => 0, 'balls_bowled' => 0, 'runs_conceded' => 0,
             'maidens' => 0, 'three_fers' => 0, 'five_fers' => 0,
             'catches' => 0, 'run_outs' => 0, 'stumpings' => 0,
+            // Scorecard extras: out for nought, and the bowler's dots / wides / no-balls.
+            'ducks' => 0, 'dots_bowled' => 0, 'wides' => 0, 'no_balls' => 0,
+            // Matches per discipline - "30 matches, 22 innings" needs both numbers.
+            'matches' => 0, 'batting_matches' => 0, 'bowling_matches' => 0,
         ];
         $high = 0;
         $highNotOut = false;
+        $highMatch = null;
         $best = null;
+        $bestMatch = null;
 
         foreach ($rows as $row) {
             $s = (array) $row->stats;
+            if ((bool) ($row->played ?? true)) {
+                $t['matches']++;
+            }
+            if (($s['batting']['innings'] ?? []) !== []) {
+                $t['batting_matches']++;
+            }
+            if (($s['bowling']['innings'] ?? []) !== []) {
+                $t['bowling_matches']++;
+            }
             foreach ($s['batting']['innings'] ?? [] as $inn) {
                 $runs = (int) $inn['runs'];
                 $t['batting_innings']++;
@@ -131,6 +146,9 @@ final class PlayerCareerService
                 $t['fours'] += (int) $inn['fours'];
                 $t['sixes'] += (int) $inn['sixes'];
                 $inn['out'] ? $t['outs']++ : $t['not_outs']++;
+                if ($inn['out'] && $runs === 0) {
+                    $t['ducks']++;
+                }
                 // Milestones belong to the INNINGS — no total can say whether 150 runs was
                 // one hundred or five thirties. Each innings counts once, at its best band.
                 if ($runs >= 100) {
@@ -143,6 +161,7 @@ final class PlayerCareerService
                 if ($runs > $high || ($runs === $high && ! $inn['out'])) {
                     $high = $runs;
                     $highNotOut = ! $inn['out'];
+                    $highMatch = (int) $row->match_id ?: null;
                 }
             }
             foreach ($s['bowling']['innings'] ?? [] as $inn) {
@@ -153,6 +172,9 @@ final class PlayerCareerService
                 $t['balls_bowled'] += (int) $inn['balls'];
                 $t['runs_conceded'] += $r;
                 $t['maidens'] += (int) ($inn['maidens'] ?? 0);
+                $t['dots_bowled'] += (int) ($inn['dots'] ?? 0);
+                $t['wides'] += (int) ($inn['wides'] ?? 0);
+                $t['no_balls'] += (int) ($inn['noballs'] ?? 0);
                 if ($w >= 5) {
                     $t['five_fers']++;
                 } elseif ($w >= 3) {
@@ -161,6 +183,7 @@ final class PlayerCareerService
                 // A scorebook's best figures: more wickets wins; for the same haul, fewer runs.
                 if ($w > 0 && ($best === null || $w > $best[0] || ($w === $best[0] && $r < $best[1]))) {
                     $best = [$w, $r];
+                    $bestMatch = (int) $row->match_id ?: null;
                 }
             }
             foreach (['catches', 'run_outs', 'stumpings'] as $k) {
@@ -171,7 +194,9 @@ final class PlayerCareerService
         return [$t, [
             'high_score' => $high,
             'high_score_not_out' => $highNotOut,
-            'best_bowling' => $best === null ? null : ['wickets' => $best[0], 'runs' => $best[1]],
+            // Which match each best came from, so the profile can open that scorecard.
+            'high_score_match_id' => $high > 0 ? $highMatch : null,
+            'best_bowling' => $best === null ? null : ['wickets' => $best[0], 'runs' => $best[1], 'match_id' => $bestMatch],
         ]];
     }
 

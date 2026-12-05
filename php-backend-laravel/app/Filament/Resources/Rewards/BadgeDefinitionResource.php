@@ -42,6 +42,14 @@ class BadgeDefinitionResource extends Resource
     public const ICONS = [
         'EmojiEvents' => 'Trophy', 'Star' => 'Star', 'WorkspacePremium' => 'Rosette', 'MilitaryTech' => 'Medal',
         'Whatshot' => 'Flame', 'Shield' => 'Shield', 'TrendingUp' => 'Trending up', 'SportsCricket' => 'Cricket',
+        'SportsSoccer' => 'Football', 'SportsBasketball' => 'Basketball', 'SportsKabaddi' => 'Kabaddi',
+        'SportsTennis' => 'Racket', 'SportsVolleyball' => 'Volleyball',
+    ];
+
+    /** The sports a badge can belong to; none = every sport. */
+    public const SPORTS = [
+        'cricket' => 'Cricket', 'football' => 'Football', 'badminton' => 'Badminton', 'volleyball' => 'Volleyball',
+        'basketball' => 'Basketball', 'kabaddi' => 'Kabaddi', 'tennis' => 'Tennis', 'table_tennis' => 'Table tennis',
     ];
 
     public static function canAccess(): bool
@@ -59,6 +67,8 @@ class BadgeDefinitionResource extends Resource
             Select::make('icon')->options(self::ICONS)->required()->default('EmojiEvents')->native(false),
             Select::make('tier')->options(BadgeDefinition::TIERS)->required()->default('bronze')->native(false),
             Select::make('metric')->options(BadgeMetrics::METRICS)->required()->native(false),
+            Select::make('sport')->options(self::SPORTS)->placeholder('Every sport')->native(false)
+                ->helperText('Shown only to players of this sport, and career figures (matches, wins, points…) are counted in it. Badges with the same sport and metric form one ladder on the profile’s Badges tab.'),
             TextInput::make('threshold')->numeric()->required()->minValue(1)->maxValue(1000000)
                 ->helperText('For district rank: unlocks at this rank or better.'),
             TextInput::make('bonus_xp')->label('Bonus XP when unlocked')->numeric()->minValue(0)->maxValue(10000)->default(0),
@@ -79,10 +89,15 @@ class BadgeDefinitionResource extends Resource
                     'gold' => 'warning', 'silver' => 'gray', default => 'info'
                 }),
                 TextColumn::make('metric')->formatStateUsing(fn (string $state, BadgeDefinition $r): string => (BadgeMetrics::METRICS[$state] ?? $state).' · '.$r->threshold),
+                TextColumn::make('sport')->placeholder('Every sport')
+                    ->formatStateUsing(fn (?string $state): string => self::SPORTS[$state] ?? (string) $state),
                 TextColumn::make('bonus_xp')->label('Bonus XP'),
                 TextColumn::make('holders')->label('Unlocked by')
                     ->state(fn (BadgeDefinition $r): int => PlayerBadge::query()->where('badge_key', $r->key)->count()),
                 IconColumn::make('is_active')->label('Active')->boolean(),
+            ])
+            ->filters([
+                \Filament\Tables\Filters\SelectFilter::make('sport')->options(self::SPORTS),
             ])
             ->recordActions([EditAction::make()]);
     }

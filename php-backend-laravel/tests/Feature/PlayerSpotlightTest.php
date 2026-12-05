@@ -27,6 +27,8 @@ class PlayerSpotlightTest extends TestCase
         $this->configureRazorpay();
         // Photos are checked on disk now, so each test player's photo has to really exist.
         \Illuminate\Support\Facades\Storage::fake('public');
+        // These tests check ranking order; mixing and newcomers have their own tests (PlayerSpotlightOrderTest).
+        PlatformRules::save(['player_cards.mix' => false, 'player_cards.new_days' => 0]);
     }
 
     private function player(string $username, int $runs = 0, int $wickets = 0, array $overrides = []): User
@@ -114,10 +116,11 @@ class PlayerSpotlightTest extends TestCase
 
         PlatformRules::save(['player_cards.photo_only' => false]);
         $res = $this->getJson('/api/players/spotlight')->assertOk();
-        $this->assertSame(['ghost', 'real'], $this->ids($res));
-        $this->assertNull($res->json('players.0.avatar'));
-        $this->assertSame('/storage/avatars/real.jpg', $res->json('players.1.avatar'));
-        $this->assertSame($ghost->player_id, $res->json('players.0.player_id'));
+        // Faces first: the real photo leads, the dead one trails as a blank tile.
+        $this->assertSame(['real', 'ghost'], $this->ids($res));
+        $this->assertSame('/storage/avatars/real.jpg', $res->json('players.0.avatar'));
+        $this->assertNull($res->json('players.1.avatar'));
+        $this->assertSame($ghost->player_id, $res->json('players.1.player_id'));
     }
 
     /** The two numbers under the name speak the player's own sport. */
@@ -162,6 +165,7 @@ class PlayerSpotlightTest extends TestCase
 
         $badges = array_column($this->getJson('/api/players/spotlight')->assertOk()->json('players'), 'member_badge', 'username');
 
-        $this->assertSame(['pro' => 'pro', 'hero' => 'hero', 'free' => null], $badges);
+        ksort($badges);
+        $this->assertSame(['free' => null, 'hero' => 'hero', 'pro' => 'pro'], $badges);
     }
 }

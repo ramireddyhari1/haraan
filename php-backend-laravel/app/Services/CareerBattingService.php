@@ -132,6 +132,8 @@ class CareerBattingService
                 $tally[$id] = [
                     'name' => $idName[$id] ?? $id,
                     'wickets' => 0, 'balls' => 0, 'runs' => 0, 'maidens' => 0,
+                    // Dot balls, wides and no-balls, counted as deliveries (not runs).
+                    'dots' => 0, 'wides' => 0, 'noballs' => 0,
                 ];
             }
         };
@@ -235,6 +237,16 @@ class CareerBattingService
                 }
                 if ($isLegal) {
                     $bowl[$bowlerId]['balls'] += 1;
+                    // A dot is a legal ball that cost the bowler nothing: byes and leg-byes
+                    // are not his runs, so they are dots to him, as on every scorecard.
+                    if ($runsOffBat === 0 && ($type === 'bye' || $type === 'legbye' || $total === 0)) {
+                        $bowl[$bowlerId]['dots'] += 1;
+                    }
+                }
+                if ($type === 'wide') {
+                    $bowl[$bowlerId]['wides'] += 1;
+                } elseif ($type === 'noball') {
+                    $bowl[$bowlerId]['noballs'] += 1;
                 }
                 if ($wicket && CricketRules::bowlerCredited($p)) {
                     $bowl[$bowlerId]['wickets'] += 1;

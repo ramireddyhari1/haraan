@@ -108,7 +108,15 @@ data class SportCareer(val sport: String, val stats: List<CareerStat>)
  * the player has been out, best bowling reads "4/23", milestones read "3 / 0".
  * Formatting them here would mean re-deriving rules the server already applied.
  */
-data class CareerFigure(val label: String, val value: String)
+data class CareerFigure(
+    val label: String,
+    val value: String,
+    /** The match this figure was made in (Highest, Best) — tapping it opens that scorecard. */
+    val matchId: String? = null,
+)
+
+/** A player's first match in this record, as a link to its scorecard. */
+data class CareerDebut(val matchId: String, val title: String, val where: String?, val date: String?)
 
 /**
  * A drawn view of figures the group already reports.
@@ -190,6 +198,7 @@ data class SportRecord(
      * one entry per format the player has finished a match in. Empty from older servers.
      */
     val formats: List<FormatRecord> = emptyList(),
+    val debut: CareerDebut? = null,
 )
 
 /** One cricket format's slice of the career — same shape as the whole sport, minus extras. */
@@ -202,6 +211,7 @@ data class FormatRecord(
     val headline: List<CareerFigure>,
     val groups: List<CareerGroup>,
     val note: String? = null,
+    val debut: CareerDebut? = null,
 )
 
 /** [primary] is the player's own sport, and always the first entry in [sports]. */
@@ -292,6 +302,11 @@ data class PlayerProfile(
   val profileComplete: Boolean,
   val recentMatches: List<RecentMatch>,
   val achievements: List<AchievementDto> = emptyList(),
+  /** Earned tags + the next milestones. Null when the admin switched the card off. */
+  val careerPath: CareerPath? = null,
+  val careerTabs: CareerTabs = CareerTabs(),
+  /** People who opened this profile. Null when hidden from this viewer (or counting is off). */
+  val profileViews: Int? = null,
   // Crex-style "About" details (any may be null if not filled in yet).
   /**
    * The sport the player chose at setup ("Cricket", "Football", …) and the details that
@@ -445,6 +460,7 @@ class ProfileRepository(
             headline = parseFigures(f.optJSONArray("headline")),
             groups = parseGroups(f.optJSONArray("groups")),
             note = f.optString("note").takeIf { it.isNotBlank() && it != "null" },
+            debut = parseDebut(f.optJSONObject("debut")),
           )
         }
       }
@@ -459,6 +475,7 @@ class ProfileRepository(
         analysis = parseAnalysis(s.optJSONObject("analysis")),
         analysisLocked = s.optBoolean("analysis_locked", false),
         formats = formats,
+        debut = parseDebut(s.optJSONObject("debut")),
       )
     }
     if (sports.isEmpty()) return null
@@ -556,9 +573,17 @@ class ProfileRepository(
     for (i in 0 until arr.length()) {
       val o = arr.optJSONObject(i) ?: continue
       val label = o.optString("label")
-      if (label.isNotBlank()) out += CareerFigure(label, o.optString("value", "-"))
+      if (label.isNotBlank()) {
+        out += CareerFigure(label, o.optString("value", "-"), o.optString("match_id").takeIf { it.isNotBlank() && it != "null" })
+      }
     }
     return out
+  }
+
+  private fun parseDebut(o: JSONObject?): CareerDebut? {
+    val id = o?.optString("match_id")?.takeIf { it.isNotBlank() && it != "null" } ?: return null
+    fun str(k: String) = o.optString(k).takeIf { it.isNotBlank() && it != "null" }
+    return CareerDebut(id, str("title") ?: return null, str("where"), str("date"))
   }
 
   private fun parseProfile(json: JSONObject): PlayerProfile {
@@ -645,6 +670,9 @@ class ProfileRepository(
       profileComplete = json.optBoolean("profile_complete", false),
       recentMatches = recent,
       achievements = achievements,
+      careerPath = parseCareerPath(json.optJSONObject("career_path")),
+      careerTabs = parseCareerTabs(json.optJSONObject("career_tabs")),
+      profileViews = json.optIntOrNull("profile_views"),
       primarySport = json.optString("primary_sport", null).cleanNull(),
       sportAttributes = json.optJSONObject("sport_attributes")?.let { o ->
         buildMap {

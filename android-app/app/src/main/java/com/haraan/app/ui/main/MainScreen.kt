@@ -574,10 +574,12 @@ internal fun MainAppContainer(
   var activeSubTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("Events") }
   var showActionBoardDetail by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
   // Common account profile (shared by Events + GameHub) + linked cricket profile.
-  var showAccountProfile by remember { mutableStateOf(false) }
-  var showCricketProfile by remember { mutableStateOf(false) }
+  // Saveable: a profile can open a match (Stats → Highest / Best / Debut), and Back from
+  // that match must land on the profile again, not on the screen beneath it.
+  var showAccountProfile by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+  var showCricketProfile by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
   // A ranked player opened from GameHub's "Top players near you" rail (null = none).
-  var gameHubPlayerId by remember { mutableStateOf<String?>(null) }
+  var gameHubPlayerId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
   // Header utility icons: bell → notifications, calendar → the account's bookings.
   // Shared by both the Events and GameHub headers so the icons work wherever they appear.
   var showNotifications by remember { mutableStateOf(false) }
@@ -1199,6 +1201,7 @@ internal fun MainAppContainer(
 
     if (showCricketProfile) {
       com.haraan.app.ui.profile.PlayerProfileScreen(
+        onOpenMatch = { id -> onItemClick(com.haraan.app.MatchDetails(id)) },
         onBack = { showCricketProfile = false },
         fetchProfile = { playerProfileRepository.fetchMe(token) },
         // Own profile — so the empty state speaks in second person. No create-match
@@ -1212,6 +1215,7 @@ internal fun MainAppContainer(
     // profile screen as the leaderboard — loaded by their Player ID, never a mock.
     gameHubPlayerId?.let { playerId ->
       com.haraan.app.ui.profile.PlayerProfileScreen(
+        onOpenMatch = { id -> onItemClick(com.haraan.app.MatchDetails(id)) },
         onBack = { gameHubPlayerId = null },
         fetchProfile = { playerProfileRepository.fetchPlayer(token, playerId) },
         // Follow straight from the profile — the follow API was only reachable from a
@@ -5318,7 +5322,7 @@ private fun CrexMatchesScreen(
   // What the search row already showed about that player, so their profile opens as them.
   var searchedPreview by remember { mutableStateOf<com.haraan.app.ui.profile.ProfilePreview?>(null) }
   // A profile opened from a follower/following row — drawn above that list.
-  var listProfileId by remember { mutableStateOf<String?>(null) }
+  var listProfileId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val matchRepository = remember { com.haraan.app.data.MatchRepository() }
@@ -6293,6 +6297,7 @@ private fun CrexMatchesScreen(
       // player's profile (from search / a leaderboard) stays a pushed screen, below.
       if (showProfile) {
         com.haraan.app.ui.profile.PlayerProfileScreen(
+          onOpenMatch = { id -> onMatchClick(id) },
           onBack = { showProfile = false },
           fetchProfile = {
             val token = com.haraan.app.data.TokenStore.getToken(context)
@@ -6690,6 +6695,7 @@ private fun CrexMatchesScreen(
     // and from a follower/following list (further down, ABOVE that list).
     val otherPlayerProfile: @Composable (String, com.haraan.app.ui.profile.ProfilePreview?, () -> Unit) -> Unit = { playerId, preview, back ->
       com.haraan.app.ui.profile.PlayerProfileScreen(
+        onOpenMatch = { id -> onMatchClick(id) },
         onBack = back,
         preview = preview,
         onSetFeedMuted = { muted ->
@@ -6918,6 +6924,7 @@ private fun CrexMatchesScreen(
       // "Others" in the bottom bar — just loaded for that player by their Player ID.
       // The old fabricated Crex profile card is retired.
       com.haraan.app.ui.profile.PlayerProfileScreen(
+        onOpenMatch = { id -> onMatchClick(id) },
         onBack = { selectedLeaderboardPlayer = null },
         fetchProfile = {
           val token = com.haraan.app.data.TokenStore.getToken(context)
@@ -7317,6 +7324,7 @@ private fun CrexMatchesScreen(
     // returns to the chat. Message from here re-points the open thread at that player.
     chatProfileId?.let { playerId ->
       com.haraan.app.ui.profile.PlayerProfileScreen(
+        onOpenMatch = { id -> onMatchClick(id) },
         onBack = { chatProfileId = null },
         fetchProfile = {
           val token = com.haraan.app.data.TokenStore.getToken(context)

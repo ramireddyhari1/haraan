@@ -6,9 +6,11 @@ namespace App\Services\Rewards;
 
 use App\Models\BadgeDefinition;
 use App\Models\PlayerBadge;
+use App\Models\PlayerSportCareer;
 use App\Models\PlayerStreak;
 use App\Models\User;
 use App\Support\Rewards\BadgeMetrics;
+use App\Support\SportRules;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -47,7 +49,18 @@ final class BadgeService
         $highScore = $pid === '' ? 0 : (int) (DB::table('player_career_batting')->where('player_id', $pid)->value('high_score') ?? 0);
         $streakBest = (int) (PlayerStreak::query()->where('user_id', $user->id)->where('kind', PlayerStreak::PLAY_WEEK)->value('best') ?? 0);
 
+        // Career in each sport the player has finished a match in, keyed the way badge
+        // metrics name them (sport_matches, sport_wins, runs, goals, points_won…).
+        $sports = [];
+        if ($pid !== '') {
+            foreach (PlayerSportCareer::query()->where('player_id', $pid)->get() as $c) {
+                $sports[(string) $c->sport] = ['sport_matches' => (int) $c->matches, 'sport_wins' => (int) $c->wins]
+                    + array_filter((array) $c->totals, static fn ($v): bool => is_int($v));
+            }
+        }
+
         return [
+            'sports' => $sports,
             'matches_played' => $ledger->count(),
             'wins' => $ledger->filter(fn ($r) => (bool) $r->won)->count(),
             'player_of_match' => $ledger->filter(fn ($r) => (bool) $r->mom)->count(),
@@ -57,6 +70,54 @@ final class BadgeService
             'district_rank' => $user->rank_district !== null ? (int) $user->rank_district : null,
             'play_streak_weeks' => $streakBest,
         ];
+    }
+
+    /** The player's value for one badge: global metrics directly, career metrics in its sport. */
+    public function valueFor(BadgeDefinition $def, array $metrics): ?int
+    {
+        if (! BadgeMetrics::isSportMetric($def->metric)) {
+            $v = $metrics[$def->metric] ?? null;
+
+            return $v === null ? null : (int) $v;
+        }
+        $sport = BadgeMetrics::sportFor($def->metric, $def->sport);
+        if ($sport === null) {
+            // sport_matches / sport_wins with no sport: the best of any sport.
+            return (int) collect($metrics['sports'] ?? [])->max(fn (array $s) => $s[$def->metric] ?? 0);
+        }
+
+        return (int) ($metrics['sports'][$sport][$def->metric] ?? 0);
+    }
+
+    /**
+     * The sports whose badges this player should see: every sport they have a finished match
+     * in, plus the main sport they chose — so a new cricketer sees cricket's road, not eight.
+     *
+     * @return list<string>
+     */
+    public function sportsFor(User $user, array $metrics): array
+    {
+        $sports = array_keys($metrics['sports'] ?? []);
+        if (filled($user->primary_sport)) {
+            $sports[] = SportRules::normalise((string) $user->primary_sport);
+        }
+        if ($sports === []) {
+            $sports[] = 'cricket';
+        }
+
+        return array_values(array_unique($sports));
+    }
+
+    /** @return Collection<int, BadgeDefinition> */
+    public function relevantDefinitions(User $user, array $metrics): Collection
+    {
+        $sports = $this->sportsFor($user, $metrics);
+
+        return $this->definitions()->filter(static function (BadgeDefinition $d) use ($sports): bool {
+            $sport = BadgeMetrics::sportFor($d->metric, $d->sport);
+
+            return $sport === null || in_array($sport, $sports, true);
+        })->values();
     }
 
     /**
@@ -76,7 +137,7 @@ final class BadgeService
             if (in_array($def->key, $held, true) || ! BadgeMetrics::exists($def->metric)) {
                 continue;
             }
-            if (! BadgeMetrics::reached($def->metric, $metrics[$def->metric] ?? null, (int) $def->threshold)) {
+            if (! BadgeMetrics::reached($def->metric, $this->valueFor($def, $metrics), (int) $def->threshold)) {
                 continue;
             }
 
@@ -110,9 +171,13 @@ final class BadgeService
         $metrics = $this->metrics($user);
         $held = PlayerBadge::query()->where('user_id', $user->id)->pluck('unlocked_at', 'badge_key');
 
-        return $this->definitions()->map(function (BadgeDefinition $def) use ($metrics, $held): array {
+        // The original badges only. The per-sport ladders live on the Badges tab (ladders());
+        // listing them here would turn the Stats tab's grid in older apps into dozens of tiles.
+        return $this->relevantDefinitions($user, $metrics)
+            ->reject(fn (BadgeDefinition $d): bool => BadgeMetrics::isSportMetric($d->metric))
+            ->map(function (BadgeDefinition $def) use ($metrics, $held): array {
             $unlocked = $held->has($def->key);
-            $value = $metrics[$def->metric] ?? null;
+            $value = $this->valueFor($def, $metrics);
             $progress = null;
             if (! $unlocked && $def->show_progress && $def->metric !== 'district_rank') {
                 $progress = min((int) $value, (int) $def->threshold).'/'.(int) $def->threshold;
@@ -143,11 +208,11 @@ final class BadgeService
         $best = null;
         $bestRatio = -1.0;
 
-        foreach ($this->definitions() as $def) {
+        foreach ($this->relevantDefinitions($user, $metrics) as $def) {
             if (in_array($def->key, $held, true) || $def->metric === 'district_rank' || ! BadgeMetrics::exists($def->metric)) {
                 continue;
             }
-            $value = (int) ($metrics[$def->metric] ?? 0);
+            $value = (int) $this->valueFor($def, $metrics);
             $threshold = max(1, (int) $def->threshold);
             $ratio = $value / $threshold;
             if ($ratio < 1 && $ratio > $bestRatio) {
@@ -157,6 +222,119 @@ final class BadgeService
         }
 
         return $best;
+    }
+
+    /**
+     * The Badges tab: one ladder per (sport, metric), rungs in threshold order, each with the
+     * player's real value and the next rung. Sports run main sport first; within a sport,
+     * ladders keep the /control sort order.
+     *
+     * @return array{unlocked: int, total: int, ladders: list<array<string, mixed>>}
+     */
+    public function ladders(User $user): array
+    {
+        $this->sync($user, null, false);
+        $metrics = $this->metrics($user);
+        $held = PlayerBadge::query()->where('user_id', $user->id)->pluck('unlocked_at', 'badge_key');
+        $sports = $this->sportsFor($user, $metrics);
+        $main = filled($user->primary_sport) ? SportRules::normalise((string) $user->primary_sport) : null;
+
+        $groups = $this->relevantDefinitions($user, $metrics)
+            // One ladder per sport and TITLE, so the original "50 Wickets" (career_wickets) sits on
+            // the same Wickets ladder as the scorebook rungs around it.
+            ->groupBy(fn (BadgeDefinition $d): string => (BadgeMetrics::sportFor($d->metric, $d->sport) ?? '').'|'.(BadgeMetrics::LADDER_TITLES[$d->metric] ?? $d->metric));
+
+        $ladders = [];
+        foreach ($groups as $key => $defs) {
+            [$sport] = explode('|', (string) $key, 2);
+            $metric = (string) $defs->sortBy('threshold')->first()->metric;
+            $rank = $metric === 'district_rank';
+            $defs = $defs->sortBy(fn (BadgeDefinition $d) => $rank ? -$d->threshold : $d->threshold)->values();
+            $value = $this->valueFor($defs->first(), $metrics);
+            $rungs = $defs->map(fn (BadgeDefinition $d): array => [
+                'key' => $d->key,
+                'label' => $d->name,
+                'description' => $d->description ?: null,
+                'icon' => $d->icon,
+                'tier' => $d->tier,
+                'threshold' => (int) $d->threshold,
+                'unlocked' => $held->has($d->key),
+                'unlocked_at' => $held->has($d->key) ? optional($held->get($d->key))->toIso8601String() : null,
+            ])->all();
+            $next = collect($rungs)->first(fn (array $r): bool => ! $r['unlocked']);
+            $ladders[] = [
+                'sport' => $sport === '' ? null : $sport,
+                'metric' => $metric,
+                'title' => BadgeMetrics::LADDER_TITLES[$metric] ?? $metric,
+                // A rank has no bar (lower is better); everything else shows value / next rung.
+                'value' => $rank ? null : (int) $value,
+                'next_threshold' => $rank || $next === null ? null : $next['threshold'],
+                'unlocked' => collect($rungs)->where('unlocked', true)->count(),
+                'rungs' => $rungs,
+                '_order' => [
+                    $sport === '' ? 0 : ($sport === $main ? 1 : 2 + (int) array_search($sport, $sports, true)),
+                    (int) $defs->min('sort'),
+                ],
+            ];
+        }
+
+        usort($ladders, fn (array $a, array $b): int => $a['_order'] <=> $b['_order']);
+        $ladders = array_map(static function (array $l): array {
+            unset($l['_order']);
+
+            return $l;
+        }, $ladders);
+
+        return [
+            'unlocked' => (int) array_sum(array_column($ladders, 'unlocked')),
+            'total' => (int) array_sum(array_map(static fn (array $l): int => count($l['rungs']), $ladders)),
+            'ladders' => $ladders,
+        ];
+    }
+
+    /**
+     * The next few locked badges the player is closest to, nearest first — the profile's
+     * "career path". A new player gets their first rungs ("First Match") rather than nothing.
+     *
+     * @return list<array{key: string, label: string, icon: string, tier: string, sport: string|null, metric: string, value: int, threshold: int}>
+     */
+    public function upcoming(User $user, int $limit = 3): array
+    {
+        $metrics = $this->metrics($user);
+        $held = PlayerBadge::query()->where('user_id', $user->id)->pluck('badge_key')->all();
+        $out = [];
+        $seenLadders = [];
+
+        $candidates = $this->relevantDefinitions($user, $metrics)
+            ->reject(fn (BadgeDefinition $d): bool => in_array($d->key, $held, true) || $d->metric === 'district_rank')
+            ->sortBy('threshold');
+
+        foreach ($candidates as $def) {
+            $sport = BadgeMetrics::sportFor($def->metric, $def->sport);
+            $ladder = ($sport ?? '').'|'.$def->metric;
+            if (isset($seenLadders[$ladder])) {
+                continue; // only the next rung of each ladder
+            }
+            $seenLadders[$ladder] = true;
+            $value = (int) $this->valueFor($def, $metrics);
+            $threshold = max(1, (int) $def->threshold);
+            if ($value >= $threshold) {
+                continue;
+            }
+            $out[] = [
+                'key' => $def->key, 'label' => $def->name, 'icon' => $def->icon, 'tier' => $def->tier,
+                'sport' => $sport, 'metric' => $def->metric, 'value' => $value, 'threshold' => $threshold,
+                '_ratio' => $value / $threshold,
+            ];
+        }
+
+        usort($out, fn (array $a, array $b): int => [$b['_ratio'], $a['threshold']] <=> [$a['_ratio'], $b['threshold']]);
+
+        return array_map(static function (array $r): array {
+            unset($r['_ratio']);
+
+            return $r;
+        }, array_slice($out, 0, $limit));
     }
 
     /** Badges unlocked in this match that the player hasn't seen celebrated yet, plus seen ones. */

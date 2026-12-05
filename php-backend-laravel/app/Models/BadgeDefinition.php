@@ -20,7 +20,7 @@ final class BadgeDefinition extends Model
     public const TIERS = ['bronze' => 'Bronze', 'silver' => 'Silver', 'gold' => 'Gold'];
 
     protected $fillable = [
-        'key', 'name', 'description', 'icon', 'tier', 'metric', 'threshold', 'show_progress', 'bonus_xp', 'is_active', 'sort',
+        'key', 'name', 'description', 'icon', 'tier', 'metric', 'sport', 'threshold', 'show_progress', 'bonus_xp', 'is_active', 'sort',
     ];
 
     protected $casts = [

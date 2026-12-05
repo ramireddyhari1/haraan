@@ -76,7 +76,10 @@ final class PlayersController extends Controller
 
         // The viewer, when there is one: a signed-out visitor still gets the profile,
         // just with no follow state to settle a button against.
-        return response()->json($this->profilePayload($user, $request->attributes->get('auth_user')));
+        $viewer = $request->attributes->get('auth_user');
+        app(\App\Services\ProfileViews::class)->record($user, $viewer instanceof User ? $viewer : null, $request);
+
+        return response()->json($this->profilePayload($user->refresh(), $viewer));
     }
 
     /**
@@ -198,6 +201,19 @@ final class PlayersController extends Controller
 
             'recent_matches' => $recent,
             'achievements' => $this->buildAchievements($pid, $user),
+
+            // The career layer: earned tags + the next milestones, which of the Trophies /
+            // Badges tabs are on, and how many people opened this profile. Each is switched
+            // and tuned in /control → Platform rules → Player profile.
+            'career_path' => app(\App\Services\Stats\PlayerCareerPath::class)->forUser($user),
+            'career_tabs' => [
+                'trophies' => PlatformRules::bool('player_profile.trophies_enabled'),
+                'badges' => PlatformRules::bool('player_profile.badges_enabled'),
+            ],
+            'profile_views' => app(\App\Services\ProfileViews::class)->countFor(
+                $user,
+                $viewer instanceof User && (int) $viewer->id === (int) $user->id,
+            ),
             // Reward currency — deliberately separate from ranked/casual XP and never ranked.
             'bonus_xp' => BonusXpEntry::totalFor((int) $user->id),
         ];
@@ -482,7 +498,14 @@ final class PlayersController extends Controller
         // next to a career that plainly exists.
         $matches = max($matches, (int) ($user->career_matches ?? 0));
 
-        $groups = $this->cricketGroups($bat, $bowl, $field);
+        // The per-sport totals carry what the career tables do not: matches per discipline,
+        // ducks, and the bowler's dots / wides / no-balls.
+        $sportCareer = $pid === '' ? null : \App\Models\PlayerSportCareer::query()
+            ->where('player_id', $pid)->where('sport', 'cricket')->first();
+        $totals = (array) ($sportCareer?->totals ?? []);
+        $totals['matches'] = $matches;
+        $totals['_bests'] = (array) ($sportCareer?->bests ?? []);
+        $groups = $this->cricketGroups($bat, $bowl, $field, $totals);
         $runs = (int) ($bat->runs ?? 0);
         $wickets = (int) ($bowl->wickets ?? 0);
 
@@ -516,9 +539,50 @@ final class PlayersController extends Controller
                 ['label' => 'Wickets', 'value' => (string) $wickets],
             ],
             'groups' => $groups,
+            // The first finished cricket match they appeared in, as a link to its scorecard.
+            'debut' => $this->cricketDebut($pid),
             // The same record cut by format (Gully / T10 / T20 / One Day / Test). The
             // block above stays the whole career, so older apps read exactly what they did.
             'formats' => $this->cricketFormats($pid),
+        ];
+    }
+
+    private static function matchIdOrNull(mixed $id): ?string
+    {
+        return is_numeric($id) && (int) $id > 0 ? (string) (int) $id : null;
+    }
+
+    /** The first finished cricket match this player has a line in. */
+    private function cricketDebut(string $pid): ?array
+    {
+        if ($pid === '') {
+            return null;
+        }
+        $id = \App\Models\PlayerMatchStat::query()
+            ->join('live_matches', 'live_matches.id', '=', 'player_match_stats.match_id')
+            ->whereNotNull('live_matches.completed_at')
+            ->where('player_match_stats.player_id', $pid)
+            ->where('player_match_stats.sport', 'cricket')
+            ->orderBy('live_matches.completed_at')
+            ->value('player_match_stats.match_id');
+
+        return $id === null ? null : self::debutPayload((int) $id);
+    }
+
+    /** "Kadapa Kings vs Rayachoti Riders", where and when, keyed to the match. */
+    private static function debutPayload(int $matchId): ?array
+    {
+        $m = LiveMatch::query()->find($matchId, ['id', 'title', 'home', 'away', 'venue', 'competition', 'completed_at']);
+        if ($m === null) {
+            return null;
+        }
+        $title = trim((string) $m->title) !== '' ? (string) $m->title : trim($m->home.' vs '.$m->away);
+
+        return [
+            'match_id' => (string) $m->id,
+            'title' => $title,
+            'where' => trim((string) ($m->venue ?: $m->competition)) ?: null,
+            'date' => $m->completed_at?->toDateString(),
         ];
     }
 
@@ -528,8 +592,10 @@ final class PlayersController extends Controller
      *
      * @return list<array<string, mixed>>
      */
-    private function cricketGroups(?PlayerCareerBatting $bat, ?PlayerCareerBowling $bowl, ?PlayerCareerFielding $field): array
+    private function cricketGroups(?PlayerCareerBatting $bat, ?PlayerCareerBowling $bowl, ?PlayerCareerFielding $field, array $t = []): array
     {
+        $n = static fn (string $k): int => (int) ($t[$k] ?? 0);
+        $matches = $n('matches');
         $innings = (int) ($bat->innings ?? 0);
         $outs = (int) ($bat->outs ?? 0);
         $runs = (int) ($bat->runs ?? 0);
@@ -558,19 +624,26 @@ final class PlayersController extends Controller
                         ['label' => 'Running', 'value' => max(0, $runs - $boundaryRuns)],
                     ],
                 ] : null,
+                // The scorecard order every cricketer reads: how often, how many, how well,
+                // then the milestones. Matches sits beside Innings - "30 matches, 22 innings".
                 'stats' => [
+                    ['label' => 'Matches', 'value' => (string) max($n('batting_matches'), $matches)],
                     ['label' => 'Innings', 'value' => (string) $innings],
-                    ['label' => 'Not outs', 'value' => (string) max(0, $innings - $outs)],
-                    ['label' => 'Highest', 'value' => (string) (int) ($bat->high_score ?? 0)],
+                    ['label' => 'Not out', 'value' => (string) max(0, $innings - $outs)],
+                    ['label' => 'Runs', 'value' => (string) $runs],
+                    // Tappable: opens the match the highest score was made in.
+                    ['label' => 'Highest', 'value' => (string) (int) ($bat->high_score ?? 0)
+                        .(($t['_bests']['high_score_not_out'] ?? false) ? '*' : ''),
+                        'match_id' => self::matchIdOrNull($t['_bests']['high_score_match_id'] ?? null)],
                     ['label' => 'Average', 'value' => self::num($bat?->average())],
                     ['label' => 'Strike rate', 'value' => self::num($bat?->strikeRate())],
-                    ['label' => 'Balls faced', 'value' => (string) $balls],
-                    ['label' => 'Fours', 'value' => (string) (int) ($bat->fours ?? 0)],
-                    ['label' => 'Sixes', 'value' => (string) (int) ($bat->sixes ?? 0)],
-                    [
-                        'label' => '50s / 100s',
-                        'value' => (int) ($bat->fifties ?? 0).' / '.(int) ($bat->hundreds ?? 0),
-                    ],
+                    ['label' => 'Balls', 'value' => (string) $balls],
+                    ['label' => '30s', 'value' => (string) (int) ($bat->thirties ?? 0)],
+                    ['label' => '50s', 'value' => (string) (int) ($bat->fifties ?? 0)],
+                    ['label' => '100s', 'value' => (string) (int) ($bat->hundreds ?? 0)],
+                    ['label' => '4s', 'value' => (string) (int) ($bat->fours ?? 0)],
+                    ['label' => '6s', 'value' => (string) (int) ($bat->sixes ?? 0)],
+                    ['label' => 'Ducks', 'value' => (string) $n('ducks')],
                 ],
             ];
         }
@@ -597,18 +670,22 @@ final class PlayersController extends Controller
                     },
                 ],
                 'stats' => [
+                    ['label' => 'Matches', 'value' => (string) max($n('bowling_matches'), (int) ($bowl->innings ?? 0) > 0 ? 1 : 0)],
                     ['label' => 'Innings', 'value' => (string) (int) ($bowl->innings ?? 0)],
                     ['label' => 'Overs', 'value' => $bowl?->oversText() ?? '0.0'],
-                    ['label' => 'Runs', 'value' => (string) (int) ($bowl->runs ?? 0)],
-                    ['label' => 'Economy', 'value' => self::num($bowl?->economy())],
-                    ['label' => 'Average', 'value' => self::num($bowl?->average())],
-                    ['label' => 'Strike rate', 'value' => self::num($bowl?->strikeRate())],
-                    ['label' => 'Best', 'value' => $bowl?->bestText() ?? '-'],
                     ['label' => 'Maidens', 'value' => (string) (int) ($bowl->maidens ?? 0)],
-                    [
-                        'label' => '3w / 5w',
-                        'value' => (int) ($bowl->three_fers ?? 0).' / '.(int) ($bowl->five_fers ?? 0),
-                    ],
+                    ['label' => 'Wickets', 'value' => (string) $wickets],
+                    ['label' => 'Runs', 'value' => (string) (int) ($bowl->runs ?? 0)],
+                    ['label' => 'Best', 'value' => $bowl?->bestText() ?? '-',
+                        'match_id' => self::matchIdOrNull($t['_bests']['best_bowling']['match_id'] ?? null)],
+                    ['label' => '3 wickets', 'value' => (string) (int) ($bowl->three_fers ?? 0)],
+                    ['label' => '5 wickets', 'value' => (string) (int) ($bowl->five_fers ?? 0)],
+                    ['label' => 'Economy', 'value' => self::num($bowl?->economy())],
+                    ['label' => 'Strike rate', 'value' => self::num($bowl?->strikeRate())],
+                    ['label' => 'Average', 'value' => self::num($bowl?->average())],
+                    ['label' => 'Dot balls', 'value' => (string) $n('dots_bowled')],
+                    ['label' => 'Wides', 'value' => (string) $n('wides')],
+                    ['label' => 'No balls', 'value' => (string) $n('no_balls')],
                 ],
             ];
         }
@@ -617,11 +694,12 @@ final class PlayersController extends Controller
         $runOuts = (int) ($field->run_outs ?? 0);
         $stumpings = (int) ($field->stumpings ?? 0);
         $dismissals = $catches + $runOuts + $stumpings;
-        if ($dismissals > 0) {
+        // A fielding line exists from the first match: zero catches is a record too.
+        if ($dismissals > 0 || ($matches > 0 && $groups !== [])) {
             $groups[] = [
                 'title' => 'Fielding',
                 'lead' => ['label' => 'Dismissals', 'value' => (string) $dismissals],
-                'visual' => [
+                'visual' => $dismissals === 0 ? null : [
                     'kind' => 'split',
                     'title' => 'How they went',
                     'caption' => null,
@@ -632,6 +710,7 @@ final class PlayersController extends Controller
                     ],
                 ],
                 'stats' => [
+                    ['label' => 'Matches', 'value' => (string) max($matches, 1)],
                     ['label' => 'Catches', 'value' => (string) $catches],
                     ['label' => 'Run outs', 'value' => (string) $runOuts],
                     ['label' => 'Stumpings', 'value' => (string) $stumpings],
@@ -740,7 +819,7 @@ final class PlayersController extends Controller
             ]) : null;
 
             $matches = count(array_filter($list, static fn ($r): bool => (bool) $r->played)) ?: count($list);
-            $groups = $this->cricketGroups($bat, $bowl, $field);
+            $groups = $this->cricketGroups($bat, $bowl, $field, ['matches' => $matches, '_bests' => $b] + $t);
             $out[] = [
                 'key' => $f['key'],
                 'label' => $f['label'],
@@ -752,6 +831,8 @@ final class PlayersController extends Controller
                     ['label' => 'Wickets', 'value' => (string) $t['wickets']],
                 ],
                 'groups' => $groups,
+                // Rows are in completion order, so the first is the debut in this format.
+                'debut' => self::debutPayload((int) $list[0]->match_id),
                 'note' => $groups === []
                     ? 'These '.$f['label'].' matches were not scored ball by ball, so there is no batting or bowling line from them yet.'
                     : null,
@@ -1869,6 +1950,38 @@ final class PlayersController extends Controller
         return response()->json([
             'results' => TournamentsController::listForHost($target, $me instanceof User ? $me : null),
         ]);
+    }
+
+    /**
+     * GET /api/players/{player}/trophies — the profile's Trophies tab: match awards this
+     * player won (best batter, best bowler, top scorer…), newest first. Public, like the rest
+     * of a profile.
+     */
+    public function trophies(string $playerId): JsonResponse
+    {
+        $target = $this->resolvePlayer($playerId);
+        if ($target === null) {
+            return response()->json(['error' => 'Player not found'], 404);
+        }
+
+        return response()->json(app(\App\Services\Stats\PlayerTrophies::class)->forPlayer((string) $target->player_id));
+    }
+
+    /**
+     * GET /api/players/{player}/badges — the profile's Badges tab: one milestone ladder per
+     * sport and figure, with the player's real value against the next rung.
+     */
+    public function badges(string $playerId): JsonResponse
+    {
+        $target = $this->resolvePlayer($playerId);
+        if ($target === null) {
+            return response()->json(['error' => 'Player not found'], 404);
+        }
+        if (! PlatformRules::bool('player_profile.badges_enabled')) {
+            return response()->json(['unlocked' => 0, 'total' => 0, 'ladders' => []]);
+        }
+
+        return response()->json(app(BadgeService::class)->ladders($target));
     }
 
     /**

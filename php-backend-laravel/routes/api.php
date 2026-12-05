@@ -493,6 +493,10 @@ Route::middleware('auth.jwt.optional')->get('players/{player}/posts', [PlayersCo
 // Tournaments a player hosts — the profile's Tournaments tab. OPTIONAL auth so the host's
 // own request comes back with `mine` set.
 Route::middleware('auth.jwt.optional')->get('players/{player}/tournaments', [PlayersController::class, 'tournaments']);
+// The profile's Trophies (match awards) and Badges (milestone ladders) tabs. Public, like the
+// rest of a profile; two-segment paths, so the players/{playerId} catch-all can't swallow them.
+Route::get('players/{player}/trophies', [PlayersController::class, 'trophies']);
+Route::get('players/{player}/badges', [PlayersController::class, 'badges']);
 
 // Player-hosted tournaments, every sport. Creating one is a ranked action (complete profile +
 // trust gate in the controller); reading one is public.

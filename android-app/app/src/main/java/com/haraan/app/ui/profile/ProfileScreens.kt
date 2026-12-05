@@ -15,6 +15,8 @@ import com.haraan.app.R
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -635,7 +637,7 @@ private fun mainSportRecord(p: PlayerProfile): com.haraan.app.data.SportRecord? 
 }
 
 /** One icon per sport. Football is the round ball, never the American one. */
-private fun sportIcon(key: String?): ImageVector = when (key) {
+internal fun sportIcon(key: String?): ImageVector = when (key) {
     "cricket" -> Icons.Filled.SportsCricket
     "football" -> Icons.Filled.SportsSoccer
     "basketball" -> Icons.Filled.SportsBasketball
@@ -646,7 +648,7 @@ private fun sportIcon(key: String?): ImageVector = when (key) {
     else -> Icons.Filled.SportsScore
 }
 
-private fun sportName(key: String?): String? = when (key) {
+internal fun sportName(key: String?): String? = when (key) {
     null -> null
     "table_tennis" -> "Table Tennis"
     else -> key.split('_').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
@@ -658,6 +660,57 @@ private fun sportName(key: String?): String? = when (key) {
  * foot". Comes from setup's sport_attributes, with cricket's older columns as fallback
  * for accounts made before those existed.
  */
+/**
+ * "RHB · RM" for a cricketer: batting hand and bowling style in the shorthand scorecards use,
+ * short enough to sit on the "Cricket · Batter" line. Null for other sports or when unset.
+ */
+internal fun cricketStyleLine(p: PlayerProfile, key: String?): String? {
+    if (key != "cricket") return null
+    val a = p.sportAttributes
+    val bat = (a["batting"] ?: p.battingStyle)?.trim()?.takeIf { it.isNotBlank() }?.let {
+        when {
+            it.startsWith("right", ignoreCase = true) -> "RHB"
+            it.startsWith("left", ignoreCase = true) -> "LHB"
+            else -> it
+        }
+    }
+    val bowl = (a["bowling"] ?: p.bowlingStyle)?.trim()?.takeIf { it.isNotBlank() }?.let(::bowlingCode)
+    return listOfNotNull(bat, bowl).joinToString("  ·  ").ifBlank { null }
+}
+
+/** "right-hand bat" for the Stats heading; null when not set. */
+private fun cricketBattingWords(p: PlayerProfile): String? =
+    (p.sportAttributes["batting"] ?: p.battingStyle)?.trim()?.takeIf { it.isNotBlank() }?.let {
+        when {
+            it.startsWith("right", ignoreCase = true) -> "right-hand bat"
+            it.startsWith("left", ignoreCase = true) -> "left-hand bat"
+            else -> it
+        }
+    }
+
+/** "right arm medium" for the Stats heading; null when not set or they do not bowl. */
+private fun cricketBowlingWords(p: PlayerProfile): String? =
+    (p.sportAttributes["bowling"] ?: p.bowlingStyle)?.trim()
+        ?.takeIf { it.isNotBlank() && !it.startsWith("doesn", ignoreCase = true) && !it.equals("none", ignoreCase = true) }
+
+/** "Right-arm medium" → "RM", "Left-arm orthodox" → "SLA" … ; null for "Doesn't bowl". */
+private fun bowlingCode(style: String): String? {
+    val s = style.lowercase().replace('-', ' ')
+    if (s.startsWith("doesn") || s == "none" || s == "no") return null
+    val left = s.startsWith("left")
+    val side = if (left) "L" else "R"
+    return when {
+        "orthodox" in s -> "SLA"
+        "chinaman" in s || "wrist" in s -> "SLC"
+        "off" in s -> if (left) "SLA" else "OB"
+        "leg" in s -> if (left) "SLC" else "LB"
+        "fast" in s && "medium" in s -> "${side}FM"
+        "fast" in s -> "${side}F"
+        "medium" in s -> "${side}M"
+        else -> style
+    }
+}
+
 private fun mainSportDetails(p: PlayerProfile, key: String?): List<Pair<String, String>> {
     val a = p.sportAttributes
     fun pick(vararg pairs: Pair<String, String>) = pairs.mapNotNull { (k, label) ->
@@ -752,6 +805,8 @@ fun PlayerProfileScreen(
     onReport: (suspend (reason: String, details: String?) -> Boolean)? = null,
     /** Open a tournament's page by id. Null leaves the Tournaments tab's cards inert. */
     onOpenTournament: ((tournamentId: String) -> Unit)? = null,
+    /** Opens a match's scorecard — from the Stats tab's Highest, Best and Debut. Null leaves them plain. */
+    onOpenMatch: ((matchId: String) -> Unit)? = null,
     /** Start the host-a-tournament wizard. Only offered on your own profile. */
     onCreateTournament: (() -> Unit)? = null,
     /** What the opener already knows, painted while the full profile loads. */
@@ -931,6 +986,7 @@ fun PlayerProfileScreen(
                 onMessage = onMessage,
                 onSetBlocked = onSetBlocked,
                 onOpenTournament = onOpenTournament,
+                onOpenMatch = onOpenMatch,
                 onCreateTournament = onCreateTournament,
                 showShare = showShare,
                 onShowShare = { showShare = it },
@@ -1031,6 +1087,8 @@ private fun ProfileContent(
     onMessage: ((playerId: String, name: String) -> Unit)? = null,
     onSetBlocked: (suspend (Boolean) -> Boolean?)? = null,
     onOpenTournament: ((tournamentId: String) -> Unit)? = null,
+    /** Opens a match's scorecard — from the Stats tab's Highest, Best and Debut. Null leaves them plain. */
+    onOpenMatch: ((matchId: String) -> Unit)? = null,
     onCreateTournament: (() -> Unit)? = null,
     /** Owned by the screen so the top-bar overflow can raise the same sheet. */
     showShare: Boolean = false,
@@ -1078,6 +1136,20 @@ private fun ProfileContent(
         val fetched = TournamentRepository().forPlayer(TokenStore.getToken(context), p.playerId)
         tournamentsFailed = fetched == null
         if (fetched != null) tournaments = fetched
+    }
+
+    // ── Trophies + Badges ────────────────────────────────────────────────────
+    // Same null-vs-empty contract: a failed fetch says so instead of an empty cabinet.
+    var trophies by remember(p.playerId) { mutableStateOf<com.haraan.app.data.TrophyCase?>(null) }
+    var trophiesFailed by remember(p.playerId) { mutableStateOf(false) }
+    var badgeBook by remember(p.playerId) { mutableStateOf<com.haraan.app.data.BadgeBook?>(null) }
+    var badgesFailed by remember(p.playerId) { mutableStateOf(false) }
+    LaunchedEffect(p.playerId, refreshing) {
+        if (refreshing) return@LaunchedEffect
+        val repo = com.haraan.app.data.CareerRepository()
+        val token = TokenStore.getToken(context)
+        if (p.careerTabs.trophies) repo.trophies(token, p.playerId).let { trophiesFailed = it == null; if (it != null) trophies = it }
+        if (p.careerTabs.badges) repo.badges(token, p.playerId).let { badgesFailed = it == null; if (it != null) badgeBook = it }
     }
 
     LaunchedEffect(p.playerId) { loadPosts() }
@@ -1151,7 +1223,17 @@ private fun ProfileContent(
                 onCopyId = { clipboard.setText(AnnotatedString(p.playerId)) },
                 onOpenFollowers = onOpenFollowers?.let { cb -> { cb(p.playerId, p.name) } },
                 onOpenFollowing = onOpenFollowing?.let { cb -> { cb(p.playerId, p.name) } },
+                onOpenRank = if (showTabs) ({ selectedTab = TAB_STATS }) else null,
             )
+        }
+
+        // What the figures say this player is — two tags at most, right under the identity,
+        // the way the cricket-profile apps players already use show them.
+        p.careerPath?.tags?.takeIf { it.isNotEmpty() }?.let { tags ->
+            item {
+                Spacer(Modifier.height(12.dp))
+                CareerTags(tags)
+            }
         }
 
         // The action the identity implies: Follow / Message on someone else, Share on
@@ -1174,7 +1256,7 @@ private fun ProfileContent(
         mainSportRecord(p)?.takeIf { it.matches > 0 && mainSportFigures(it).isNotEmpty() }?.let { rec ->
             item {
                 Spacer(Modifier.height(18.dp))
-                MainSportFigures(rec, onOpenRecord = if (showTabs) ({ selectedTab = 2 }) else null)
+                MainSportFigures(rec, onOpenRecord = if (showTabs) ({ selectedTab = TAB_STATS }) else null)
             }
         }
 
@@ -1189,7 +1271,14 @@ private fun ProfileContent(
         // The hero + social block scroll away; the tab switcher pins to the top so the
         // section you're reading is always labelled — the Instagram-style profile.
         item { Spacer(Modifier.height(14.dp)) }
-        stickyHeader { ProfileTabs(selectedTab, matchesIcon = sportIcon(mainSportKey(p))) { selectedTab = it } }
+        stickyHeader {
+            ProfileTabs(
+                selectedTab,
+                matchesIcon = sportIcon(mainSportKey(p)),
+                showTrophies = p.careerTabs.trophies,
+                showBadges = p.careerTabs.badges,
+            ) { selectedTab = it }
+        }
 
         when (selectedTab) {
             // ── Matches ──────────────────────────────────────────────────────
@@ -1280,11 +1369,17 @@ private fun ProfileContent(
                     Spacer(Modifier.height(16.dp))
                     SectionTitle("Career")
                     Spacer(Modifier.height(12.dp))
-                    if (careerBook != null) CareerBookSection(careerBook, showUpgrade = isSelf || p.social?.isSelf == true) else StatRow(p)
+                    if (careerBook != null) CareerBookSection(
+                        careerBook,
+                        showUpgrade = isSelf || p.social?.isSelf == true,
+                        battingStyle = cricketBattingWords(p),
+                        bowlingStyle = cricketBowlingWords(p),
+                        onOpenMatch = onOpenMatch,
+                    ) else StatRow(p)
                 }
                 if (played) item { Spacer(Modifier.height(20.dp)); SectionTitle("Experience"); Spacer(Modifier.height(12.dp)); XpCard(p) }
                 if (e.chips.isNotEmpty()) item { Spacer(Modifier.height(20.dp)); SectionTitle("Recognition"); Spacer(Modifier.height(12.dp)); ReputationChips(e.chips) }
-                if (e.achievements.isNotEmpty()) {
+                if (e.achievements.isNotEmpty() && !p.careerTabs.badges) {
                     item { Spacer(Modifier.height(20.dp)); SectionTitle("Achievements", "${e.achievements.count { it.unlocked }}/${e.achievements.size} unlocked"); Spacer(Modifier.height(12.dp)); Achievements(e.achievements) }
                 }
             }
@@ -1298,6 +1393,39 @@ private fun ProfileContent(
                 }
             } else {
                 item { Spacer(Modifier.height(6.dp)); AboutCard(about) }
+            }
+            // ── Trophies ─────────────────────────────────────────────────────
+            TAB_TROPHIES -> {
+                val case = trophies
+                when {
+                    case == null && !trophiesFailed -> item {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 44.dp), Alignment.Center) {
+                            CircularProgressIndicator(color = BlueBright, modifier = Modifier.size(26.dp))
+                        }
+                    }
+                    case == null -> item { TabEmpty("Couldn't load trophies", "Check your connection and pull down to refresh.") }
+                    case.trophies.isEmpty() -> item {
+                        TabEmpty(
+                            "No trophies yet",
+                            if (isSelf) firstTrophyHint(mainSportKey(p)) else "This player hasn't won a match award yet.",
+                        )
+                    }
+                    else -> item { TrophiesContent(case) }
+                }
+            }
+            // ── Badges ───────────────────────────────────────────────────────
+            TAB_BADGES -> {
+                val book = badgeBook
+                when {
+                    book == null && !badgesFailed -> item {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 44.dp), Alignment.Center) {
+                            CircularProgressIndicator(color = BlueBright, modifier = Modifier.size(26.dp))
+                        }
+                    }
+                    book == null -> item { TabEmpty("Couldn't load badges", "Check your connection and pull down to refresh.") }
+                    book.ladders.isEmpty() -> item { TabEmpty("No badges yet", "Badges appear here as you play.") }
+                    else -> item { BadgesContent(book) }
+                }
             }
             // ── Posts ────────────────────────────────────────────────────────
             else -> {
@@ -1484,29 +1612,37 @@ private fun ProfileTabs(
     selected: Int,
     /** The player's main sport — a footballer's Matches tab wore a cricket bat. */
     matchesIcon: ImageVector = Icons.Filled.SportsScore,
+    showTrophies: Boolean = true,
+    showBadges: Boolean = true,
     onSelect: (Int) -> Unit,
 ) {
-    val tabs = listOf(
-        "Matches" to matchesIcon,
-        "Tournaments" to Icons.Filled.EmojiEvents,
-        "Stats" to Icons.Filled.BarChart,
-        "About" to Icons.Filled.Person,
-        "Posts" to Icons.Filled.GridOn,
-    )
+    // Display order; each tab keeps its stable id (the `when` in the list switches on it).
+    // The career story reads left to right: what they played, what they won, what they're
+    // working towards, then the numbers behind it.
+    val tabs = buildList {
+        add(Triple(TAB_MATCHES, "Matches", matchesIcon))
+        // (Icons stay in the model for callers; the row draws words only — seven icons in a
+        // row was the loudest thing on the profile.)
+        if (showTrophies) add(Triple(TAB_TROPHIES, "Trophies", Icons.Filled.EmojiEvents))
+        if (showBadges) add(Triple(TAB_BADGES, "Badges", Icons.Filled.MilitaryTech))
+        add(Triple(TAB_STATS, "Stats", Icons.Filled.BarChart))
+        add(Triple(TAB_TOURNAMENTS, "Tournaments", Icons.Filled.Groups))
+        add(Triple(TAB_ABOUT, "About", Icons.Filled.Person))
+        add(Triple(TAB_POSTS, "Posts", Icons.Filled.GridOn))
+    }
+    val scroll = rememberScrollState()
     Column(Modifier.fillMaxWidth().background(Surface)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Stroke))
-        Row(Modifier.fillMaxWidth()) {
-            tabs.forEachIndexed { i, (label, icon) ->
+        // Seven tabs don't fit a phone's width at a readable size, so the row scrolls; each
+        // tab is sized to its label, and the last one peeks to say there's more.
+        Row(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 2.dp)) {
+            tabs.forEach { (i, label, icon) ->
                 val sel = i == selected
                 // The unselected tab was as faint as a disabled control. One step darker
                 // on the label keeps the selected tab obviously selected while leaving
                 // the other three legible.
-                val iconTint by androidx.compose.animation.animateColorAsState(
-                    if (sel) BlueBright else Text3,
-                    label = "tabIcon",
-                )
                 val labelTint by androidx.compose.animation.animateColorAsState(
-                    if (sel) BlueBright else Text2,
+                    if (sel) BlueBright else Text3,
                     label = "tabLabel",
                 )
                 val underline by androidx.compose.animation.animateColorAsState(
@@ -1514,26 +1650,23 @@ private fun ProfileTabs(
                     label = "tabRule",
                 )
                 Column(
-                    Modifier.weight(1f).pressable(haptic = Feel.SELECT) { onSelect(i) }.padding(top = 12.dp),
+                    Modifier.pressable(haptic = Feel.SELECT) { onSelect(i) }.padding(top = 14.dp, start = 14.dp, end = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Icon(icon, null, tint = iconTint, modifier = Modifier.size(19.dp))
-                    Spacer(Modifier.height(5.dp))
-                    // Five tabs share the width, and "Tournaments" is the longest label:
-                    // one line, a touch smaller, never wrapping into a two-line tab.
+                    // One line, never wrapping into a two-line tab.
                     Text(
                         label,
                         color = labelTint,
-                        fontSize = 11.sp,
-                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 15.sp,
+                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
                         letterSpacing = 0.sp,
                         maxLines = 1,
                         softWrap = false,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.height(9.dp))
+                    Spacer(Modifier.height(11.dp))
                     Box(
-                        Modifier.height(2.dp).width(28.dp)
+                        Modifier.height(3.dp).width(32.dp)
                             .clip(RoundedCornerShape(999.dp))
                             .background(underline),
                     )
@@ -2223,6 +2356,8 @@ private fun HeroCard(
     onCopyId: () -> Unit,
     onOpenFollowers: (() -> Unit)? = null,
     onOpenFollowing: (() -> Unit)? = null,
+    /** Opens the Stats tab, where the full rank card lives. Null hides the rank pill. */
+    onOpenRank: (() -> Unit)? = null,
 ) {
     // Flat, Instagram-style header: avatar left, the three counts on the same row to its
     // right, then name / tier / handle / location as plain text below — no blue card.
@@ -2423,13 +2558,16 @@ private fun HeroCard(
                 val sportKey = mainSportKey(p)
                 val sportLabel = sportName(sportKey)
                 if (sportLabel != null) {
-                    val how = mainSportDetails(p, sportKey).firstOrNull()?.second
+                    val details = mainSportDetails(p, sportKey)
+                    // Cricket's bat/bowl styles ride along as shorthand below, so only its role goes here.
+                    val how = (if (sportKey == "cricket") details.firstOrNull { it.first == "Role" } else details.firstOrNull())?.second
                     Spacer(Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(sportIcon(sportKey), null, tint = BlueBright, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            listOfNotNull(sportLabel, how).joinToString("  ·  "),
+                            // Cricket adds how they bat and bowl in scorecard shorthand: "Cricket · Batter · RHB · RM".
+                            listOfNotNull(sportLabel, how, cricketStyleLine(p, sportKey)).joinToString("  ·  "),
                             color = Text2, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
@@ -2455,7 +2593,12 @@ private fun HeroCard(
         // then handle + location, then the credentials row.
         val handle = p.username?.takeIf { it.isNotBlank() }?.let { "@$it" }
         val loc = listOfNotNull(p.district, p.state).joinToString(", ")
-        val sub = listOfNotNull(handle, loc.ifBlank { null }).joinToString("  ·  ")
+        // "264 views" — people, not page loads (one per viewer per day, never the owner).
+        val views = p.profileViews?.takeIf { it > 0 }?.let { v ->
+            val n = if (v >= 1000) String.format(java.util.Locale.US, "%.1fk", v / 1000f).replace(".0k", "k") else v.toString()
+            if (v == 1) "1 view" else "$n views"
+        }
+        val sub = listOfNotNull(handle, loc.ifBlank { null }, views).joinToString("  ·  ")
         if (!p.bio.isNullOrBlank()) {
             Spacer(Modifier.height(10.dp))
             Text(p.bio!!, color = Text1, fontSize = 13.5.sp, lineHeight = 19.sp)
@@ -2498,6 +2641,22 @@ private fun HeroCard(
             // The tier pill (ROOKIE) is gone: it restated the LVL badge on the photo and was the
             // sixth marker around one name. Organiser stays — it says something nothing else does.
             if (p.isOrganizer) { Spacer(Modifier.width(10.dp)); Pill("ORGANIZER", Gold, GoldTint) }
+            // The district rank as a door to the full rank card — once there is a rank.
+            val rank = p.rankDistrict?.takeIf { it > 0 }
+            if (rank != null && onOpenRank != null) {
+                Spacer(Modifier.width(10.dp))
+                // A plain outlined button, like the rest of the profile's actions — not a badge.
+                Text(
+                    "Rank #$rank",
+                    color = Text1, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .border(1.dp, Stroke, RoundedCornerShape(999.dp))
+                        .pressable(haptic = Feel.SELECT) { onOpenRank() }
+                        .padding(horizontal = 11.dp, vertical = 4.dp),
+                )
+            }
         }
         // Setup nudge — yours only. It used to render on every profile, so opening a
         // stranger told you to go "Set state · Set district" about a person you don't know.
@@ -3805,3 +3964,13 @@ private fun profileJpeg(context: android.content.Context, uri: Uri): ByteArray {
         s.toByteArray()
     }
 }
+
+// Stable ids for the profile tabs. The tab row orders them for reading; these never move,
+// so code that jumps to a tab (the figures row → Stats, the career card → Badges) stays right.
+private const val TAB_MATCHES = 0
+private const val TAB_TOURNAMENTS = 1
+private const val TAB_STATS = 2
+private const val TAB_ABOUT = 3
+private const val TAB_POSTS = 4
+private const val TAB_TROPHIES = 5
+private const val TAB_BADGES = 6
