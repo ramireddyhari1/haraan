@@ -2404,17 +2404,15 @@ private fun GameHubTabScreen(
       // dead band between the chips and this title.
       Box(modifier = Modifier.overlapAbove(12.dp)) {
       GameHubSectionHeader(
+        // "Popular venues" with a green caps kicker naming where — no "11 venues in X" stats
+        // line (a template tell that also advertised thin inventory).
         title = "Popular venues",
-        subtitle = when {
-          isVenuesLoading -> "Finding venues near you…"
-          // The empty card below says it in full.
-          filteredVenues.isEmpty() -> null
-          else -> buildString {
-            append(uniqueVenues.size)
-            append(if (uniqueVenues.size == 1) " venue" else " venues")
-            append(if (nearPlace.isNotBlank()) " in $nearPlace" else " near you")
-          }
+        eyebrow = when {
+          nearPlace.isNotBlank() -> "Near $nearPlace"
+          userLat != null && userLng != null -> "Near you"
+          else -> "Top rated"
         },
+        subtitle = if (isVenuesLoading) "Finding venues near you…" else null,
         // Only when there's somewhere to go — with five or fewer the reel is the whole list.
         actionText = if (allVenues.isNotEmpty()) "See all" else null,
         onActionClick = if (allVenues.isNotEmpty()) ({ showAllVenues = true }) else null,
@@ -2435,15 +2433,40 @@ private fun GameHubTabScreen(
           radiusKm = if (userLat != null && searchRadiusKm > 0) searchRadiusKm else null,
           onChangeLocation = onLocationClick,
         )
-        else -> Box(modifier = Modifier.fillMaxWidth()) {
+        // overlapAbove eats most of the list's 16dp item gap so the cards sit right under
+        // their "Popular venues" header instead of floating below it.
+        else -> Box(modifier = Modifier.fillMaxWidth().overlapAbove(12.dp)) {
           // Green label strip running behind the cards' photos — the reel sits on the Pulse band.
-          Box(
+          // The band carries a faint tiled Haraan H watermark; the cards cover most of it, so a
+          // pattern (not one big mark) is what still shows through the gaps between cards.
+          val haraanMark = painterResource(id = com.haraan.app.R.drawable.ic_haraan_ribbon_mark)
+          androidx.compose.foundation.Canvas(
             modifier = Modifier
               .fillMaxWidth()
               .padding(top = 40.dp)
               .height(150.dp)
               .background(PulseBand)
-          )
+              .clipToBounds()
+          ) {
+            val markH = 22.dp.toPx()
+            val markW = markH * (37.44f / 43f)
+            val stepX = 44.dp.toPx()
+            val stepY = 38.dp.toPx()
+            var row = 0
+            var y = 12.dp.toPx()
+            while (y < size.height) {
+              // Every other row shifts half a step, so the marks sit in a staggered lattice.
+              var x = if (row % 2 == 0) 6.dp.toPx() else 6.dp.toPx() + stepX / 2f
+              while (x < size.width) {
+                translate(left = x, top = y) {
+                  with(haraanMark) { draw(Size(markW, markH), alpha = 0.13f) }
+                }
+                x += stepX
+              }
+              y += stepY
+              row++
+            }
+          }
           androidx.compose.foundation.lazy.LazyRow(
             // Vertical room so the cards' blue drop shadow isn't clipped by the row.
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp),
@@ -2469,7 +2492,7 @@ private fun GameHubTabScreen(
       item(key = "all-venues-header") {
         GameHubSectionHeader(
           title = "More venues",
-          subtitle = "${allVenues.size} more to explore",
+          subtitle = null,
           topPadding = 0.dp,
         )
       }
@@ -3248,6 +3271,9 @@ private fun GameHubSectionHeader(
   // header sits right under the sport-filter chips that filter it, so the standard 12dp left a
   // dead band there (the extra gap flagged on GameHub).
   topPadding: androidx.compose.ui.unit.Dp = 12.dp,
+  // Optional small letterspaced caps line ABOVE the title (e.g. "NEAR VONTIMITTA") — the
+  // editorial kicker a printed sports page puts over a heading, instead of a stats subtitle.
+  eyebrow: String? = null,
 ) {
   Column(
     modifier = Modifier
@@ -3256,40 +3282,48 @@ private fun GameHubSectionHeader(
       // below (bonds the title tightly to its own content) so sections read as groups.
       .padding(start = 16.dp, end = 16.dp, top = topPadding, bottom = 0.dp)
   ) {
+    if (!eyebrow.isNullOrBlank()) {
+      Text(
+        text = eyebrow.uppercase(),
+        color = PulseGreen,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 1.4.sp,
+        // Tight line box so the kicker hugs the title below it.
+        lineHeight = 12.sp,
+        maxLines = 1,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+      )
+    }
     Row(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.SpaceBetween,
+      // Link and title share a baseline (alignByBaseline below), not a centre line.
       verticalAlignment = Alignment.CenterVertically
     ) {
       Text(
         text = title,
         color = HaraanColors.TextPrimary,
-        style = HaraanTypography.SectionTitle
+        style = HaraanTypography.SectionTitle,
+        // Long place names ("…near Rama Krishna Nagar") must not push the link off the row.
+        maxLines = 1,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
       )
       if (actionText != null && onActionClick != null) {
-        // A small pale-green key with a chevron, not loose coloured text.
-        Row(
+        // A plain text link, the way store/maps apps do it — the tinted pill with a chevron
+        // read as a generated "action chip". Kept slim so it does not push the title row taller.
+        Text(
+          text = actionText,
+          color = PulseGreen,
+          fontSize = 14.sp,
+          fontWeight = FontWeight.SemiBold,
           modifier = Modifier
-            .clip(CircleShape)
-            .background(PulseGreenTint)
+            .alignByBaseline()
+            .clip(RoundedCornerShape(8.dp))
             .clickable { onActionClick() }
-            .height(32.dp)
-            .padding(start = 12.dp, end = 6.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text(
-            text = actionText,
-            color = PulseGreenInk,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-          )
-          Icon(
-            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
-            tint = PulseGreenInk,
-            modifier = Modifier.size(18.dp),
-          )
-        }
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        )
       }
     }
     if (!subtitle.isNullOrBlank()) {
