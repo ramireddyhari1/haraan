@@ -2435,18 +2435,28 @@ private fun GameHubTabScreen(
           radiusKm = if (userLat != null && searchRadiusKm > 0) searchRadiusKm else null,
           onChangeLocation = onLocationClick,
         )
-        else -> androidx.compose.foundation.lazy.LazyRow(
-          // Vertical room so the cards' blue drop shadow isn't clipped by the row.
-          contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp),
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          items(popularVenues.size) { i ->
-            PopularArenaCard(
-              venue = popularVenues[i],
-              onClick = { openVenue(popularVenues[i]) },
-              index = i
-            )
+        else -> Box(modifier = Modifier.fillMaxWidth()) {
+          // Green label strip running behind the cards' photos — the reel sits on the Pulse band.
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(top = 40.dp)
+              .height(150.dp)
+              .background(PulseBand)
+          )
+          androidx.compose.foundation.lazy.LazyRow(
+            // Vertical room so the cards' blue drop shadow isn't clipped by the row.
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            items(popularVenues.size) { i ->
+              PopularArenaCard(
+                venue = popularVenues[i],
+                onClick = { openVenue(popularVenues[i]) },
+                index = i
+              )
+            }
           }
         }
       }
@@ -3985,7 +3995,7 @@ private fun PopularArenaCard(
         overflow = TextOverflow.Ellipsis
       )
       // Where it is · how far — the distance only when there is one.
-      val distanceText = venue.distance.takeIf { it.isNotBlank() }
+      val distanceText = venue.distance.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
         ?.let { if (it.endsWith("km") || it.endsWith(" m")) "$it away" else it }
       val meta = listOfNotNull(venue.location.takeIf { it.isNotBlank() }, distanceText).joinToString(" · ")
       if (meta.isNotBlank()) {

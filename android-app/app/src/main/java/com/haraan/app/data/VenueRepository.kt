@@ -245,7 +245,9 @@ class VenueRepository {
                 images = o.sizedImages()
                     .filter { it.isNotBlank() && it != "null" }.distinct(),
                 tagline = o.optString("tagline"),
-                distance = o.optString("distance"),
+                // JSON null → optString gives the literal "null" (unpinned venues) — keep it blank
+                // so cards never print "tadepalle · null".
+                distance = if (o.isNull("distance")) "" else o.optString("distance").takeIf { it != "null" }.orEmpty(),
                 isBookable = o.optBoolean("is_bookable", false),
                 latitude = if (o.isNull("latitude")) null else o.optDouble("latitude").takeIf { !it.isNaN() },
                 longitude = if (o.isNull("longitude")) null else o.optDouble("longitude").takeIf { !it.isNaN() },
