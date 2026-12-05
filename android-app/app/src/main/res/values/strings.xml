@@ -14,6 +14,7 @@
     <string name="tab_scorecard">Scorecard</string>
     <string name="tab_mvp">MVP</string>
     <string name="tab_insights">Insights</string>
+    <string name="tab_squads">Squads</string>
 
     <!-- Scorer -->
     <string name="out">OUT</string>

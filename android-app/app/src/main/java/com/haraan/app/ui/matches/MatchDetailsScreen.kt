@@ -29,6 +29,7 @@ import com.haraan.app.ui.matches.tabs.LiveTab
 import com.haraan.app.ui.matches.tabs.InsightsTab
 import com.haraan.app.ui.matches.tabs.MvpTab
 import com.haraan.app.ui.matches.tabs.ScorecardTab
+import com.haraan.app.ui.matches.tabs.SquadsTab
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -52,6 +53,9 @@ fun MatchDetailsScreen(
     var sportScoring by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val matchRepo = androidx.compose.runtime.remember { com.haraan.app.data.MatchRepository() }
     val detailScope = rememberCoroutineScope()
+    // A player tapped on the Squads tab: their profile opens over the match, and back
+    // returns to the match where it was.
+    var openPlayer by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<com.haraan.app.data.SquadMember?>(null) }
 
     // Fetch real match data: by share code (private) when present, else by id.
     LaunchedEffect(matchId, joinCode) {
@@ -339,6 +343,7 @@ fun MatchDetailsScreen(
                                     3 -> ScorecardTab(state = state.data)
                                     4 -> MvpTab(state = state.data)
                                     5 -> InsightsTab(matchId = matchId, state = state.data)
+                                    6 -> SquadsTab(state = state.data, onOpenPlayer = { openPlayer = it })
                                 }
                             }
                         }
@@ -483,6 +488,44 @@ fun MatchDetailsScreen(
             },
             modifier = Modifier.fillMaxSize(),
         )
+    }
+
+    openPlayer?.let { member ->
+        val pid = member.id
+        val players = androidx.compose.runtime.remember { com.haraan.app.data.PlayerRepository() }
+        val profiles = androidx.compose.runtime.remember { com.haraan.app.data.ProfileRepository() }
+        androidx.activity.compose.BackHandler { openPlayer = null }
+        Box(Modifier.fillMaxSize().background(Color.White)) {
+            androidx.compose.runtime.key(pid) {
+                com.haraan.app.ui.profile.PlayerProfileScreen(
+                    onBack = { openPlayer = null },
+                    preview = com.haraan.app.ui.profile.ProfilePreview(
+                        name = member.name, avatar = member.avatar.ifBlank { null },
+                        handle = member.username, place = null,
+                    ),
+                    fetchProfile = {
+                        profiles.fetchPlayer(com.haraan.app.data.TokenStore.getToken(loadContext), pid)
+                    },
+                    onToggleFollow = { follow ->
+                        val t = com.haraan.app.data.TokenStore.getSignedInToken(loadContext)
+                        if (t == null) null else players.setFollowing(t, pid, follow)
+                    },
+                    onSetFeedMuted = { muted ->
+                        val t = com.haraan.app.data.TokenStore.getSignedInToken(loadContext)
+                        if (t == null) null else players.setFeedMuted(t, pid, muted)
+                    },
+                    onSetBlocked = { blocked ->
+                        val t = com.haraan.app.data.TokenStore.getSignedInToken(loadContext)
+                        if (t == null) null else players.setBlocked(t, pid, blocked)
+                    },
+                    onReport = { reason, details ->
+                        val t = com.haraan.app.data.TokenStore.getSignedInToken(loadContext)
+                        t != null && players.reportPlayer(t, pid, reason, details)
+                    },
+                    modifier = Modifier.statusBarsPadding(),
+                )
+            }
+        }
     }
 }
 

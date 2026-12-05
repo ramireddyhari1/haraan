@@ -9,6 +9,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,6 +18,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,7 +31,7 @@ import androidx.compose.ui.unit.sp
 import com.haraan.app.R
 
 // Kept for sizing/indexing (e.g. pager page count); the visible labels are localized.
-val tabsList = listOf("Info", "Commentary", "Live", "Scorecard", "MVP", "Insights")
+val tabsList = listOf("Info", "Commentary", "Live", "Scorecard", "MVP", "Insights", "Squads")
 
 @Composable
 private fun tabLabel(index: Int): String = stringResource(
@@ -37,7 +41,8 @@ private fun tabLabel(index: Int): String = stringResource(
         2 -> R.string.tab_live
         3 -> R.string.tab_scorecard
         4 -> R.string.tab_mvp
-        else -> R.string.tab_insights
+        5 -> R.string.tab_insights
+        else -> R.string.tab_squads
     }
 )
 
@@ -68,7 +73,17 @@ fun MatchTabs(
             .fillMaxWidth()
             .background(CrexColors.Background)
     ) {
-        val tabWidth = maxWidth / count
+        // Seven tabs no longer fit a phone at a readable width, so the bar scrolls: each
+        // tab keeps at least 68dp (room for "Commentary") and the selected one is kept in view.
+        val tabWidth = maxOf(maxWidth / count, 68.dp)
+        val contentWidth = tabWidth * count
+        val scroll = rememberScrollState()
+        val density = LocalDensity.current
+        val viewport = maxWidth
+        LaunchedEffect(selectedTabIndex, tabWidth) {
+            val target = with(density) { (tabWidth * selectedTabIndex - (viewport - tabWidth) / 2).toPx() }
+            scroll.animateScrollTo(target.toInt().coerceIn(0, scroll.maxValue.coerceAtLeast(0)))
+        }
         // The 2dp underline slides to sit centred under the selected tab, rather than
         // snapping between tabs — the single biggest "premium" tell on a tab bar.
         val indicatorOffset by animateDpAsState(
@@ -77,8 +92,8 @@ fun MatchTabs(
             label = "tabIndicator"
         )
 
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.horizontalScroll(scroll).width(contentWidth)) {
+            Row(modifier = Modifier.width(contentWidth)) {
                 tabsList.forEachIndexed { index, _ ->
                     val title = tabLabel(index)
                     val isSelected = selectedTabIndex == index
@@ -92,7 +107,7 @@ fun MatchTabs(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .weight(1f)
+                            .width(tabWidth)
                             .clickable {
                                 if (index != selectedTabIndex) hapticTick(view)
                                 onTabSelected(index)
@@ -118,7 +133,7 @@ fun MatchTabs(
             }
 
             // Underline lane: full-width hairline with the sliding red indicator on top.
-            Box(modifier = Modifier.fillMaxWidth().height(2.dp)) {
+            Box(modifier = Modifier.width(contentWidth).height(2.dp)) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

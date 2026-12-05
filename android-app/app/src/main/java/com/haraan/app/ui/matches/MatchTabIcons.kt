@@ -42,7 +42,8 @@ internal fun MatchTabIcon(index: Int, selected: Boolean, live: Boolean, size: Dp
             2 -> g.signal()
             3 -> g.scoreboard()
             4 -> g.trophy()
-            else -> g.wagonWheel()
+            5 -> g.wagonWheel()
+            else -> g.squad()
         }
     }
 }
@@ -155,6 +156,25 @@ private class Glyph(
         d.drawLine(spark, c, end, strokeWidth = 1.6f * u, cap = StrokeCap.Round)
         d.drawCircle(spark, radius = 1.9f * u, center = end)
         d.drawRoundRect(ink, p(11f, 10f), Size(2f * u, 4f * u), CornerRadius(0.5f * u))
+    }
+
+    /** Squads — two players side by side, the front one inked, the one behind quieter. */
+    fun squad() {
+        val back = ink.copy(alpha = 0.55f)
+        d.drawCircle(back, radius = 2.9f * u, center = p(16.2f, 7.6f), style = stroke)
+        d.drawArc(back, 200f, 140f, false, p(10.6f, 12.4f), Size(11.6f * u, 10f * u), style = stroke)
+        d.drawCircle(body, radius = 3.6f * u, center = p(9f, 8f))
+        d.drawCircle(ink, radius = 3.6f * u, center = p(9f, 8f), style = stroke)
+        val shoulders = Path().apply {
+            moveTo(2.4f * u, 20.6f * u)
+            cubicTo(2.4f * u, 15.6f * u, 5.4f * u, 13.4f * u, 9f * u, 13.4f * u)
+            cubicTo(12.6f * u, 13.4f * u, 15.6f * u, 15.6f * u, 15.6f * u, 20.6f * u)
+            close()
+        }
+        d.drawPath(shoulders, body)
+        d.drawPath(shoulders, ink, style = stroke)
+        // The captain's armband.
+        line(4.6f, 17.2f, 6.6f, 16.4f, spark, 1.6f)
     }
 
     private fun star(c: Offset, r: Float, color: Color) {
