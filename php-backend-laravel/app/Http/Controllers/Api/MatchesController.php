@@ -1214,16 +1214,25 @@ final class MatchesController extends Controller
             $bowlerId = $payload['bowler_id'] ?? null;
             $bowlerName = self::findPlayerName($match, $bowlerId);
 
-            // A fresh bowler comes on with their own (zeroed) spell figures, not the
-            // outgoing bowler's. The model tracks one current bowler, so reset here.
+            // The incoming bowler comes on with THEIR spell, not the outgoing bowler's: the
+            // outgoing spell is banked under 'spells', and a bowler back for another over
+            // carries on from their banked figures (a first over starts at 0-0).
+            $prev = (array) ($match->bowler ?? []);
+            $spells = (array) ($prev['spells'] ?? []);
+            $prevKey = (string) (($prev['id'] ?? '') ?: ($prev['name'] ?? ''));
+            if ($prevKey !== '') {
+                $spells[$prevKey] = array_intersect_key($prev, array_flip(['runs', 'wickets', 'overs', 'maidens', 'figures']));
+            }
+            $back = (array) ($spells[(string) ($bowlerId ?: $bowlerName)] ?? []);
             $match->bowler = [
                 'id' => $bowlerId,
                 'name' => $bowlerName,
-                'runs' => 0,
-                'wickets' => 0,
-                'overs' => '0.0',
-                'maidens' => 0,
-                'figures' => '0-0',
+                'runs' => (int) ($back['runs'] ?? 0),
+                'wickets' => (int) ($back['wickets'] ?? 0),
+                'overs' => (string) ($back['overs'] ?? '0.0'),
+                'maidens' => (int) ($back['maidens'] ?? 0),
+                'figures' => (string) ($back['figures'] ?? '0-0'),
+                'spells' => $spells,
             ];
 
             $overSummary = $match->over_summary ?? [];

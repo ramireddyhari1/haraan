@@ -147,7 +147,12 @@ private data class ScorerState(
     val startLabel: String = "",
     val startIsScheduled: Boolean = false,
     // Names of batters already dismissed this innings — they can't be sent back in.
-    val dismissed: Set<String> = emptySet()
+    val dismissed: Set<String> = emptySet(),
+    /**
+     * Every bowler's spell so far this innings, by name. A bowler coming back for another
+     * over carries on from these figures instead of starting again at 0.0 - 0 - 0.
+     */
+    val spells: Map<String, ScorerBowler> = emptyMap()
 )
 
 private fun oversText(balls: Int) = "${balls / 6}.${balls % 6}"
@@ -529,6 +534,13 @@ private fun seedFrom(d: MatchUiState): ScorerState {
     val dismissed = d.inningsCards.lastOrNull()?.batters
         ?.filter { it.out && it.name.isNotBlank() }
         ?.map { it.name }?.toSet() ?: emptySet()
+    // Each bowler's spell this innings, from the scorecard (built from the ball log, so it
+    // is right even when the live bowler entry was reset by a change of bowler).
+    val spells = d.inningsCards.lastOrNull()?.bowlers
+        ?.filter { it.name.isNotBlank() }
+        ?.associate { it.name to ScorerBowler(it.name, it.balls, it.runs, it.wickets) } ?: emptyMap()
+    val liveBowler = ScorerBowler(d.bowler.ifBlank { "Bowler" }, d.bowlerStats?.balls ?: 0, d.bowlerStats?.runs ?: 0, d.bowlerStats?.wickets ?: 0)
+    val cardBowler = spells[liveBowler.name]
     return ScorerState(
         title = d.team1FullName.ifBlank { d.team1 },
         // NOT d.status - that field carries a score string on this endpoint ("41/2"),
@@ -540,7 +552,7 @@ private fun seedFrom(d: MatchUiState): ScorerState {
         maxOvers = maxOvers,
         striker = ScorerBatter(d.striker.ifBlank { "Batter 1" }, d.strikerStats?.runs ?: 0, d.strikerStats?.balls ?: 0),
         nonStriker = ScorerBatter(d.nonStriker.ifBlank { "Batter 2" }, d.nonStrikerStats?.runs ?: 0, d.nonStrikerStats?.balls ?: 0),
-        bowler = ScorerBowler(d.bowler.ifBlank { "Bowler" }, d.bowlerStats?.balls ?: 0, d.bowlerStats?.runs ?: 0, d.bowlerStats?.wickets ?: 0),
+        bowler = if (cardBowler != null && cardBowler.balls > liveBowler.balls) cardBowler else liveBowler,
         thisOver = d.thisOver,
         team1Logo = d.team1Logo,
         team2Logo = d.team2Logo,
@@ -554,7 +566,8 @@ private fun seedFrom(d: MatchUiState): ScorerState {
         venue = d.venue,
         startLabel = d.startLabel,
         startIsScheduled = d.startIsScheduled,
-        dismissed = dismissed
+        dismissed = dismissed,
+        spells = spells
     )
 }
 
@@ -688,7 +701,8 @@ private fun ScorerLoaded(
             striker = ScorerBatter(s, 0, 0),
             nonStriker = ScorerBatter(ns, 0, 0),
             bowler = ScorerBowler("Bowler", 0, 0, 0),
-            thisOver = emptyList()
+            thisOver = emptyList(),
+            spells = emptyMap()
         )
         history = emptyList()
         currentInnings = 2
@@ -929,7 +943,14 @@ private fun ScorerLoaded(
             opening = pickingOpening,
             knownTypes = bowlerTypes,
             onPick = { member, bowlerType ->
-                state = state.copy(bowler = ScorerBowler(member.name, 0, 0, 0))
+                // Bank the outgoing bowler's spell, and bring the new one on with theirs -
+                // a bowler back for a second over carries on from their figures.
+                val banked = if (state.bowler.name == "Bowler" && state.bowler.balls == 0) state.spells
+                    else state.spells + (state.bowler.name to state.bowler)
+                state = state.copy(
+                    bowler = banked[member.name] ?: ScorerBowler(member.name, 0, 0, 0),
+                    spells = banked
+                )
                 pendingBowlerType = bowlerType
                 if (bowlerType != null) bowlerTypes[member.name] = bowlerType
                 if (pickingOpening) {
