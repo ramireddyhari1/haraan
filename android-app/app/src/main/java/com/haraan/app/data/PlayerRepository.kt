@@ -233,6 +233,8 @@ data class SquadMember(
   val username: String? = null,
   /** Their AI player avatar, when they have made one. Blank otherwise. */
   val playerAvatar: String = "",
+  /** The same avatar without its background (transparent PNG), for screens on white. */
+  val playerAvatarCut: String = "",
 )
 
 /**

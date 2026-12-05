@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\LiveMatch;
 use App\Models\MatchViewer;
 use App\Models\User;
+use App\Services\AvatarCutout;
 use App\Services\CricketInsights;
 use App\Services\Membership\MemberEntitlements;
 use App\Support\Membership\MemberFeature;
@@ -1068,6 +1069,8 @@ class LiveMatchController extends Controller
             $member['member_badge'] = $real ? ($badges[$id] ?? null) : null;
             // Their AI player avatar (made once from a face photo), for the live board.
             $member['player_avatar'] = $real ? (string) ($users[$id]->player_avatar ?? '') : '';
+            // The same avatar without its background (made beside it), for the live board.
+            $member['player_avatar_cut'] = $member['player_avatar'] !== '' ? AvatarCutout::existing($member['player_avatar']) : '';
 
             return $member;
         }, $squad);

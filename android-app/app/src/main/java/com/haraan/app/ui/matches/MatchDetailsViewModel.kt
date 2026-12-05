@@ -378,6 +378,7 @@ class MatchDetailsViewModel : ViewModel() {
                         memberBadge = ov.optName("member_badge").ifBlank { null },
                         isGuest = id.isBlank(),
                         playerAvatar = ov.optName("player_avatar"),
+                        playerAvatarCut = ov.optName("player_avatar_cut"),
                     )
                 }
             }

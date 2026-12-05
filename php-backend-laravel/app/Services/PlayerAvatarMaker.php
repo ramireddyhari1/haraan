@@ -128,6 +128,8 @@ class PlayerAvatarMaker
             'player_avatar_at' => now(),
             'face_photo' => $facePath,
         ])->save();
+        // The same picture without its background, for screens that sit it on white.
+        AvatarCutout::make($url);
 
         // The face photo doubles as the first profile photo, so a new player has both from the
         // start. A player who already chose a profile photo keeps theirs.
@@ -153,6 +155,7 @@ class PlayerAvatarMaker
 
         $url = '/storage/' . $path;
         $user->forceFill(['player_avatar' => $url, 'player_avatar_at' => now(), 'face_photo' => null])->save();
+        AvatarCutout::make($url);
 
         return $url;
     }
@@ -229,6 +232,7 @@ class PlayerAvatarMaker
         $old = (string) $user->player_avatar;
         if (str_starts_with($old, '/storage/player-avatars/')) {
             Storage::disk('public')->delete(substr($old, strlen('/storage/')));
+            AvatarCutout::delete($old);
         }
         if (filled($user->face_photo)) {
             Storage::disk('local')->delete((string) $user->face_photo);

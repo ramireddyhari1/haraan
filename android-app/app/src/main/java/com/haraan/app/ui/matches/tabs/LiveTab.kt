@@ -289,20 +289,24 @@ private fun liveAvatarFor(state: MatchUiState, name: String): String {
     val all = state.homeSquad + state.awaySquad
     val m = all.firstOrNull { it.name.trim().equals(key, ignoreCase = true) }
         ?: all.firstOrNull { it.name.trim().startsWith(key, ignoreCase = true) || key.startsWith(it.name.trim(), ignoreCase = true) }
-    return m?.playerAvatar.orEmpty()
+    // The background-free cut-out sits on the white card; the full avatar only if that is missing.
+    return m?.playerAvatarCut?.ifBlank { m.playerAvatar }.orEmpty()
 }
 
-/** Their AI avatar on navy; with none, the default Haraan player picture. */
+/**
+ * Their AI avatar, big and cut out on the white card: no ring, no circle, no background.
+ * With none, the default Haraan player picture (white background, so it sits the same way).
+ */
 @Composable
-private fun LiveAvatar(avatar: String, name: String, size: androidx.compose.ui.unit.Dp = 36.dp) {
+private fun LiveAvatar(avatar: String, name: String, size: androidx.compose.ui.unit.Dp = 56.dp) {
     val url = androidx.compose.runtime.remember(avatar) { if (avatar.isBlank()) null else ApiConfig.mediaUrl(avatar) }
-    val mod = Modifier.size(size).clip(CircleShape).background(Color(0xFF0D2B4A)).border(1.dp, CrexColors.Border, CircleShape)
+    val mod = Modifier.size(size)
     if (url != null) {
-        AsyncImage(model = url, contentDescription = name, contentScale = ContentScale.Crop, modifier = mod)
+        AsyncImage(model = url, contentDescription = name, contentScale = ContentScale.Fit, modifier = mod)
     } else {
         Image(
             painter = painterResource(id = R.drawable.ic_default_player_avatar),
-            contentDescription = name, contentScale = ContentScale.Crop, modifier = mod,
+            contentDescription = name, contentScale = ContentScale.Fit, modifier = mod,
         )
     }
 }
