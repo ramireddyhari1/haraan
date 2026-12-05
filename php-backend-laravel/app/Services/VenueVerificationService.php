@@ -56,6 +56,11 @@ final class VenueVerificationService
 
         if ($booking !== null) {
             MatchVerificationService::verifyByVenue($match, (int) $booking->id);
+        } elseif ($match->leadersOf('home') === [] && $match->leadersOf('away') === []) {
+            // No captain or vice-captain on either side: nobody was named to confirm the
+            // result, so the creator finishing the match IS the result. It settles now, at
+            // Low trust (casual XP, never ranked), instead of sitting 72h for a confirmation.
+            MatchVerificationService::settle($match, 'low');
         } else {
             MatchVerificationService::openVerification($match);
         }

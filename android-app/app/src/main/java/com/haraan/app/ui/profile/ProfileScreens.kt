@@ -3303,6 +3303,11 @@ private fun MatchBadgeFooter(m: RecentMatch) {
         if (m.won) { Spacer(Modifier.width(6.dp)); Pill("WON", Green, GreenTint) }
         if (m.mom) { Spacer(Modifier.width(6.dp)); Pill("MOM", Gold, GoldTint) }
         Spacer(Modifier.weight(1f))
+        if (m.xpPending) {
+            // The result is waiting on the captains (or the 72h window), so the XP is not in yet.
+            Text("XP pending", color = Text3, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            return@Row
+        }
         Text(
             "+${m.xp}",
             color = BlueBright,

@@ -67,6 +67,8 @@ data class RecentMatch(
   val awardedAt: String,
   /** Null only for a server too old to send it; the row then reads as plain text. */
   val card: MatchCard? = null,
+  /** Played, but the result has not settled yet, so its XP is not in. */
+  val xpPending: Boolean = false,
 )
 
 data class AchievementDto(
@@ -629,6 +631,7 @@ class ProfileRepository(
             won = o.optBoolean("won", false),
             mom = o.optBoolean("mom", false),
             awardedAt = o.optString("awarded_at", ""),
+            xpPending = o.optBoolean("xp_pending", false),
           )
         )
       }

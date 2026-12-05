@@ -122,6 +122,11 @@ final class PlayersController extends Controller
             ])
             ->all();
 
+        // Matches the player has played whose XP is not in yet. The ledger is written only
+        // when the result settles (both captains confirm, or the 72h window runs out), so a
+        // game finished last night was missing from the profile for up to three days.
+        $recent = $this->withUnsettledMatches($pid, $recent);
+
         // The scoreboard for each of those matches, in the shape the ActionBoard card
         // already reads. The profile used to list a match as one line of text and an XP
         // number — the same game the feed draws as a scorecard. There is no reason for
@@ -357,6 +362,66 @@ final class PlayersController extends Controller
      * Mirrors {@see LiveMatchController::index}'s row shape field for field, so the
      * profile card and the feed card are fed identically and cannot drift apart.
      */
+    /**
+     * Adds the live and finished matches this player is in a squad of that have no ledger
+     * row yet (not private, not abandoned), marked `xp_pending`, and keeps the newest ten.
+     *
+     * @param  list<array<string, mixed>>  $recent  ledger rows, newest first
+     * @return list<array<string, mixed>>
+     */
+    private function withUnsettledMatches(?string $pid, array $recent): array
+    {
+        if ($pid === null || $pid === '') {
+            return $recent;
+        }
+        $have = array_map(fn ($r) => (int) $r['match_id'], $recent);
+        $needle = '%"' . $pid . '"%'; // player ids are letters and digits only
+
+        $rows = DB::table('live_matches')
+            ->where(fn ($q) => $q->where('home_squad', 'like', $needle)->orWhere('away_squad', 'like', $needle))
+            ->where('is_private', false)
+            ->whereRaw('LOWER(status) <> ?', ['abandoned'])
+            ->where(fn ($q) => $q->whereNotNull('completed_at')->orWhereRaw('LOWER(status) = ?', ['live']))
+            ->orderByDesc('id')
+            ->limit(20)
+            ->get(['id', 'title', 'home', 'away', 'match_type', 'trust_level', 'home_squad', 'away_squad', 'completed_at', 'updated_at']);
+
+        foreach ($rows as $m) {
+            if (in_array((int) $m->id, $have, true)) {
+                continue;
+            }
+            $ids = [];
+            foreach ([$m->home_squad, $m->away_squad] as $squad) {
+                foreach ((array) (json_decode((string) $squad, true) ?: []) as $p) {
+                    if (is_array($p)) {
+                        $ids[] = (string) ($p['id'] ?? '');
+                    }
+                }
+            }
+            if (! in_array($pid, $ids, true)) {
+                continue; // the id appeared somewhere else in the JSON, not as a squad member
+            }
+            $recent[] = [
+                'match_id' => (int) $m->id,
+                'title' => $m->title ?: ($m->home . ' vs ' . $m->away),
+                'home' => $m->home,
+                'away' => $m->away,
+                'match_type' => $m->match_type,
+                'xp' => 0,
+                'xp_pending' => true,
+                'trust_level' => $m->trust_level ?: 'low',
+                'is_ranked' => false,
+                'won' => false,
+                'mom' => false,
+                'awarded_at' => (string) ($m->completed_at ?? $m->updated_at),
+            ];
+        }
+
+        usort($recent, fn ($a, $b) => strcmp((string) $b['awarded_at'], (string) $a['awarded_at']));
+
+        return array_slice($recent, 0, 10);
+    }
+
     private function attachMatchCards(array $recent): array
     {
         $ids = array_values(array_filter(array_map(fn ($r) => (int) ($r['match_id'] ?? 0), $recent)));

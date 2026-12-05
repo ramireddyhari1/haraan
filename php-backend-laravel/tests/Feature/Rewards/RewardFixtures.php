@@ -33,7 +33,9 @@ trait RewardFixtures
     protected function finishedMatch(array $home, array $away, array $attributes = [], bool $followThrough = true): LiveMatch
     {
         $squad = fn (array $users) => array_merge(
-            array_map(fn (User $u) => ['id' => $u->player_id, 'name' => $u->name], $users),
+            // The first player captains the side, so the result waits for confirmation
+            // (a match with no captains settles the moment it is finished).
+            array_map(fn (User $u, int $i) => ['id' => $u->player_id, 'name' => $u->name] + ($i === 0 ? ['isCaptain' => true] : []), $users, array_keys($users)),
             [['id' => null, 'name' => 'Guest '.count($users)]],
         );
 
