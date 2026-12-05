@@ -5786,7 +5786,9 @@ private fun CrexMatchesScreen(
         .fillMaxSize()
         // Paint the status-bar strip in the header wash's top blue, so the band runs
         // edge-to-edge instead of leaving a white stripe above it.
-        .background(Color(0xFFD9E8FF))
+        // On the Player tab the strip is the profile header's navy, so the dark head runs
+        // up under the clock instead of a light band cutting across it.
+        .background(if (showProfile) com.haraan.app.ui.profile.ProfileBandColor else Color(0xFFD9E8FF))
         .statusBarsPadding()
         .background(currentBg)
         // Only reserve the TOP inset, not the bottom bar's — the feed then fills to the

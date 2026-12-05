@@ -987,6 +987,9 @@ fun PlayerProfileScreen(
                 onOpenAccounts = onOpenAccounts,
                 refreshing = refreshing,
                 refreshFailed = refreshFailed,
+                // As a bottom-bar tab the floating nav sits over the list's end: leave room
+                // for it so the last card scrolls clear instead of stopping under the bar.
+                bottomClearance = if (showTopBar) 16.dp else 120.dp,
                 onRefresh = { if (!refreshing) { refreshing = true; reloadKey++ } },
                 isSelf = isSelf,
                 onCreateMatch = onCreateMatch,
@@ -1086,6 +1089,7 @@ private fun ProfileContent(
     // which owns the fetch and so is the only thing that knows when it finished.
     onOpenAccounts: (() -> Unit)? = null,
     refreshing: Boolean,
+    bottomClearance: androidx.compose.ui.unit.Dp = 16.dp,
     onRefresh: () -> Unit,
     /** The last pull failed and the profile on screen is the one from before it. */
     refreshFailed: Boolean = false,
@@ -1201,7 +1205,7 @@ private fun ProfileContent(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 16.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = bottomClearance),
     ) {
         // The dark name + headshot band, edge to edge (the list's side padding is undone).
         item {
