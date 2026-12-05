@@ -32,17 +32,18 @@ final class NetworkAds
      * The `ads` block of GET /api/config. A spot the app should not fill is null, so an older
      * or newer app can never show an ad the console didn't switch on.
      *
-     * @return array{feed: array{unit_id: string, every: int}|null, match: array{unit_id: string}|null}
+     * @return array{feed: array{unit_id: string, every: int}|null, match: array{unit_id: string}|null, pulse: array{unit_id: string}|null}
      */
     public static function appConfig(?User $viewer): array
     {
-        $off = ['feed' => null, 'match' => null];
+        $off = ['feed' => null, 'match' => null, 'pulse' => null];
         if (self::hiddenFor($viewer) || ! PlatformRules::bool('network_ads.app_enabled')) {
             return $off;
         }
 
         $feedUnit = PlatformRules::string('network_ads.admob_feed_unit_id');
         $matchUnit = PlatformRules::string('network_ads.admob_match_unit_id');
+        $pulseUnit = PlatformRules::string('network_ads.admob_pulse_unit_id');
 
         return [
             'feed' => PlatformRules::bool('network_ads.app_feed_enabled') && $feedUnit !== ''
@@ -50,6 +51,9 @@ final class NetworkAds
                 : null,
             'match' => PlatformRules::bool('network_ads.app_match_enabled') && $matchUnit !== ''
                 ? ['unit_id' => $matchUnit]
+                : null,
+            'pulse' => PlatformRules::bool('network_ads.app_pulse_enabled') && $pulseUnit !== ''
+                ? ['unit_id' => $pulseUnit]
                 : null,
         ];
     }
@@ -103,7 +107,7 @@ final class NetworkAds
     {
         $publishers = [];
         if ($forApps) {
-            foreach (['network_ads.admob_feed_unit_id', 'network_ads.admob_match_unit_id', 'rewards.admob_ad_unit_id'] as $key) {
+            foreach (['network_ads.admob_feed_unit_id', 'network_ads.admob_match_unit_id', 'network_ads.admob_pulse_unit_id', 'rewards.admob_ad_unit_id'] as $key) {
                 if (preg_match('#^ca-app-(pub-\d+)/#', PlatformRules::string($key), $m)) {
                     $publishers[] = $m[1];
                 }

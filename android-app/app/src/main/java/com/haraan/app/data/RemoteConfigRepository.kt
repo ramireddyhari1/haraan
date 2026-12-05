@@ -39,6 +39,8 @@ data class NetworkAdsConfig(
     val feedEvery: Int = 5,
     /** Banner on the match screen, where the match sponsor goes. */
     val matchUnitId: String? = null,
+    /** Banner in the Pulse strip above the sport filters (only when no Haraan banner is set). */
+    val pulseUnitId: String? = null,
 )
 
 /**
@@ -132,6 +134,7 @@ class RemoteConfigRepository(private val baseUrl: String = ApiConfig.BASE_URL) {
             val ads = root.optJSONObject("ads")
             val adsFeed = ads?.optJSONObject("feed")
             val adsMatch = ads?.optJSONObject("match")
+            val adsPulse = ads?.optJSONObject("pulse")
             val mt = root.optJSONObject("operations")?.optJSONObject("maintenance")
             fun mtStr(k: String) = mt?.optString(k)?.takeIf { it.isNotBlank() && it != "null" } ?: ""
 
@@ -159,6 +162,7 @@ class RemoteConfigRepository(private val baseUrl: String = ApiConfig.BASE_URL) {
                     feedUnitId = unit(adsFeed),
                     feedEvery = (adsFeed?.optInt("every", 5) ?: 5).coerceAtLeast(2),
                     matchUnitId = unit(adsMatch),
+                    pulseUnitId = unit(adsPulse),
                 ),
                 maintenance = MaintenanceConfig(
                     enabled = mt?.optBoolean("enabled", false) ?: false,

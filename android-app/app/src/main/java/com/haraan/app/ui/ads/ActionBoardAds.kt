@@ -349,3 +349,45 @@ private fun AdMobBanner(unitId: String, modifier: Modifier) {
         )
     }
 }
+
+/**
+ * The Google half of the Pulse banner strip: an AdMob banner sized to the strip's height,
+ * full width. Renders nothing until an ad has loaded, and reports [onLoaded] so the strip
+ * keeps showing Haraan's own slides underneath when Google has no fill. The AdView itself is
+ * always composed and on screen (never hidden behind anything) — AdMob counts what it shows.
+ */
+@Composable
+fun PulseGoogleBanner(
+    unitId: String,
+    heightDp: Int,
+    onLoaded: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val widthDp = LocalConfiguration.current.screenWidthDp - 32
+    var ready by remember { mutableStateOf(false) }
+
+    LaunchedEffect(unitId) {
+        val activity = context.findActivity() ?: return@LaunchedEffect
+        ready = GoogleAds.ready(activity)
+    }
+    if (!ready) return
+
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            AdView(ctx).apply {
+                // Inline adaptive, capped at the strip's height: Google picks the best creative
+                // that fits instead of a fixed 320x50 floating in a wide box.
+                setAdSize(AdSize.getInlineAdaptiveBannerAdSize(widthDp, heightDp))
+                adUnitId = bannerUnit(unitId)
+                adListener = object : AdListener() {
+                    override fun onAdLoaded() { onLoaded(true) }
+                    override fun onAdFailedToLoad(error: LoadAdError) { onLoaded(false) }
+                }
+                loadAd(AdRequest.Builder().build())
+            }
+        },
+        onRelease = { it.destroy() },
+    )
+}

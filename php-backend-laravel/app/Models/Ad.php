@@ -25,6 +25,7 @@ final class Ad extends Model
         'actionboard_feed' => 'ActionBoard — match lists (app + web)',
         'events' => 'Events feed (app + web)',
         'login_poster' => 'Login poster carousel',
+        'pulse_banner' => 'Pulse — banner strip above the sport filters (app)',
     ];
 
     protected $fillable = [

@@ -57,6 +57,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -1921,6 +1922,8 @@ private fun GameHubTabScreen(
   // block, so it costs nothing when that block is absent. (The home ad strip that used to
   // load alongside it is gone: GameHub's sponsored slot is now the ranked-players rail.)
   var feedSections by remember { mutableStateOf<Map<String, List<com.haraan.app.data.FeedCard>>>(emptyMap()) }
+  // Banners for the strip above the sport filters — /control ▸ Ads, placement "pulse_banner".
+  var pulseBanners by remember { mutableStateOf<List<com.haraan.app.data.AdItem>>(emptyList()) }
   // Loaders hoisted so three refresh triggers can share them: the initial load, the
   // Reverb push (admin/content edits), and AutoRefresh (screen re-focus / app foreground
   // / periodic tick). remember{} keeps one instance each; they capture the MutableState
@@ -1964,18 +1967,26 @@ private fun GameHubTabScreen(
   val loadFeed: suspend () -> Unit = remember {
     { feedSections = runCatching { contentRepo.getFeed() }.getOrDefault(emptyMap()) }
   }
+  val loadBanners: suspend () -> Unit = remember {
+    {
+      pulseBanners = runCatching {
+        contentRepo.getAds("pulse_banner", com.haraan.app.data.TokenStore.getToken(gameHubCtx))
+      }.getOrDefault(pulseBanners)
+    }
+  }
   LaunchedEffect(Unit) {
     loadVenues()
     loadListed()
     loadLayout()
     loadFeed()
     loadLive()
+    loadBanners()
     // Live: re-pull when /control pushes a change over Reverb. `config` (incl. the
     // server_driven_home flag) is refreshed globally by RealtimeClient, which recomposes us.
     // The feed doesn't broadcast its own domain, so we refresh it alongside the layout.
     com.haraan.app.data.RealtimeBus.updates.collect { domain ->
       when (domain) {
-        "home" -> { loadLayout(); loadFeed() }
+        "home" -> { loadLayout(); loadFeed(); loadBanners() }
         "venues" -> { loadVenues(); loadListed() }
         // Keep the ActionBoard live score fresh when a match/score is broadcast.
         "matches", "live" -> loadLive()
@@ -1989,6 +2000,9 @@ private fun GameHubTabScreen(
     loadLive()
     loadVenues()
     loadListed()
+    // Cheap (a handful of rows) — and it means a banner edited in /control shows up on the
+    // next foreground/return even when no Reverb "home" signal fires for the Ads table.
+    loadBanners()
   }
 
   val isVenuesLoading = venuesData == null
@@ -2367,6 +2381,35 @@ private fun GameHubTabScreen(
     // Same chips as the ActionBoard Matches board (SportFilterRow): a solid-blue selected pill
     // with a soft glow, white pills with a hairline and a blue sport icon. The keys match, so
     // the venue + ActionBoard filtering is unchanged.
+    // Scrolling banner strip, directly above the sport filters. /control banners win; with
+    // none set it falls back to house banners built from real data on this screen.
+    item(key = "pulse-banners") {
+      val minPrice = allVenueItems.filter { it.bookable && it.price > 0 }.minOfOrNull { it.price }
+      val bannerPlace = (locationState as? com.haraan.app.data.LocationState.Resolved)
+        ?.let { r -> r.area.split(' ').filterNot { '+' in it }.joinToString(" ").trim().ifBlank { r.city } }
+        .orEmpty()
+      val firstLive = liveMatches.firstOrNull()
+      val slides: List<PulseBannerSlide> = if (pulseBanners.isNotEmpty()) pulseBanners.map { PulseBannerSlide.Remote(it) }
+        else buildList<PulseBannerSlide> {
+          if (firstLive != null) add(PulseBannerSlide.House(
+            kicker = if (liveMatches.size == 1) "Live now" else "${liveMatches.size} live now",
+            title = "${firstLive.team1} vs ${firstLive.team2}",
+            subtitle = "Follow it ball by ball on ActionBoard",
+            onClick = onActionBoardClick,
+          ))
+          if (minPrice != null) add(PulseBannerSlide.House(
+            kicker = if (bannerPlace.isNotBlank()) "Near $bannerPlace" else "Near you",
+            title = "Book a court or turf",
+            subtitle = "Slots from ₹$minPrice/hr · pay online, play today",
+            onClick = { showAllVenues = true },
+          ))
+        }
+      PulseBannerStrip(
+        slides = slides,
+        // Google fills the strip only when /control has no Haraan banner running.
+        googleUnitId = if (pulseBanners.isEmpty()) com.haraan.app.data.RemoteConfigStore.config.ads.pulseUnitId else null,
+      )
+    }
     item {
       PulseSportTabs(selected = selectedSport, onSelected = { selectedSport = it })
     }
@@ -3850,6 +3893,199 @@ private val PulseGreen = Color(0xFF0F8A4E)
 private val PulseGreenInk = Color(0xFF14532D)
 private val PulseGreenTint = Color(0xFFE7F5ED)
 private val PulseBand = Brush.verticalGradient(listOf(Color(0xFF0F8A4E), Color(0xFF0B6B3C)))
+
+/** One page of the Pulse banner strip. */
+private sealed interface PulseBannerSlide {
+  /** A banner booked in /control → Ads (placement "pulse_banner"). Opens its CTA link. */
+  data class Remote(val ad: com.haraan.app.data.AdItem) : PulseBannerSlide
+  /** Haraan's own banner, written from real data on the screen (live match, venue prices). */
+  data class House(val kicker: String, val title: String, val subtitle: String, val onClick: () -> Unit) : PulseBannerSlide
+}
+
+private const val PULSE_BANNER_HEIGHT = 84
+
+/**
+ * The scrolling banner strip above the sport filters. Order of who fills it:
+ * 1. Haraan banners from /control (placement "pulse_banner") — auto-scrolling pages.
+ * 2. Otherwise a Google AdMob banner (/control → Marketing → Ad networks → Pulse unit), drawn
+ *    over Haraan's own house slides, so a "no fill" from Google leaves the house slides showing.
+ * 3. Otherwise the house slides alone. Nothing at all when there is nothing true to say.
+ */
+@Composable
+private fun PulseBannerStrip(slides: List<PulseBannerSlide>, googleUnitId: String?) {
+  if (slides.isEmpty() && googleUnitId == null) return
+  var googleLoaded by remember(googleUnitId) { mutableStateOf(false) }
+  val shape = RoundedCornerShape(18.dp)
+  Box(
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(horizontal = 16.dp)
+      .height(PULSE_BANNER_HEIGHT.dp)
+      .clip(shape)
+      .background(if (googleLoaded) Color.White else Color.Transparent)
+  ) {
+    if (slides.isNotEmpty()) PulseBannerPager(slides = slides, shape = shape, paused = googleLoaded)
+    if (googleUnitId != null) {
+      com.haraan.app.ui.ads.PulseGoogleBanner(
+        unitId = googleUnitId,
+        heightDp = PULSE_BANNER_HEIGHT,
+        onLoaded = { googleLoaded = it },
+        modifier = Modifier.align(Alignment.Center),
+      )
+    }
+  }
+}
+
+@Composable
+private fun PulseBannerPager(slides: List<PulseBannerSlide>, shape: androidx.compose.ui.graphics.Shape, paused: Boolean) {
+  val n = slides.size
+  // A long virtual run so the strip wraps forward (…3 → 1 → 2…) instead of rewinding.
+  val pageCount = if (n > 1) 10_000 else 1
+  val pager = rememberPagerState(initialPage = if (n > 1) 5_000 - 5_000 % n else 0) { pageCount }
+  val dragged by pager.interactionSource.collectIsDraggedAsState()
+  if (n > 1 && !paused) {
+    LaunchedEffect(pager.settledPage, dragged) {
+      if (dragged) return@LaunchedEffect
+      delay(4_500)
+      pager.animateScrollToPage(pager.currentPage + 1, animationSpec = tween(520, easing = FastOutSlowInEasing))
+    }
+  }
+  Box(Modifier.fillMaxSize()) {
+    HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), pageSpacing = 10.dp) { page ->
+      PulseBannerPage(slides[page % n], shape)
+    }
+    if (n > 1) {
+      // Page marks: the current one stretches into a short bar, like a story strip.
+      Row(
+        modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        val current = pager.currentPage % n
+        repeat(n) { i ->
+          val w by animateDpAsState(if (i == current) 14.dp else 5.dp, tween(260), label = "pulseBannerDot")
+          Box(
+            Modifier
+              .size(width = w, height = 4.dp)
+              .clip(CircleShape)
+              .background(Color.White.copy(alpha = if (i == current) 0.95f else 0.45f))
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun PulseBannerPage(slide: PulseBannerSlide, shape: androidx.compose.ui.graphics.Shape) {
+  val ctx = LocalContext.current
+  val kicker: String
+  val title: String
+  val subtitle: String?
+  val image: String?
+  val onClick: () -> Unit
+  when (slide) {
+    is PulseBannerSlide.Remote -> {
+      val ad = slide.ad
+      // A paid slot says so — "Sponsored", plus who paid when /control names them.
+      kicker = listOfNotNull("Sponsored", ad.sponsor?.takeIf { it.isNotBlank() }).joinToString(" · ")
+      title = ad.title
+      subtitle = ad.subtitle ?: ad.ctaText
+      image = ad.image
+      onClick = {
+        ad.ctaUrl?.takeIf { it.startsWith("http", ignoreCase = true) }?.let { url ->
+          runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+        }
+      }
+    }
+    is PulseBannerSlide.House -> {
+      kicker = slide.kicker; title = slide.title; subtitle = slide.subtitle; image = null; onClick = slide.onClick
+    }
+  }
+  val haraanMark = painterResource(id = com.haraan.app.R.drawable.ic_haraan_ribbon_mark)
+  Box(
+    modifier = Modifier
+      .fillMaxSize()
+      .clip(shape)
+      .background(PulseBand)
+      .clickable(onClick = onClick)
+  ) {
+    if (image != null) {
+      AsyncImage(
+        model = image,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.fillMaxSize(),
+      )
+      // Ink from the left so the words stay readable over any photo.
+      Box(
+        Modifier.fillMaxSize().background(
+          Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.74f), 0.75f to Color.Black.copy(alpha = 0.05f))
+        )
+      )
+    } else {
+      // House slides: the big H, cropped off the right edge — the same mark as the strip below.
+      androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+        val h = size.height * 1.5f
+        val w = h * (37.44f / 43f)
+        translate(left = size.width - w * 0.72f, top = (size.height - h) / 2f) {
+          with(haraanMark) { draw(Size(w, h), alpha = 0.12f) }
+        }
+      }
+    }
+    Column(
+      modifier = Modifier
+        .align(Alignment.CenterStart)
+        .padding(start = 16.dp, end = 68.dp, bottom = 8.dp),
+    ) {
+      Text(
+        text = kicker.uppercase(),
+        color = Color.White.copy(alpha = 0.8f),
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 1.2.sp,
+        lineHeight = 12.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Text(
+        text = title,
+        color = Color.White,
+        fontSize = 16.sp,
+        fontWeight = FontWeight.ExtraBold,
+        lineHeight = 20.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(top = 2.dp),
+      )
+      if (!subtitle.isNullOrBlank()) {
+        Text(
+          text = subtitle,
+          color = Color.White.copy(alpha = 0.86f),
+          fontSize = 12.sp,
+          lineHeight = 15.sp,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    }
+    // Same white disc + green arrow as the venue cards' Book button.
+    Box(
+      modifier = Modifier
+        .align(Alignment.CenterEnd)
+        .padding(end = 16.dp)
+        .size(36.dp)
+        .background(Color.White, CircleShape),
+      contentAlignment = Alignment.Center,
+    ) {
+      Icon(
+        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+        contentDescription = null,
+        tint = PulseGreen,
+        modifier = Modifier.size(18.dp),
+      )
+    }
+  }
+}
 
 /** Store's black & white header band: near-black, a touch lighter at the bottom edge. */
 private val StoreBand = Brush.verticalGradient(listOf(Color(0xFF0A0A0A), Color(0xFF18181B)))

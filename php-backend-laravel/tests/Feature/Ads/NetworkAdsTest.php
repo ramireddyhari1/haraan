@@ -100,6 +100,28 @@ final class NetworkAdsTest extends TestCase
             ->assertJsonPath('ads.match.unit_id', self::MATCH_UNIT);
     }
 
+    public function test_the_pulse_banner_has_its_own_unit_and_switch(): void
+    {
+        $pulse = 'ca-app-pub-1234567890123456/3333333333';
+
+        // No unit yet → nothing, even with the app master switch on.
+        $this->appOn();
+        $this->getJson('/api/config')->assertJsonPath('ads.pulse', null);
+
+        PlatformRules::save(['network_ads.admob_pulse_unit_id' => $pulse]);
+        $this->getJson('/api/config')->assertJsonPath('ads.pulse.unit_id', $pulse);
+
+        PlatformRules::save(['network_ads.app_pulse_enabled' => false]);
+        $this->getJson('/api/config')
+            ->assertJsonPath('ads.pulse', null)
+            ->assertJsonPath('ads.match.unit_id', self::MATCH_UNIT);
+    }
+
+    public function test_the_pulse_banner_is_a_placement_admins_can_pick(): void
+    {
+        $this->assertArrayHasKey('pulse_banner', \App\Models\Ad::PLACEMENTS);
+    }
+
     public function test_the_emergency_stop_empties_every_google_spot(): void
     {
         $this->appOn();
