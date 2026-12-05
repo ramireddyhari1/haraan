@@ -119,11 +119,14 @@ internal sealed interface JoinTarget {
 
   data class PrivateMatch(override val code: String) : JoinTarget
   data class Camera(override val code: String) : JoinTarget
+  /** A player's profile QR / link (haraan.app/player/HRN00178) — opens the profile. */
+  data class Player(override val code: String) : JoinTarget
 }
 
 // Mirrors MatchDevice::freshToken() — no 0/1/I/L/O, ten characters.
 private val PairTokenRegex = Regex("^[2-9A-HJKMNP-Z]{10}$")
 private val CameraLinkRegex = Regex("(?i)(?:haraan://camera/|/join/camera/)([A-Z0-9]{6,32})")
+private val PlayerLinkRegex = Regex("(?i)haraan\\.app/player/(HRN[0-9]{3,})")
 private val PrivateCodeRegex = Regex("(?i)\\bHRN-?([A-Z0-9]{4})\\b")
 
 /** What [raw] points at, or null while it doesn't point at anything yet. */
@@ -131,6 +134,7 @@ internal fun parseJoinInput(raw: String): JoinTarget? {
   val text = raw.trim()
   if (text.isEmpty()) return null
   CameraLinkRegex.find(text)?.let { return JoinTarget.Camera(it.groupValues[1].uppercase()) }
+  PlayerLinkRegex.find(text)?.let { return JoinTarget.Player(it.groupValues[1].uppercase()) }
   PrivateCodeRegex.find(text)?.let { return JoinTarget.PrivateMatch("HRN-" + it.groupValues[1].uppercase()) }
 
   val bare = text.uppercase()
@@ -168,6 +172,8 @@ internal fun JoinMatchSheet(
   /** Not signed in / no player profile: the caller runs its gate, then reopens us with [code]. */
   onNeedsAccount: (code: String) -> Unit,
   initialCode: String = "",
+  /** A scanned profile QR: open that player's profile. */
+  onOpenPlayer: (playerId: String) -> Unit = {},
 ) {
   val context = LocalContext.current
   val view = LocalView.current
@@ -265,6 +271,10 @@ internal fun JoinMatchSheet(
             is CodeJoinResult.Failed -> fail(result.message)
           }
         }
+      }
+      is JoinTarget.Player -> {
+        view.confirm()
+        onOpenPlayer(t.code)
       }
       is JoinTarget.Camera -> {
         view.confirm()
@@ -424,6 +434,7 @@ internal fun JoinMatchSheet(
         targetState = error ?: when (target) {
           is JoinTarget.PrivateMatch -> "Pick your team and play in this private match."
           is JoinTarget.Camera -> "This phone becomes the match's second camera."
+          is JoinTarget.Player -> "Opens this player's profile."
           null -> ""
         },
         transitionSpec = {
@@ -483,6 +494,7 @@ internal fun JoinMatchSheet(
         label = when (target) {
           is JoinTarget.PrivateMatch -> if (busy) "Finding the match…" else "Continue"
           is JoinTarget.Camera -> "Join as camera"
+          is JoinTarget.Player -> "Open profile"
           null -> "Continue"
         },
         ready = target != null && !busy,

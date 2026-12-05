@@ -6649,6 +6649,11 @@ private fun CrexMatchesScreen(
           joinSheetCode = ""
           onJoinByCode(code)
         },
+        onOpenPlayer = { pid ->
+          showJoinDialog = false
+          joinSheetCode = ""
+          searchedPlayerId = pid
+        },
         // Joining to play is ranked: sign-in + player profile first, then straight back
         // into the sheet with the code they already typed.
         onNeedsAccount = { code ->

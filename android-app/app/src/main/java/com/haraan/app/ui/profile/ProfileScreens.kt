@@ -3709,24 +3709,46 @@ private fun EditProfileSheet(
 }
 
 // ─────────────────────────────────────────────── Shareable player card ───────────
+/** The public profile page — any phone camera opens it; Haraan's own scanner opens the profile in-app. */
+internal fun profileShareUrl(playerId: String): String = "https://haraan.app/player/$playerId"
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ShareCardSheet(p: PlayerProfile, e: PlayerExtras, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val graphicsLayer = rememberGraphicsLayer()
     var sharing by remember { mutableStateOf(false) }
+    val url = profileShareUrl(p.playerId)
+    val shareText = buildString {
+        append("${p.name.ifBlank { "My" }} on Haraan")
+        p.username?.takeIf { it.isNotBlank() }?.let { append(" (@$it)") }
+        append(" — see my profile and stats: ")
+        append(url)
+    }
+    fun share(toPackage: String?) {
+        if (sharing) return
+        sharing = true
+        scope.launch {
+            val ok = runCatching { captureAndShare(ctx, graphicsLayer, shareText, toPackage) }.isSuccess
+            if (!ok && toPackage != null) {
+                android.widget.Toast.makeText(ctx, "WhatsApp isn't installed — use Share.", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            sharing = false
+        }
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = Surface) {
         Column(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("Share your card", color = Text1, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("Share profile", color = Text1, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(4.dp))
-            Text("A snapshot of your real numbers.", color = Text3, fontSize = 12.5.sp)
-            Spacer(Modifier.height(18.dp))
+            Text("Anyone can scan the code or open the link.", color = Text3, fontSize = 12.5.sp)
+            Spacer(Modifier.height(16.dp))
 
             // Capture exactly what's drawn here into the graphics layer.
             Box(
@@ -3734,89 +3756,153 @@ private fun ShareCardSheet(p: PlayerProfile, e: PlayerExtras, onDismiss: () -> U
                     graphicsLayer.record { this@drawWithContent.drawContent() }
                     drawLayer(graphicsLayer)
                 }
-            ) { ShareablePlayerCard(p, e) }
+            ) { ShareablePlayerCard(p, e, url) }
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(18.dp))
             Box(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
                     .background(if (sharing) Color(0xFFBFC8D2) else BlueBright)
-                    .clickable(enabled = !sharing) {
-                        sharing = true
-                        scope.launch {
-                            runCatching { captureAndShare(ctx, graphicsLayer) }
-                            sharing = false
-                        }
-                    }
+                    .clickable(enabled = !sharing) { share(null) }
                     .padding(vertical = 15.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Share, null, tint = Color.White, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(if (sharing) "Preparing…" else "Share image", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text(if (sharing) "Preparing…" else "Share", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ShareSecondaryButton("WhatsApp", Modifier.weight(1f)) { share("com.whatsapp") }
+                ShareSecondaryButton("Copy link", Modifier.weight(1f)) {
+                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(url))
+                    android.widget.Toast.makeText(ctx, "Link copied", android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
         }
     }
 }
 
-/** The card that gets rendered to an image — a compact, branded snapshot. */
 @Composable
-private fun ShareablePlayerCard(p: PlayerProfile, e: PlayerExtras) {
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(HeroGradient).padding(20.dp),
+private fun ShareSecondaryButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.clip(RoundedCornerShape(13.dp))
+            .border(1.dp, Color(0xFFD5DCE5), RoundedCornerShape(13.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 13.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val photo = avatarModel(p.avatar)
+        Text(label, color = Text1, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/**
+ * The card that gets rendered to an image: the profile band (name, sport line, avatar), the
+ * lead numbers, and a big QR to the profile — so a screenshot in a group chat is enough.
+ */
+@Composable
+private fun ShareablePlayerCard(p: PlayerProfile, e: PlayerExtras, url: String) {
+    val words = p.name.trim().ifBlank { "Player" }.split(Regex("\\s+"))
+    val first = if (words.size > 1) words.first() else null
+    val last = (if (words.size > 1) words.drop(1) else words).joinToString(" ").uppercase()
+    val sportKey = mainSportKey(p)
+    val details = mainSportDetails(p, sportKey)
+    val how = (if (sportKey == "cricket") details.firstOrNull { it.first == "Role" } else details.firstOrNull())?.second
+    val line = listOfNotNull(sportName(sportKey), how, cricketStyleLine(p, sportKey)).joinToString("  ·  ")
+    val picture = avatarModel(p.playerAvatar) ?: avatarModel(p.avatar)
+
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(ProfileBandColor)) {
+        // Band: name on the left, the headshot standing on the band's bottom edge on the right.
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, top = 18.dp, end = 14.dp), verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f).padding(bottom = 16.dp)) {
+                Image(
+                    painter = painterResource(id = R.drawable.haraan_logo_white),
+                    contentDescription = "Haraan",
+                    modifier = Modifier.height(14.dp),
+                )
+                Spacer(Modifier.height(14.dp))
+                if (first != null) Text(first, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                Text(
+                    last, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold,
+                    lineHeight = 25.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                if (line.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(line, color = Color.White.copy(alpha = 0.78f), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "LVL ${e.level}  ·  ${e.tier}",
+                    color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(50))
+                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                )
+            }
             Box(
-                Modifier.size(58.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)),
-                contentAlignment = Alignment.Center,
+                Modifier.size(width = 104.dp, height = 120.dp)
+                    .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+                    .background(Color.White.copy(alpha = 0.06f)),
+                contentAlignment = Alignment.BottomCenter,
             ) {
-                if (photo != null) {
-                    AsyncImage(photo, "Photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(CircleShape))
+                if (picture != null) {
+                    AsyncImage(picture, "Photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 } else {
                     Image(
                         painter = painterResource(id = R.drawable.ic_default_player_avatar),
-                        contentDescription = "Photo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().clip(CircleShape),
+                        contentDescription = "Photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
                     )
                 }
             }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(p.name.ifBlank { "Player" }, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                Text("${e.tier} · Lvl ${e.level}", color = Green, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                val loc = listOfNotNull(p.district, p.state).joinToString(" · ")
-                if (loc.isNotBlank()) Text(loc, color = Color.White.copy(alpha = 0.85f), fontSize = 11.5.sp)
-            }
-            Text("HARAAN", color = Color.White.copy(alpha = 0.55f), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
         }
 
-        Spacer(Modifier.height(16.dp))
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.15f)))
-        Spacer(Modifier.height(14.dp))
-
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            ShareStat("RANK", p.rankDistrict?.let { "#$it" } ?: "—")
-            // Their main sport's two lead figures — a footballer's card printed RUNS 0 /
-            // WKTS 0. Cricket's legacy columns only when the career book is missing.
-            val lead = mainSportRecord(p)?.headline?.take(2)
+        // The numbers, on a slightly lighter strip.
+        Row(
+            Modifier.fillMaxWidth().background(Color.White.copy(alpha = 0.07f)).padding(horizontal = 12.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            val lead = mainSportRecord(p)?.headline?.take(3)
             if (!lead.isNullOrEmpty()) {
-                lead.forEach { f -> ShareStat(f.label.uppercase().take(6), f.value) }
-            } else if (mainSportKey(p) == null || mainSportKey(p) == "cricket") {
+                lead.forEach { f -> ShareStat(f.label.uppercase(), f.value) }
+            } else {
                 ShareStat("RUNS", "${p.careerRuns}")
-                ShareStat("WKTS", "${p.careerWickets}")
+                ShareStat("WICKETS", "${p.careerWickets}")
             }
-            ShareStat("XP", "${p.rankedXp}")
+            ShareStat("RANK", p.rankDistrict?.let { "#$it" } ?: "—")
         }
 
-        Spacer(Modifier.height(16.dp))
-        Text(
-            "ActionBoard · ID ${p.playerId}",
-            color = Color.White.copy(alpha = 0.7f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.5.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
-        )
+        // QR to the profile, Haraan H in the middle (QrImage encodes at ECC level H).
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(128.dp).clip(RoundedCornerShape(14.dp)).background(Color.White).padding(8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                com.haraan.app.ui.components.QrImage(content = url, sizePx = 560, modifier = Modifier.fillMaxSize())
+                Box(
+                    Modifier.size(28.dp).clip(RoundedCornerShape(7.dp)).background(Color.White).padding(4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.haraan_copy),
+                        contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Scan to see my profile", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Text("Matches, stats and trophies on Haraan.", color = Color.White.copy(alpha = 0.72f), fontSize = 11.5.sp)
+                Spacer(Modifier.height(10.dp))
+                p.username?.takeIf { it.isNotBlank() }?.let {
+                    Text("@$it", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text(
+                    url.removePrefix("https://"), color = Color.White.copy(alpha = 0.6f), fontSize = 10.5.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 
@@ -3830,7 +3916,12 @@ private fun ShareStat(label: String, value: String) {
 }
 
 /** Render the captured layer to a PNG in cache and fire a share-image chooser. */
-private suspend fun captureAndShare(context: android.content.Context, graphicsLayer: GraphicsLayer) {
+private suspend fun captureAndShare(
+    context: android.content.Context,
+    graphicsLayer: GraphicsLayer,
+    text: String,
+    toPackage: String? = null,
+) {
     val bitmap = graphicsLayer.toImageBitmap().asAndroidBitmap()
     val dir = java.io.File(context.cacheDir, "shared").apply { mkdirs() }
     val file = java.io.File(dir, "player_card.png")
@@ -3839,9 +3930,15 @@ private suspend fun captureAndShare(context: android.content.Context, graphicsLa
     val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
         type = "image/png"
         putExtra(android.content.Intent.EXTRA_STREAM, uri)
+        // The link rides along as the caption, so the chat gets a tappable profile link too.
+        putExtra(android.content.Intent.EXTRA_TEXT, text)
         addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(android.content.Intent.createChooser(send, "Share player card"))
+    if (toPackage != null) {
+        context.startActivity(send.setPackage(toPackage)) // throws if the app isn't installed
+    } else {
+        context.startActivity(android.content.Intent.createChooser(send, "Share profile"))
+    }
 }
 
 /**
