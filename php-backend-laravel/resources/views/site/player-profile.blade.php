@@ -91,7 +91,7 @@
     $initials  = ($firstInit . $lastInit) ?: '?';
     $monoPalette = ['#00A85A', '#2563EB', '#7C3AED', '#DB2777', '#EA580C', '#0891B2'];
     $monoColor = $monoPalette[abs(crc32($player->name)) % count($monoPalette)];
-    $avatarUrl = $player->avatar ? asset('storage/' . $player->avatar) : null;
+    $avatarUrl = \App\Support\MediaUrl::resolve($player->avatar);
 
     // Only the spec cells that are actually filled — we hide the empties rather
     // than print a column of em-dashes.
@@ -137,76 +137,184 @@
 
     <!-- Profile Page Container -->
     <div class="actionboard-profile-main-container">
-        <!-- Hero Header section -->
-        <section class="player-hero-card">
-            <div class="hero-left-col">
-                <div class="avatar-holder">
-                    @if($avatarUrl)
-                        <img src="{{ $avatarUrl }}" alt="{{ $player->name }}">
-                    @else
-                        <div class="avatar-monogram" style="background: {{ $monoColor }}">{{ $initials }}</div>
-                    @endif
-                    @if($player->career_runs > 500 || $player->career_wickets > 25)
-                        <div class="verified-badge-star" title="ActionBoard Verified Legend">✓</div>
-                    @endif
+        <!-- Profile band (same as the app) -->
+        @php
+            // ── The app's profile band, on the web: same navy, same name split, same sport line.
+            $pa = is_array($player->sport_attributes) ? $player->sport_attributes : [];
+            $sportKey = strtolower((string) ($player->primary_sport ?: 'cricket'));
+            $sportName = ucfirst($sportKey);
+            $roleWord = $pa['role'] ?? $player->player_role ?? null;
+            $batRaw = trim((string) ($pa['batting'] ?? $player->batting_style ?? $player->playing_style ?? ''));
+            $batCode = $batRaw === '' ? null : (str_starts_with(strtolower($batRaw), 'right') ? 'RHB' : (str_starts_with(strtolower($batRaw), 'left') ? 'LHB' : $batRaw));
+            $bowlRaw = strtolower(str_replace('-', ' ', trim((string) ($pa['bowling'] ?? $player->bowling_style ?? ''))));
+            $bowlCode = null;
+            if ($bowlRaw !== '' && ! str_starts_with($bowlRaw, 'doesn') && ! in_array($bowlRaw, ['none', 'no'], true)) {
+                $isLeft = str_starts_with($bowlRaw, 'left');
+                $side = $isLeft ? 'L' : 'R';
+                $bowlCode = match (true) {
+                    str_contains($bowlRaw, 'orthodox') => 'SLA',
+                    str_contains($bowlRaw, 'chinaman') || str_contains($bowlRaw, 'wrist') => 'SLC',
+                    str_contains($bowlRaw, 'off') => $isLeft ? 'SLA' : 'OB',
+                    str_contains($bowlRaw, 'leg') => $isLeft ? 'SLC' : 'LB',
+                    str_contains($bowlRaw, 'fast') && str_contains($bowlRaw, 'medium') => $side.'FM',
+                    str_contains($bowlRaw, 'fast') => $side.'F',
+                    str_contains($bowlRaw, 'medium') => $side.'M',
+                    default => ucfirst($bowlRaw),
+                };
+            }
+            $ageYrs = null;
+            if (filled($player->date_of_birth)) {
+                try { $ageYrs = \Carbon\Carbon::parse($player->date_of_birth)->age; } catch (\Throwable) {}
+            }
+            $bandLine = implode('  ·  ', array_filter([
+                $sportName,
+                $roleWord,
+                $sportKey === 'cricket' ? $batCode : null,
+                $sportKey === 'cricket' ? $bowlCode : null,
+                $ageYrs ? $ageYrs.' yrs' : null,
+            ]));
+            $xp = (int) ($player->ranked_xp ?? 0);
+            $lvl = 1 + intdiv($xp, 250);
+            $tier = $xp >= 5000 ? 'Elite' : ($xp >= 2000 ? 'Pro' : ($xp >= 750 ? 'Rising Player' : ($xp >= 200 ? 'Prospect' : 'Rookie')));
+            $bandFirst = count($nameParts) > 1 ? $nameParts[0] : null;
+            $bandLast = mb_strtoupper(count($nameParts) > 1 ? implode(' ', array_slice($nameParts, 1)) : ($nameParts[0] ?? $player->name));
+            $aiAvatar = \App\Support\MediaUrl::resolve($player->player_avatar ?? null);
+            $photoUrl = \App\Support\MediaUrl::resolve($player->avatar);
+            $pictures = array_values(array_filter([$aiAvatar, $photoUrl]));
+            $profileUrl = url('/player/'.$player->player_id);
+            $qrSvg = '';
+            try {
+                $qrSvg = (new \chillerlan\QRCode\QRCode(new \chillerlan\QRCode\QROptions([
+                    'outputType' => 'svg', 'outputBase64' => false, 'addQuietzone' => false,
+                    'eccLevel' => \chillerlan\QRCode\Common\EccLevel::H,
+                ])))->render($profileUrl);
+                $qrSvg = preg_replace('/^<\?xml[^>]*>\s*/', '', $qrSvg);
+            } catch (\Throwable) {}
+            $headline = $sportKey === 'cricket'
+                ? [['Matches', $matches], ['Runs', $runs], ['Wickets', $wickets]]
+                : [['Matches', $matches]];
+        @endphp
+
+        <section class="pb-card">
+            <div class="pb-band">
+                <div class="pb-text">
+                    @if($bandFirst)<div class="pb-first">{{ $bandFirst }}</div>@endif
+                    <h1 class="pb-last">{{ $bandLast }}@if($player->is_verified)<svg class="pb-tick" viewBox="0 0 24 24" aria-label="Verified"><path fill="#5B9BFF" d="M12 1.5l2.6 2 3.3-.3.9 3.2 2.9 1.6-1 3.1 1 3.1-2.9 1.6-.9 3.2-3.3-.3-2.6 2-2.6-2-3.3.3-.9-3.2L2.2 14.2l1-3.1-1-3.1 2.9-1.6.9-3.2 3.3.3z"/><path d="M8 12.3l2.6 2.6L16.2 9.3" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>@endif</h1>
+                    @if($bandLine)<div class="pb-line">{{ $bandLine }}</div>@endif
+                    <div class="pb-chips">
+                        <span class="pb-lvl">LVL {{ $lvl }}</span>
+                        <button type="button" class="pb-share" onclick="document.getElementById('pbShare').showModal()">
+                            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.6" y1="13.5" x2="15.4" y2="17.5"/><line x1="15.4" y1="6.5" x2="8.6" y2="10.5"/></svg>
+                            Share profile
+                        </button>
+                    </div>
                 </div>
-                <div class="player-vital-meta">
-                    <div class="title-row">
-                        <h1>{{ $player->name }}</h1>
-                        @if(filled($player->player_role))
-                            <span class="role-pill">{{ $player->player_role }}</span>
-                        @endif
-                        @unless($hasPlayed)
-                            <span class="new-player-pill">New Player</span>
-                        @endunless
-                    </div>
-                    <p class="id-str">
-                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;opacity:.7"><rect x="3" y="5" width="18" height="14" rx="2"/><line x1="7" y1="10" x2="7" y2="10"/><line x1="11" y1="10" x2="17" y2="10"/><line x1="7" y1="14" x2="15" y2="14"/></svg>
-                        ID: <strong>{{ $player->player_id }}</strong>
-                        @if($locationLine)
-                            <span aria-hidden="true">&nbsp;•&nbsp;</span>
-                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;opacity:.7"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
-                            {{ $locationLine }}
-                        @endif
-                    </p>
-
-                    @unless($hasPlayed)
-                        <p class="hero-tagline">Just joined ActionBoard — stats unlock after the first match.</p>
-                    @endunless
-
-                    <!-- Ranks row — only the ranks the player actually holds. -->
-                    @if($hasAnyRank)
-                    <div class="rank-badges-row">
-                        @if(filled($player->rank_district))
-                        <div class="rank-badge">
-                            <span class="sub">District Rank</span>
-                            <strong class="val val-emerald">#{{ $player->rank_district }}</strong>
+                <div class="pb-shot">
+                    @if(count($pictures))
+                        <div class="pb-pager" id="pbPager">
+                            @foreach($pictures as $i => $pic)
+                                <img src="{{ $pic }}" alt="{{ $player->name }}{{ $i === 0 && $aiAvatar ? ' — avatar' : '' }}" loading="{{ $i ? 'lazy' : 'eager' }}">
+                            @endforeach
                         </div>
+                        @if(count($pictures) > 1)
+                            <div class="pb-dots" aria-hidden="true">@foreach($pictures as $i => $pic)<i class="{{ $i === 0 ? 'on' : '' }}"></i>@endforeach</div>
                         @endif
-                        @if(filled($player->rank_state))
-                        <div class="rank-badge">
-                            <span class="sub">State Rank</span>
-                            <strong class="val val-blue">#{{ $player->rank_state }}</strong>
-                        </div>
-                        @endif
-                        @if(filled($player->rank_country))
-                        <div class="rank-badge">
-                            <span class="sub">India Rank</span>
-                            <strong class="val val-amber">#{{ $player->rank_country }}</strong>
-                        </div>
-                        @endif
-                    </div>
+                    @else
+                        <div class="pb-mono" style="background: {{ $monoColor }}">{{ $initials }}</div>
                     @endif
                 </div>
             </div>
-            
-            <div class="hero-right-col">
-                <button class="btn-share" onclick="navigator.clipboard.writeText(window.location.href); alert('Player profile link copied!');">
-                    <svg style="width: 16px; height: 16px;" viewBox="0 0 24 24"><path fill="currentColor" d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92c0-1.61-1.31-2.92-2.92-2.92z"/></svg>
-                    Share
-                </button>
+            <div class="pb-meta">
+                @foreach($headline as [$label, $value])
+                    <div class="pb-count"><strong>{{ $value }}</strong><span>{{ $label }}</span></div>
+                @endforeach
+            </div>
+            <div class="pb-sub">
+                @if($player->username)<span>{{ '@'.$player->username }}</span>@endif
+                @if($locationLine)<span>{{ $locationLine }}</span>@endif
+                <span class="pb-id">{{ $player->player_id }}</span>
+                @if(filled($player->rank_district))<span class="pb-rank">District #{{ $player->rank_district }}</span>@endif
+                @if(filled($player->rank_state))<span class="pb-rank">State #{{ $player->rank_state }}</span>@endif
+                @if(filled($player->rank_country))<span class="pb-rank">India #{{ $player->rank_country }}</span>@endif
             </div>
         </section>
+
+        {{-- Share: the same card the app shares — scan the QR or send the link. --}}
+        <dialog class="pb-dialog" id="pbShare">
+            <div class="pb-dlg-head">
+                <strong>Share profile</strong>
+                <button type="button" aria-label="Close" onclick="this.closest('dialog').close()">✕</button>
+            </div>
+            <p class="pb-dlg-sub">Anyone can scan the code or open the link.</p>
+            <div class="pb-scard">
+                <div class="pb-sband">
+                    <div class="pb-stext">
+                        <div class="pb-sbrand">Haraan</div>
+                        @if($bandFirst)<div class="pb-sfirst">{{ $bandFirst }}</div>@endif
+                        <div class="pb-slast">{{ $bandLast }}</div>
+                        @if($bandLine)<div class="pb-sline">{{ $bandLine }}</div>@endif
+                        <span class="pb-slvl">LVL {{ $lvl }} · {{ $tier }}</span>
+                    </div>
+                    <div class="pb-sshot">
+                        @if(count($pictures))<img src="{{ $pictures[0] }}" alt="">@else<div class="pb-mono" style="background: {{ $monoColor }}">{{ $initials }}</div>@endif
+                    </div>
+                </div>
+                <div class="pb-sstats">
+                    @foreach($headline as [$label, $value])
+                        <div><strong>{{ $value }}</strong><span>{{ $label }}</span></div>
+                    @endforeach
+                    <div><strong>{{ filled($player->rank_district) ? '#'.$player->rank_district : '—' }}</strong><span>Rank</span></div>
+                </div>
+                <div class="pb-sqr">
+                    <div class="pb-qrbox">
+                        {!! $qrSvg !!}
+                        <img class="pb-qrmark" src="{{ asset('images/haraan-mark.png') }}" alt="">
+                    </div>
+                    <div class="pb-sqrtext">
+                        <strong>Scan to see my profile</strong>
+                        <span>Matches, stats and trophies on Haraan.</span>
+                        @if($player->username)<em>{{ '@'.$player->username }}</em>@endif
+                        <small>{{ preg_replace('#^https?://#', '', $profileUrl) }}</small>
+                    </div>
+                </div>
+            </div>
+            <div class="pb-dlg-actions">
+                <button type="button" class="pb-btn-main" id="pbShareNative">Share</button>
+                <div class="pb-dlg-row">
+                    <a class="pb-btn" target="_blank" rel="noopener"
+                       href="https://wa.me/?text={{ rawurlencode($player->name.' on Haraan — see the profile and stats: '.$profileUrl) }}">WhatsApp</a>
+                    <button type="button" class="pb-btn" id="pbCopy">Copy link</button>
+                </div>
+            </div>
+        </dialog>
+        <script>
+        (function () {
+            var url = @json($profileUrl), text = @json($player->name.' on Haraan — see the profile and stats');
+            var copy = document.getElementById('pbCopy');
+            copy && copy.addEventListener('click', function () {
+                navigator.clipboard.writeText(url).then(function () { copy.textContent = 'Link copied'; setTimeout(function () { copy.textContent = 'Copy link'; }, 1800); });
+            });
+            var nat = document.getElementById('pbShareNative');
+            nat && nat.addEventListener('click', function () {
+                if (navigator.share) { navigator.share({ title: document.title, text: text, url: url }).catch(function () {}); }
+                else { copy && copy.click(); }
+            });
+            var pager = document.getElementById('pbPager');
+            if (pager) {
+                var dots = pager.parentElement.querySelectorAll('.pb-dots i');
+                pager.addEventListener('scroll', function () {
+                    var i = Math.round(pager.scrollLeft / pager.clientWidth);
+                    dots.forEach(function (d, k) { d.classList.toggle('on', k === i); });
+                }, { passive: true });
+                // A desktop mouse can't swipe: a click moves to the next picture.
+                pager.addEventListener('click', function () {
+                    var n = pager.children.length, i = Math.round(pager.scrollLeft / pager.clientWidth);
+                    pager.scrollTo({ left: ((i + 1) % n) * pager.clientWidth, behavior: 'smooth' });
+                });
+            }
+        })();
+        </script>
+
 
         <!-- Stats details responsive breakdown -->
         @if($hasPlayed)
@@ -1050,4 +1158,73 @@ main.container {
         grid-template-columns: 1fr;
     }
 }
+/* ── Profile band (matches the app's ProfileBand) ─────────────────────────── */
+.pb-card { background:#fff; border-radius:22px; overflow:hidden; box-shadow:0 1px 2px rgba(15,23,42,.06), 0 8px 24px rgba(15,23,42,.06); margin-bottom:24px; }
+.pb-band { background:#0D2B4A; color:#fff; display:flex; align-items:flex-end; gap:20px; padding:28px 28px 0; min-height:210px; }
+.pb-text { flex:1; min-width:0; padding-bottom:26px; }
+.pb-first { font-size:20px; font-weight:500; opacity:.95; line-height:1.2; }
+.pb-last { font-size:36px; font-weight:800; letter-spacing:-.5px; line-height:1.08; margin:2px 0 0; color:#fff; display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.pb-tick { width:26px; height:26px; flex:none; }
+.pb-line { margin-top:10px; font-size:15px; color:rgba(255,255,255,.8); }
+.pb-chips { margin-top:16px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.pb-lvl { border:1.5px solid rgba(255,255,255,.75); border-radius:999px; padding:5px 14px; font-size:13px; font-weight:700; }
+.pb-share { display:inline-flex; align-items:center; gap:7px; background:rgba(255,255,255,.14); color:#fff; border:0; border-radius:999px; padding:7px 15px; font-family:inherit; font-size:13px; font-weight:600; cursor:pointer; }
+.pb-share:hover { background:rgba(255,255,255,.22); }
+.pb-shot { position:relative; width:180px; height:208px; flex:none; border-radius:18px 18px 0 0; overflow:hidden; background:rgba(255,255,255,.06); }
+.pb-pager { display:flex; width:100%; height:100%; overflow-x:auto; scroll-snap-type:x mandatory; scrollbar-width:none; cursor:pointer; }
+.pb-pager::-webkit-scrollbar { display:none; }
+.pb-pager img { flex:0 0 100%; width:100%; height:100%; object-fit:cover; object-position:top center; scroll-snap-align:start; }
+.pb-dots { position:absolute; left:50%; bottom:10px; transform:translateX(-50%); display:flex; gap:5px; background:rgba(13,43,74,.55); padding:4px 7px; border-radius:999px; }
+.pb-dots i { width:6px; height:6px; border-radius:50%; background:rgba(255,255,255,.45); }
+.pb-dots i.on { background:#fff; }
+.pb-mono { width:100%; height:100%; display:flex; align-items:center; justify-content:center; color:#fff; font-size:64px; font-weight:700; }
+.pb-meta { display:flex; justify-content:space-around; padding:18px 12px 6px; }
+.pb-count { text-align:center; }
+.pb-count strong { display:block; font-size:26px; font-weight:800; color:#0F172A; }
+.pb-count span { font-size:12px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:#64748B; }
+.pb-sub { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; padding:10px 28px 22px; font-size:14px; color:#475569; }
+.pb-id { color:#94A3B8; }
+.pb-rank { border:1px solid #CBD5E1; border-radius:999px; padding:3px 11px; color:#0F172A; font-weight:600; }
+@media (max-width:640px) {
+  .pb-card { border-radius:0; margin-left:-16px; margin-right:-16px; }
+  .pb-band { padding:20px 16px 0; gap:12px; min-height:170px; }
+  .pb-first { font-size:16px; } .pb-last { font-size:26px; } .pb-line { font-size:13px; }
+  .pb-shot { width:124px; height:146px; }
+  .pb-sub { padding:10px 16px 18px; }
+}
+/* ── Share dialog: the app's share card ─────────────────────────────────── */
+.pb-dialog { border:0; border-radius:22px; padding:20px; width:min(440px, calc(100vw - 24px)); box-shadow:0 24px 64px rgba(15,23,42,.3); }
+.pb-dialog::backdrop { background:rgba(15,23,42,.55); }
+.pb-dlg-head { display:flex; justify-content:space-between; align-items:center; }
+.pb-dlg-head strong { font-size:19px; color:#0F172A; }
+.pb-dlg-head button { border:0; background:#F1F5F9; width:34px; height:34px; border-radius:50%; cursor:pointer; font-size:15px; color:#334155; }
+.pb-dlg-sub { margin:4px 0 14px; font-size:13px; color:#64748B; }
+.pb-scard { background:#0D2B4A; border-radius:20px; overflow:hidden; color:#fff; }
+.pb-sband { display:flex; align-items:flex-end; gap:12px; padding:16px 14px 0 18px; }
+.pb-stext { flex:1; min-width:0; padding-bottom:14px; }
+.pb-sbrand { font-weight:800; font-size:13px; letter-spacing:.02em; opacity:.95; margin-bottom:10px; }
+.pb-sfirst { font-size:14px; }
+.pb-slast { font-size:21px; font-weight:800; line-height:1.1; }
+.pb-sline { font-size:11.5px; opacity:.78; margin-top:4px; }
+.pb-slvl { display:inline-block; margin-top:8px; border:1px solid rgba(255,255,255,.7); border-radius:999px; padding:2px 9px; font-size:10.5px; font-weight:700; }
+.pb-sshot { width:96px; height:112px; border-radius:12px 12px 0 0; overflow:hidden; background:rgba(255,255,255,.06); flex:none; }
+.pb-sshot img { width:100%; height:100%; object-fit:cover; object-position:top center; }
+.pb-sshot .pb-mono { font-size:40px; }
+.pb-sstats { display:flex; justify-content:space-evenly; background:rgba(255,255,255,.07); padding:11px 6px; }
+.pb-sstats div { text-align:center; }
+.pb-sstats strong { display:block; font-size:18px; font-weight:800; }
+.pb-sstats span { font-size:9.5px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; opacity:.7; }
+.pb-sqr { display:flex; gap:14px; align-items:center; padding:14px; }
+.pb-qrbox { position:relative; width:118px; height:118px; flex:none; background:#fff; border-radius:12px; padding:8px; }
+.pb-qrbox svg { width:100%; height:100%; display:block; }
+.pb-qrmark { position:absolute; left:50%; top:50%; width:26px; height:26px; transform:translate(-50%,-50%); background:#fff; border-radius:6px; padding:3px; object-fit:contain; }
+.pb-sqrtext { min-width:0; display:flex; flex-direction:column; gap:3px; }
+.pb-sqrtext strong { font-size:14.5px; }
+.pb-sqrtext span { font-size:11.5px; opacity:.72; }
+.pb-sqrtext em { font-style:normal; font-size:12.5px; font-weight:600; margin-top:6px; }
+.pb-sqrtext small { font-size:10.5px; opacity:.6; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pb-dlg-actions { margin-top:14px; display:flex; flex-direction:column; gap:10px; }
+.pb-btn-main { border:0; border-radius:13px; padding:14px; background:#2563EB; color:#fff; font-family:inherit; font-size:15px; font-weight:700; cursor:pointer; }
+.pb-dlg-row { display:flex; gap:10px; }
+.pb-btn { flex:1; text-align:center; border:1px solid #D5DCE5; border-radius:13px; padding:12px; background:#fff; color:#0F172A; font-family:inherit; font-size:14px; font-weight:700; cursor:pointer; text-decoration:none; }
 </style>
