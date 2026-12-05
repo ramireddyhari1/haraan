@@ -2530,36 +2530,7 @@ private fun GameHubTabScreen(
       }
     }
 
-    // 6. "More venues" — everything the reel didn't show, as a vertical list, continuing the page's own scroll
-    // (items of this LazyColumn, not a nested scroller). Hidden while loading (the reel skeleton
-    // holds the space) and when empty (the reel already shows the honest empty note).
-    if (!isVenuesLoading && allVenues.isNotEmpty()) {
-      item(key = "all-venues-header") {
-        GameHubSectionHeader(
-          title = "More venues",
-          subtitle = null,
-          topPadding = 0.dp,
-        )
-      }
-      items(
-        items = allVenues,
-        key = { "all-venue-" + it.id },
-        contentType = { "venue-list-card" },
-      ) { venue ->
-        // animateItem: a sport-chip or radius change re-flows the list with a soft move/fade
-        // instead of cards snapping into new slots.
-        // overlapAbove trims the screen-wide 16dp item gap to 12dp inside this list only, so the
-        // cards read as one set rather than separate islands (other sections keep their spacing).
-        Box(
-          modifier = Modifier
-            .animateItem()
-            .overlapAbove(4.dp)
-            .padding(horizontal = 16.dp)
-        ) {
-          VenueListCard(venue, onClick = { openVenue(venue) })
-        }
-      }
-    }
+    // No "More venues" list here: the rest of the venues are one tap away under "See all".
 
     },
     )
@@ -2601,6 +2572,10 @@ private fun GameHubTabScreen(
       }
     }
 
+    // The page signs off like the website and the ActionBoard do.
+    item(key = "pulse-made-with-love") {
+      Box(Modifier.overlapAbove(28.dp).padding(horizontal = 16.dp)) { MadeWithLoveMark(topPadding = 0.dp) }
+    }
     item {
       Spacer(modifier = Modifier.height(16.dp))
     }
@@ -3902,7 +3877,7 @@ private val PulseBand = Brush.verticalGradient(listOf(Color(0xFF0F8A4E), Color(0
  * the background; only the heart carries colour.
  */
 @Composable
-private fun MadeWithLoveMark() {
+private fun MadeWithLoveMark(topPadding: androidx.compose.ui.unit.Dp = 40.dp) {
   val ink = Color(0xFF0F172A).copy(alpha = 0.11f)
   val style = androidx.compose.ui.text.TextStyle(
     fontFamily = com.haraan.app.ui.theme.PlusJakartaSans,
@@ -3915,7 +3890,7 @@ private fun MadeWithLoveMark() {
   Column(
     modifier = Modifier
       .fillMaxWidth()
-      .padding(start = 4.dp, top = 40.dp, bottom = 8.dp)
+      .padding(start = 4.dp, top = topPadding, bottom = 8.dp)
       .semantics(mergeDescendants = true) { contentDescription = "Made with love in Andhra Pradesh" },
   ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
