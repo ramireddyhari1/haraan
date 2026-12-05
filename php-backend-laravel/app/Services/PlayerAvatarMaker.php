@@ -82,11 +82,23 @@ class PlayerAvatarMaker
         // that big makes Google refuse the call outright (HTTP 417). Send a 1600px JPEG.
         // (Both AI calls also switch off Guzzle's "Expect: 100-continue", which it adds to
         // bodies over 1 MB and which Google answers with 417.)
-        [$bytes, $mime] = self::shrink($bytes, $mime);
+        // The upright full-resolution photo is kept for the crop below; the check sees 1600px.
+        [$full, $fullMime] = self::shrink($bytes, $mime, 4096);
+        [$bytes, $mime] = self::shrink($full, $fullMime);
 
-        $problem = $this->faceProblem($bytes, $mime);
+        [$problem, $box] = $this->faceCheck($bytes, $mime);
         if ($problem !== null) {
             return ['ok' => false, 'status' => 422, 'error' => $problem];
+        }
+
+        // A face that is a small part of a wide photo leaves the AI too few pixels of the
+        // face to copy, so it invents one. Hand it the head and shoulders, cut from the
+        // full-resolution photo.
+        if ($box !== null) {
+            $crop = self::cropToFace($full, $box);
+            if ($crop !== null) {
+                [$bytes, $mime] = self::shrink($crop, 'image/jpeg');
+            }
         }
 
         $image = $this->generate($bytes, $mime, $user);
@@ -151,9 +163,8 @@ class PlayerAvatarMaker
      *
      * @return array{0: string, 1: string}
      */
-    private static function shrink(string $bytes, string $mime): array
+    private static function shrink(string $bytes, string $mime, int $max = 1600): array
     {
-        $max = 1600;
         if (! function_exists('imagecreatefromstring')) {
             return [$bytes, $mime];
         }
@@ -167,7 +178,7 @@ class PlayerAvatarMaker
             $exif = @exif_read_data('data://image/jpeg;base64,' . base64_encode($bytes));
             $orientation = (int) ($exif['Orientation'] ?? 1);
         }
-        if (max($w, $h) <= $max && strlen($bytes) <= 1_500_000 && $orientation === 1) {
+        if (max($w, $h) <= $max && ($max > 1600 || strlen($bytes) <= 1_500_000) && $orientation === 1) {
             return [$bytes, $mime];
         }
         // A 12-megapixel photo decodes to ~60 MB in GD; the default 128M is too tight.
@@ -229,20 +240,25 @@ class PlayerAvatarMaker
      * player. A check that cannot run (AI down) lets the photo through — the image call will
      * fail on its own if the service is really out.
      */
-    private function faceProblem(string $bytes, string $mime): ?string
+    /**
+     * @return array{0: ?string, 1: ?array{0: float, 1: float, 2: float, 3: float}} the problem
+     *         sentence (null = fine) and the face box [ymin, xmin, ymax, xmax] in 0–1 (null = unknown)
+     */
+    private function faceCheck(string $bytes, string $mime): array
     {
         if (! PlatformRules::bool('player_avatar.face_check')) {
-            return null;
+            return [null, null];
         }
 
         $model = (string) (config('services.gemini.model') ?: 'gemini-3.6-flash');
         [$url, $headers] = $this->gemini->endpointFor($model);
         if ($url === null) {
-            return null;
+            return [null, null];
         }
 
         $ask = 'Check this photo for a profile avatar. Answer with JSON only: '
-            . '{"ok": true|false, "problem": "none"|"no_face"|"many_faces"|"not_front"|"covered"|"not_a_photo"|"too_dark"}. '
+            . '{"ok": true|false, "problem": "none"|"no_face"|"many_faces"|"not_front"|"covered"|"not_a_photo"|"too_dark", "box": [ymin, xmin, ymax, xmax]}. '
+            . 'box is the face (hairline to chin, ear to ear) as integers 0-1000 of the image height and width. '
             . 'ok is true only when it is a real photograph of exactly one person, whose whole face is '
             . 'clearly visible and facing the camera (not side-on), not covered by sunglasses, a mask, a '
             . 'helmet or a hand, and bright enough to see the face.';
@@ -266,28 +282,75 @@ class PlayerAvatarMaker
             if (! $res->successful()) {
                 Log::warning('avatar face check: HTTP ' . $res->status());
 
-                return null;
+                return [null, null];
             }
             $text = (string) data_get($res->json(), 'candidates.0.content.parts.0.text', '');
             $verdict = json_decode(trim($text, " \n\r\t`json"), true);
         } catch (\Throwable $e) {
             Log::warning('avatar face check failed: ' . $e->getMessage());
 
-            return null;
+            return [null, null];
         }
 
-        if (! is_array($verdict) || ($verdict['ok'] ?? null) === true) {
-            return null;
+        if (! is_array($verdict)) {
+            return [null, null];
         }
 
-        return match ((string) ($verdict['problem'] ?? '')) {
+        $box = null;
+        $b = $verdict['box'] ?? null;
+        if (is_array($b) && count($b) === 4 && array_filter($b, 'is_numeric') === $b) {
+            [$y0, $x0, $y1, $x1] = array_map(fn ($v) => max(0.0, min(1.0, (float) $v / 1000)), array_values($b));
+            if ($y1 - $y0 > 0.02 && $x1 - $x0 > 0.02) {
+                $box = [$y0, $x0, $y1, $x1];
+            }
+        }
+
+        if (($verdict['ok'] ?? null) === true) {
+            return [null, $box];
+        }
+
+        return [match ((string) ($verdict['problem'] ?? '')) {
             'many_faces' => 'More than one person is in this photo. Use a photo of just you.',
             'not_front' => 'Face the camera straight on, like a passport photo.',
             'covered' => 'Your face is covered. Take off sunglasses, mask or cap and try again.',
             'not_a_photo' => 'Use a real photo of yourself, not a drawing or a screenshot.',
             'too_dark' => 'The photo is too dark. Try again in good light.',
             default => 'We couldn’t see a face. Use a clear front-facing photo of yourself.',
-        };
+        }, null];
+    }
+
+    /**
+     * Head and shoulders around the face box, as a square JPEG. Null when the face already
+     * fills most of the photo (nothing to gain) or GD cannot read it.
+     *
+     * @param  array{0: float, 1: float, 2: float, 3: float}  $box  [ymin, xmin, ymax, xmax] in 0–1
+     */
+    private static function cropToFace(string $bytes, array $box): ?string
+    {
+        @ini_set('memory_limit', '512M');
+        $src = @imagecreatefromstring($bytes);
+        if ($src === false) {
+            return null;
+        }
+        $w = imagesx($src);
+        $h = imagesy($src);
+        [$y0, $x0, $y1, $x1] = $box;
+        $fw = ($x1 - $x0) * $w;
+        $fh = ($y1 - $y0) * $h;
+        $side = (int) round(max($fw * 2.6, $fh * 2.4));
+        if ($side >= min($w, $h) * 0.9) {
+            return null;
+        }
+        $cx = ($x0 + $x1) / 2 * $w;
+        $left = (int) round(min(max(0, $cx - $side / 2), $w - $side));
+        // A little more room below the chin than above the hair: shoulders, not sky.
+        $top = (int) round(min(max(0, $y0 * $h - $fh * 0.55), $h - $side));
+        $dst = imagecreatetruecolor($side, $side);
+        imagecopy($dst, $src, 0, 0, $left, $top, $side, $side);
+        ob_start();
+        imagejpeg($dst, null, 92);
+
+        return (string) ob_get_clean() ?: null;
     }
 
     /** @return array{bytes: string, mime: string}|null */
