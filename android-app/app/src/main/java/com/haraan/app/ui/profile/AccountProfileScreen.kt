@@ -431,14 +431,11 @@ private fun Content(
         scope.launch {
             val ok = try {
                 val token = TokenStore.getToken(context) ?: ""
-                val resolver = context.contentResolver
-                val mime = resolver.getType(uri) ?: "image/jpeg"
-                val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    resolver.openInputStream(uri)?.use { it.readBytes() }
+                // A 1080px JPEG, not the camera original (several MB over mobile data).
+                val jpeg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    profileJpeg(context, uri)
                 }
-                if (bytes != null) {
-                    ProfileRepository().uploadAvatar(token, bytes, mime); true
-                } else false
+                ProfileRepository().uploadAvatar(token, jpeg, "image/jpeg"); true
             } catch (_: Exception) {
                 false
             }

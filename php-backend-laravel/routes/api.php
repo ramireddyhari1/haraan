@@ -346,6 +346,7 @@ Route::middleware('auth.jwt')->prefix('players')->group(function (): void {
     Route::post('/avatar', [PlayersController::class, 'uploadAvatar']); // profile photo
     // AI avatar from a front-face photo — two Gemini calls, so tightly throttled.
     Route::post('/player-avatar', [PlayersController::class, 'makePlayerAvatar'])->middleware('throttle:5,10');
+    Route::get('/player-avatar', [PlayersController::class, 'playerAvatarStatus'])->middleware('throttle:60,1');
     Route::get('/lookup', [PlayersController::class, 'lookup']);
     // Squad building: find a teammate by handle or name instead of their Player ID.
     // NB: '/find', not '/search' — `api/players/search` is already taken by the public

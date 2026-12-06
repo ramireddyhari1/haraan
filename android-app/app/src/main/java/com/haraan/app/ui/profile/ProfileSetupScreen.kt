@@ -443,7 +443,7 @@ fun PlayerProfileSetupScreen(
     val avatarStep = avatarSetup.canMake
     val avatarOk = !face.making && (
         !avatarStep || !avatarSetup.required ||
-            face.avatarUrl != null || (face.unavailable && face.photo != null)
+            face.avatarUrl != null || face.queued || (face.unavailable && face.photo != null)
         )
     val onFacePicked: (Uri) -> Unit = { uri ->
         photoUri = uri
@@ -460,6 +460,8 @@ fun PlayerProfileSetupScreen(
                         photoUri = null
                         FaceAvatarUi(error = r.message)
                     }
+                    // Checked and being made: setup goes on, the avatar arrives by itself.
+                    is com.haraan.app.data.AvatarResult.Queued -> face.copy(making = false, queued = true)
                     is com.haraan.app.data.AvatarResult.Unavailable -> face.copy(
                         making = false, unavailable = true,
                         error = "${r.message.ifBlank { "Couldn't make your avatar just now." }} You can carry on — we'll keep this as your profile photo and you can make the avatar from your profile.",
@@ -840,7 +842,7 @@ fun PlayerProfileSetupScreen(
                                     // Once the avatar is made the server has already kept the face
                                     // photo as the profile photo — don't upload it a second time.
                                     gender, dobIso, birthPlace.trim(), height, nationality,
-                                    if (face.avatarUrl != null) null else photoUri,
+                                    if (face.avatarUrl != null || face.queued) null else photoUri,
                                     username.trim(), isPrivate,
                                 )
                                 onDone()

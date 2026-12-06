@@ -3981,6 +3981,7 @@ private fun MakeAvatarSheet(onMade: (String) -> Unit, onDismiss: () -> Unit) {
                                     }
                                     is com.haraan.app.data.AvatarResult.Rejected -> FaceAvatarUi(error = r.message)
                                     is com.haraan.app.data.AvatarResult.Unavailable -> FaceAvatarUi(error = r.message.ifBlank { "Couldn't make your avatar just now. Try again in a minute." })
+                                    is com.haraan.app.data.AvatarResult.Queued -> face.copy(making = false, queued = true)
                                 }
                             }
                         }
@@ -4072,7 +4073,7 @@ private fun ProfilePhotoViewer(photo: String, name: String, onClose: () -> Unit)
  * The picked image as a JPEG of at most 1080px on its long side, upright. Phone photos are
  * often over the server's 4 MB limit, and a profile photo never needs more than this.
  */
-private fun profileJpeg(context: android.content.Context, uri: Uri): ByteArray {
+internal fun profileJpeg(context: android.content.Context, uri: Uri): ByteArray {
     val resolver = context.contentResolver
     val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
     resolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }

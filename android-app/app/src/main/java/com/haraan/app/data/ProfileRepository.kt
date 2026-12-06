@@ -353,6 +353,11 @@ sealed class AvatarResult {
   data class Rejected(val message: String) : AvatarResult()
   /** The AI is off or failed, or the network dropped — nothing was used up. */
   data class Unavailable(val message: String) : AvatarResult()
+  /**
+   * The photo passed the face check and the avatar is being made on the server. It lands on
+   * the profile by itself, with a push when ready — nothing for the player to wait for.
+   */
+  data class Queued(val message: String) : AvatarResult()
 }
 
 /**
@@ -928,16 +933,66 @@ class ProfileRepository(
 
   /**
    * Make the player's AI avatar from a front-face photo (POST /api/players/player-avatar).
-   * Two AI calls on the server, so it gets a long read timeout. Never throws.
+   * The server checks the face in the request (a few seconds) and paints the avatar in the
+   * background. With [wait] the call follows it until it is ready (up to ~2½ minutes) and
+   * answers [AvatarResult.Made]; without, it answers [AvatarResult.Queued] at once, so profile
+   * setup can carry on. Never throws.
    */
-  suspend fun makePlayerAvatar(token: String, imageBytes: ByteArray, mimeType: String): AvatarResult =
+  suspend fun makePlayerAvatar(token: String, imageBytes: ByteArray, mimeType: String, wait: Boolean = true): AvatarResult {
+    val sent = sendPlayerAvatar(token, imageBytes, mimeType)
+    if (sent !is AvatarResult.Queued || !wait) return sent
+    repeat(50) {
+      kotlinx.coroutines.delay(3000)
+      when (val s = playerAvatarStatus(token)) {
+        is AvatarResult.Queued -> Unit
+        null -> Unit
+        else -> return s
+      }
+    }
+    return AvatarResult.Queued("Still being made. It will show on your profile in a minute — we'll let you know.")
+  }
+
+  /**
+   * Where the avatar being made stands (GET /api/players/player-avatar): Made, Queued while it
+   * is still being made, Unavailable when it failed. Null when the server can't be reached.
+   */
+  suspend fun playerAvatarStatus(token: String): AvatarResult? = withContext(Dispatchers.IO) {
+    val connection = (URL("${baseUrl.trimEnd('/')}/api/players/player-avatar").openConnection() as HttpURLConnection).apply {
+      requestMethod = "GET"
+      connectTimeout = 15000
+      readTimeout = 15000
+      setRequestProperty("Accept", "application/json")
+      setRequestProperty("Authorization", "Bearer $token")
+    }
+    try {
+      if (connection.responseCode !in 200..299) return@withContext null
+      val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+      when (json.optString("status")) {
+        "ready" -> json.optString("player_avatar", "").takeIf { it.isNotBlank() && it != "null" }
+          ?.let { AvatarResult.Made(it, json.optString("avatar", null).cleanNull()) }
+        "making" -> AvatarResult.Queued("")
+        "failed" -> AvatarResult.Unavailable(
+          json.optString("error", "").takeIf { it.isNotBlank() && it != "null" }
+            ?: "Couldn't make your avatar just now. Please try again.",
+        )
+        else -> AvatarResult.Unavailable("Couldn't make your avatar just now. Please try again.")
+      }
+    } catch (_: Exception) {
+      null
+    } finally {
+      connection.disconnect()
+    }
+  }
+
+  private suspend fun sendPlayerAvatar(token: String, imageBytes: ByteArray, mimeType: String): AvatarResult =
     withContext(Dispatchers.IO) {
       val boundary = "----HaraanBoundary${System.currentTimeMillis()}"
       val connection = (URL("${baseUrl.trimEnd('/')}/api/players/player-avatar").openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
         doOutput = true
         connectTimeout = 20000
-        readTimeout = 120000
+        // The request only checks the face now; the AI runs on the server's queue.
+        readTimeout = 60000
         setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
         setRequestProperty("Accept", "application/json")
         setRequestProperty("Authorization", "Bearer $token")
@@ -950,6 +1005,10 @@ class ProfileRepository(
       try {
         connection.outputStream.use { out ->
           val crlf = "\r\n"
+          // async=1: "check it, make it in the background" — older builds never send it.
+          out.write("--$boundary$crlf".toByteArray())
+          out.write("Content-Disposition: form-data; name=\"async\"$crlf$crlf".toByteArray())
+          out.write("1$crlf".toByteArray())
           out.write("--$boundary$crlf".toByteArray())
           out.write("Content-Disposition: form-data; name=\"photo\"; filename=\"face.$ext\"$crlf".toByteArray())
           out.write("Content-Type: $mimeType$crlf$crlf".toByteArray())
@@ -963,6 +1022,7 @@ class ProfileRepository(
         val error = json?.optString("error", "")?.takeIf { it.isNotBlank() }
           ?: json?.optString("message", "")?.takeIf { it.isNotBlank() }
         when {
+          code == 202 -> AvatarResult.Queued("")
           code in 200..299 && json != null -> {
             val made = json.optString("player_avatar", "")
             if (made.isBlank()) AvatarResult.Unavailable("Couldn't make your avatar. Please try again.")

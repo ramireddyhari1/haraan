@@ -1379,8 +1379,10 @@ final class PlayersController extends Controller
             return response()->json(['error' => 'Unauthorized'], 401);
         }
 
+        // 12 MB: older app builds send the camera original untouched (6–8 MB is normal), and a
+        // 4 MB cap turned those players away with a 422. It is shrunk below either way.
         $request->validate([
-            'avatar' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'], // 4 MB
+            'avatar' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:12288'],
         ]);
 
         // Replace any previous upload so we don't orphan files on the public disk.
@@ -1390,7 +1392,17 @@ final class PlayersController extends Controller
                 ->delete(substr($previous, strlen('/storage/')));
         }
 
-        $path = $request->file('avatar')->store('avatars', 'public');
+        // A profile photo is never shown bigger than 1080px: store that, upright, not the
+        // camera's 4000px original that every screen showing it would download.
+        $file = $request->file('avatar');
+        [$bytes, $mime] = \App\Services\PlayerAvatarMaker::shrink(
+            (string) file_get_contents($file->getRealPath()),
+            $file->getMimeType() ?: 'image/jpeg',
+            1080,
+        );
+        $ext = match ($mime) { 'image/png' => 'png', 'image/webp' => 'webp', default => 'jpg' };
+        $path = 'avatars/'.\Illuminate\Support\Str::random(40).'.'.$ext;
+        Storage::disk('public')->put($path, $bytes);
         $url = '/storage/'.$path;
 
         $user->update(['avatar' => $url]);
@@ -1432,17 +1444,49 @@ final class PlayersController extends Controller
         }
 
         $request->validate([
-            'photo' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:8192'], // 8 MB
+            'photo' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:12288'], // 12 MB
         ]);
 
-        $result = app(\App\Services\PlayerAvatarMaker::class)->make($user, $request->file('photo'));
+        // The photo is checked here (a few seconds) and the avatar is made on the "avatars"
+        // queue; the app polls GET /player-avatar and gets a push when it is ready.
+        $result = app(\App\Services\PlayerAvatarMaker::class)->queue($user, $request->file('photo'));
         if (! $result['ok']) {
             return response()->json(['error' => $result['error'] ?? 'Could not make the avatar.'], $result['status'] ?? 422);
         }
 
         $user->refresh();
 
+        // Builds before 1.0.93 wait for the finished avatar in this response and know no 202.
+        // A 503 with a sentence is what they show — and their setup lets the player carry on.
+        if (! $request->boolean('async')) {
+            return response()->json([
+                'error' => 'Your avatar is being made. It will show on your profile in a minute or two.',
+            ], 503);
+        }
+
         return response()->json([
+            'status' => 'making',
+            'player_avatar' => $user->player_avatar,
+            'avatar' => $user->avatar,
+            'avatar_setup' => $this->avatarSetup($user),
+        ], 202);
+    }
+
+    /**
+     * GET /api/players/player-avatar — where the avatar stands: making | ready | failed | none.
+     */
+    public function playerAvatarStatus(Request $request): JsonResponse
+    {
+        $user = $request->attributes->get('auth_user');
+        if (! $user instanceof User) {
+            return response()->json(['error' => 'Unauthorized'], 401);
+        }
+
+        $status = app(\App\Services\PlayerAvatarMaker::class)->status($user);
+
+        return response()->json([
+            'status' => $status['status'],
+            'error' => $status['error'] ?? null,
             'player_avatar' => $user->player_avatar,
             'avatar' => $user->avatar,
             'avatar_setup' => $this->avatarSetup($user),

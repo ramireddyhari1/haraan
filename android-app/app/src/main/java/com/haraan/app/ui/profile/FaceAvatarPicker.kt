@@ -79,6 +79,8 @@ data class FaceAvatarUi(
     val making: Boolean = false,
     val error: String? = null,
     val unavailable: Boolean = false,
+    /** The photo passed the check and the avatar is being made on the server. */
+    val queued: Boolean = false,
 )
 
 /**
@@ -164,6 +166,7 @@ fun FaceAvatarPicker(
         Text(
             when {
                 done -> "Your Haraan avatar"
+                ui.queued -> "Making your avatar"
                 ui.making -> "Making your avatar…"
                 else -> "Front face photo"
             },
@@ -173,7 +176,8 @@ fun FaceAvatarPicker(
         Text(
             when {
                 done -> "Made once. Your profile photo can be changed any time."
-                ui.making -> "This takes a few seconds."
+                ui.queued -> "Your photo is fine. Haraan is painting your avatar — it lands on your profile in a minute or two, and we'll let you know."
+                ui.making -> "This can take up to a minute."
                 else -> "Like a passport photo: face the camera, no sunglasses or cap. Haraan turns it into your player avatar — this is done once."
             },
             color = Text2, fontSize = 12.5.sp, textAlign = TextAlign.Center,
@@ -189,7 +193,7 @@ fun FaceAvatarPicker(
             )
         }
 
-        if (!done && !ui.making) {
+        if (!done && !ui.making && !ui.queued) {
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PickButton(Icons.Default.PhotoCamera, "Take a selfie", primary = true, onClick = onSelfie)

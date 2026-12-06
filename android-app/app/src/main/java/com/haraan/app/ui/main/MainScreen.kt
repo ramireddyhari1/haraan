@@ -7457,7 +7457,8 @@ private fun CrexMatchesScreen(
         makeAvatar = { jpeg ->
           val token = com.haraan.app.data.TokenStore.getSignedInToken(context)
           if (token == null) com.haraan.app.data.AvatarResult.Unavailable("Please sign in again.")
-          else profileRepository.makePlayerAvatar(token, jpeg, "image/jpeg")
+          // Setup never waits on the AI: once the photo passes, the player carries on.
+          else profileRepository.makePlayerAvatar(token, jpeg, "image/jpeg", wait = false)
         },
         onClose = { gateStep = 0; pendingRankedAction = null },
         onSave = { name, st, district, primarySport, sportAttributes, gender, dob, birthPlace, height, nationality, photoUri, username, isPrivate ->
@@ -7532,12 +7533,11 @@ private suspend fun uploadAvatarIfPresent(
 ) {
   if (uri == null) return
   try {
-    val resolver = context.contentResolver
-    val mime = resolver.getType(uri) ?: "image/jpeg"
-    val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-      resolver.openInputStream(uri)?.use { it.readBytes() }
-    } ?: return
-    repo.uploadAvatar(token, bytes, mime)
+    // A 1080px JPEG, not the camera original: several MB over mobile data was the slow part.
+    val jpeg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+      com.haraan.app.ui.profile.profileJpeg(context, uri)
+    }
+    repo.uploadAvatar(token, jpeg, "image/jpeg")
   } catch (_: Exception) {
     // Non-fatal — the profile is already saved; the photo can be added later.
   }

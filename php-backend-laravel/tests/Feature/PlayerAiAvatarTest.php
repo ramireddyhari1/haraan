@@ -12,6 +12,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -29,7 +30,18 @@ class PlayerAiAvatarTest extends TestCase
         parent::setUp();
         Storage::fake('public');
         Storage::fake('local');
+        Queue::fake();
         config(['services.gemini.key' => 'test-key', 'services.vertex.credentials' => '']);
+    }
+
+    /** Runs the avatar jobs the requests queued, as the "avatars" worker would. */
+    private function work(): void
+    {
+        foreach (Queue::pushed(\App\Jobs\MakePlayerAvatar::class) as $job) {
+            app()->call([$job, 'handle']);
+        }
+        // Each queued job runs once.
+        Queue::fake();
     }
 
     private function player(array $overrides = []): User
@@ -68,10 +80,17 @@ class PlayerAiAvatarTest extends TestCase
         });
     }
 
-    private function upload(User $u)
+    /** The current app: photo checked in the request, avatar made on the queue. */
+    private function upload(User $u, bool $async = true)
     {
-        return $this->withHeader('Authorization', 'Bearer ' . $this->token($u))
-            ->post('/api/players/player-avatar', ['photo' => UploadedFile::fake()->image('face.jpg', 600, 800)], ['Accept' => 'application/json']);
+        $res = $this->withHeader('Authorization', 'Bearer ' . $this->token($u))
+            ->post('/api/players/player-avatar', array_filter([
+                'photo' => UploadedFile::fake()->image('face.jpg', 600, 800),
+                'async' => $async ? '1' : null,
+            ]), ['Accept' => 'application/json']);
+        $this->work();
+
+        return $res;
     }
 
     public function test_a_face_photo_makes_the_avatar_and_becomes_the_first_profile_photo(): void
@@ -79,7 +98,9 @@ class PlayerAiAvatarTest extends TestCase
         $this->fakeGemini();
         $u = $this->player();
 
-        $res = $this->upload($u)->assertOk();
+        $this->upload($u)->assertStatus(202)->assertJsonPath('status', 'making');
+        $res = $this->withHeader('Authorization', 'Bearer ' . $this->token($u))
+            ->getJson('/api/players/player-avatar')->assertOk()->assertJsonPath('status', 'ready');
 
         $u->refresh();
         $this->assertStringStartsWith('/storage/player-avatars/HRN00777-', (string) $u->player_avatar);
@@ -102,7 +123,7 @@ class PlayerAiAvatarTest extends TestCase
         $this->fakeGemini();
         $u = $this->player(['avatar' => '/storage/avatars/mine.jpg']);
 
-        $this->upload($u)->assertOk();
+        $this->upload($u)->assertStatus(202);
 
         $this->assertSame('/storage/avatars/mine.jpg', $u->refresh()->avatar);
     }
@@ -111,7 +132,7 @@ class PlayerAiAvatarTest extends TestCase
     {
         $this->fakeGemini();
         $u = $this->player();
-        $this->upload($u)->assertOk();
+        $this->upload($u)->assertStatus(202);
         $first = $u->refresh()->player_avatar;
 
         $this->upload($u)->assertStatus(409)->assertJsonPath('error', 'Your avatar is already made. It can be made only once.');
@@ -121,7 +142,7 @@ class PlayerAiAvatarTest extends TestCase
         $this->assertNull($u->refresh()->player_avatar);
         Storage::disk('public')->assertMissing(substr($first, strlen('/storage/')));
 
-        $this->upload($u)->assertOk();
+        $this->upload($u)->assertStatus(202);
         $this->assertNotNull($u->refresh()->player_avatar);
     }
 
@@ -142,7 +163,20 @@ class PlayerAiAvatarTest extends TestCase
         Http::fake(fn () => Http::response('down', 500));
         $u = $this->player();
 
-        $this->upload($u)->assertStatus(503);
+        $this->withHeader('Authorization', 'Bearer ' . $this->token($u))
+            ->post('/api/players/player-avatar', ['photo' => UploadedFile::fake()->image('face.jpg', 600, 800), 'async' => '1'], ['Accept' => 'application/json'])
+            ->assertStatus(202);
+        $job = Queue::pushed(\App\Jobs\MakePlayerAvatar::class)->first();
+        try {
+            app()->call([$job, 'handle']);
+            $this->fail('a failed image call must hand the job back for a retry');
+        } catch (\RuntimeException) {
+        }
+        // Still "making" between tries; the last failure tells the player to try again.
+        $this->assertSame('making', app(PlayerAvatarMaker::class)->status($u)['status']);
+        $job->failed(new \RuntimeException('down'));
+        $this->withHeader('Authorization', 'Bearer ' . $this->token($u))
+            ->getJson('/api/players/player-avatar')->assertJsonPath('status', 'failed');
 
         $this->assertNull($u->refresh()->player_avatar);
         $this->assertTrue(app(PlayerAvatarMaker::class)->enabled());
@@ -168,7 +202,7 @@ class PlayerAiAvatarTest extends TestCase
     {
         $this->fakeGemini();
         $u = $this->player();
-        $this->upload($u)->assertOk();
+        $this->upload($u)->assertStatus(202);
         $first = $u->refresh()->player_avatar;
 
         $maker = app(PlayerAvatarMaker::class);
@@ -191,6 +225,52 @@ class PlayerAiAvatarTest extends TestCase
         Storage::disk('public')->assertExists(substr($url, strlen('/storage/')));
         Storage::disk('public')->assertMissing(substr($second, strlen('/storage/')));
         Http::assertNothingSent();
+    }
+
+    public function test_the_request_only_checks_the_photo_and_queues_the_ai_on_its_own_queue(): void
+    {
+        $this->fakeGemini();
+        $u = $this->player();
+
+        $this->withHeader('Authorization', 'Bearer ' . $this->token($u))
+            ->post('/api/players/player-avatar', ['photo' => UploadedFile::fake()->image('face.jpg', 600, 800), 'async' => '1'], ['Accept' => 'application/json'])
+            ->assertStatus(202)
+            // A new player has a profile photo straight away, before the AI.
+            ->assertJsonPath('avatar', fn ($a) => str_starts_with((string) $a, '/storage/avatars/'));
+
+        Http::assertNotSent(fn (HttpRequest $r) => str_contains($r->url(), '-image:'));
+        Queue::assertPushedOn('avatars', \App\Jobs\MakePlayerAvatar::class);
+
+        // A second tap while it is being made queues nothing more.
+        $this->withHeader('Authorization', 'Bearer ' . $this->token($u))
+            ->post('/api/players/player-avatar', ['photo' => UploadedFile::fake()->image('face.jpg', 600, 800), 'async' => '1'], ['Accept' => 'application/json'])
+            ->assertStatus(202);
+        Queue::assertPushed(\App\Jobs\MakePlayerAvatar::class, 1);
+    }
+
+    public function test_an_older_app_is_told_the_avatar_is_on_its_way(): void
+    {
+        $this->fakeGemini();
+        $u = $this->player();
+
+        $this->upload($u, async: false)->assertStatus(503)
+            ->assertJsonPath('error', 'Your avatar is being made. It will show on your profile in a minute or two.');
+        $this->assertNotNull($u->refresh()->player_avatar);
+    }
+
+    public function test_a_big_camera_photo_is_taken_and_stored_small(): void
+    {
+        $u = $this->player();
+        // ~5 MB of camera original: over the old 4 MB cap.
+        $big = UploadedFile::fake()->image('cam.jpg', 4000, 3000)->size(5200);
+
+        $res = $this->withHeader('Authorization', 'Bearer ' . $this->token($u))
+            ->post('/api/players/avatar', ['avatar' => $big], ['Accept' => 'application/json'])
+            ->assertOk();
+
+        $stored = (string) Storage::disk('public')->get(substr((string) $res->json('url'), strlen('/storage/')));
+        [$w, $h] = getimagesizefromstring($stored);
+        $this->assertSame(1080, max($w, $h));
     }
 
     public function test_the_update_avatar_button_is_on_the_control_user_page(): void

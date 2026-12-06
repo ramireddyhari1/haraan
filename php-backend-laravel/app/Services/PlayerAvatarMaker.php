@@ -29,7 +29,18 @@ class PlayerAvatarMaker
 {
     public const DEFAULT_MODEL = 'gemini-3-pro-image';
 
-    private const TIMEOUT_SECONDS = 60;
+    /**
+     * The image call runs in a queue job, not a web request, so it can wait for Google well
+     * past nginx's 60 s. The pro image model takes 20–35 s on a quiet day and far longer when
+     * busy — at 60 s most of an evening's avatars (2026-12-06) timed out with nothing back.
+     */
+    private const TIMEOUT_SECONDS = 120;
+
+    /** The queue the avatar jobs run on — its own workers, so a slow AI never holds pushes. */
+    public const QUEUE = 'avatars';
+
+    /** A job still "making" after this long has died with its worker: let the player retry. */
+    private const STALE_AFTER_SECONDS = 900;
 
     public function __construct(private readonly GeminiText $gemini) {}
 
@@ -68,6 +79,22 @@ class PlayerAvatarMaker
      */
     public function makeFromBytes(User $user, string $bytes, string $mime, bool $byAdmin = false): array
     {
+        $ready = $this->prepare($user, $bytes, $mime, $byAdmin);
+        if (! $ready['ok']) {
+            return $ready;
+        }
+
+        return $this->finish($user, $ready['bytes'], $ready['mime']);
+    }
+
+    /**
+     * The quick half, in the request: the rules, the shrink, the face check and the crop. A few
+     * seconds. Returns the photo the image model should get.
+     *
+     * @return array{ok: bool, status?: int, error?: string, bytes?: string, mime?: string, photo?: string, photo_mime?: string}
+     */
+    private function prepare(User $user, string $bytes, string $mime, bool $byAdmin): array
+    {
         if (! $byAdmin && ! $this->enabled()) {
             return ['ok' => false, 'status' => 503, 'error' => 'Avatars are switched off right now. Please try again later.'];
         }
@@ -91,6 +118,9 @@ class PlayerAvatarMaker
             return ['ok' => false, 'status' => 422, 'error' => $problem];
         }
 
+        // The checked photo, before the crop: it becomes the first profile photo.
+        [$photo, $photoMime] = [$bytes, $mime];
+
         // A face that is a small part of a wide photo leaves the AI too few pixels of the
         // face to copy, so it invents one. Hand it the head and shoulders, cut from the
         // full-resolution photo.
@@ -101,6 +131,110 @@ class PlayerAvatarMaker
             }
         }
 
+        return ['ok' => true, 'bytes' => $bytes, 'mime' => $mime, 'photo' => $photo, 'photo_mime' => $photoMime];
+    }
+
+    /**
+     * The player's request: check the photo now (a few seconds), then make the avatar in the
+     * background on the "avatars" queue and push them when it is ready. The web request never
+     * waits on the image model — when ten players set up at once, ten 30–60 s AI calls used to
+     * hold ten of the sixteen PHP workers and time out at nginx's 60 s.
+     *
+     * status: 202 making (also when one is already being made), 422 / 409 / 503 as make().
+     *
+     * @return array{ok: bool, status: int, error?: string}
+     */
+    public function queue(User $user, UploadedFile $photo): array
+    {
+        if ($this->status($user)['status'] === 'making') {
+            return ['ok' => true, 'status' => 202];
+        }
+
+        $ready = $this->prepare(
+            $user,
+            (string) file_get_contents($photo->getRealPath()),
+            $photo->getMimeType() ?: 'image/jpeg',
+            false,
+        );
+        if (! $ready['ok']) {
+            return ['ok' => false, 'status' => $ready['status'] ?? 422, 'error' => $ready['error'] ?? 'Could not use that photo.'];
+        }
+
+        $pid = self::pid($user);
+        $stamp = now()->format('YmdHis') . '-' . strtolower(\Illuminate\Support\Str::random(6));
+
+        // The face photo doubles as the first profile photo — set now, so a new player has a
+        // picture straight away instead of after the AI. A chosen profile photo is kept.
+        if (blank($user->avatar)) {
+            $photoPath = "avatars/{$pid}-{$stamp}." . self::extFor($ready['photo_mime']);
+            Storage::disk('public')->put($photoPath, $ready['photo']);
+            $user->forceFill(['avatar' => '/storage/' . $photoPath])->save();
+        }
+
+        $jobPath = "avatar-jobs/{$pid}-{$stamp}." . self::extFor($ready['mime']);
+        Storage::disk('local')->put($jobPath, $ready['bytes']);
+
+        $this->setStatus($user, 'making');
+        \App\Jobs\MakePlayerAvatar::dispatch($user->id, $jobPath, $ready['mime'])->onQueue(self::QUEUE);
+
+        return ['ok' => true, 'status' => 202];
+    }
+
+    /**
+     * Where this player's avatar stands: making | ready | failed | none, with the error to
+     * show for a failure.
+     *
+     * @return array{status: string, error?: string}
+     */
+    public function status(User $user): array
+    {
+        $s = \Illuminate\Support\Facades\Cache::get(self::statusKey($user));
+        if (is_array($s) && ($s['status'] ?? '') === 'making') {
+            if (now()->timestamp - (int) ($s['at'] ?? 0) < self::STALE_AFTER_SECONDS) {
+                return ['status' => 'making'];
+            }
+            $s = ['status' => 'failed', 'error' => 'We couldn’t make your avatar just now. Please try again.'];
+        }
+        if (filled($user->player_avatar)) {
+            return ['status' => 'ready'];
+        }
+        if (is_array($s) && ($s['status'] ?? '') === 'failed') {
+            return ['status' => 'failed', 'error' => (string) ($s['error'] ?? '')];
+        }
+
+        return ['status' => 'none'];
+    }
+
+    /** making / failed, or null to clear (made). */
+    public function setStatus(User $user, ?string $status, string $error = ''): void
+    {
+        $key = self::statusKey($user);
+        if ($status === null) {
+            \Illuminate\Support\Facades\Cache::forget($key);
+
+            return;
+        }
+        \Illuminate\Support\Facades\Cache::put($key, ['status' => $status, 'error' => $error, 'at' => now()->timestamp], 3600);
+    }
+
+    private static function statusKey(User $user): string
+    {
+        return 'player-avatar-status:' . $user->id;
+    }
+
+    private static function pid(User $user): string
+    {
+        return (string) preg_replace('/[^A-Za-z0-9]/', '', (string) ($user->player_id ?: $user->id));
+    }
+
+    /**
+     * The slow half — the image model and the files. Runs in the queue job (and inline for
+     * /control's admin make). The checked, cropped photo goes in.
+     *
+     * @return array{ok: bool, status?: int, error?: string, player_avatar?: string}
+     */
+    public function finish(User $user, string $bytes, string $mime): array
+    {
         $image = $this->generate($bytes, $mime, $user);
         if ($image === null) {
             return ['ok' => false, 'status' => 503, 'error' => 'We couldn’t make your avatar just now. Please try again in a minute.'];
@@ -109,7 +243,7 @@ class PlayerAvatarMaker
         // A random tail: two makes in the same second must never share a file name, or
         // clearing the old file would delete the new one.
         $stamp = now()->format('YmdHis') . '-' . strtolower(\Illuminate\Support\Str::random(6));
-        $pid = preg_replace('/[^A-Za-z0-9]/', '', (string) ($user->player_id ?: $user->id));
+        $pid = self::pid($user);
 
         $inExt = self::extFor($mime);
         $facePath = "face-photos/{$pid}-{$stamp}.{$inExt}";
@@ -166,7 +300,7 @@ class PlayerAvatarMaker
      *
      * @return array{0: string, 1: string}
      */
-    private static function shrink(string $bytes, string $mime, int $max = 1600): array
+    public static function shrink(string $bytes, string $mime, int $max = 1600): array
     {
         if (! function_exists('imagecreatefromstring')) {
             return [$bytes, $mime];
