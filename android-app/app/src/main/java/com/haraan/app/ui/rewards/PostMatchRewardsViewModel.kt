@@ -29,6 +29,8 @@ data class PostMatchRewardsState(
     /** Claimed rewards' details (codes), fetched on demand. */
     val revealed: Map<Long, RewardItem> = emptyMap(),
     val message: String? = null,
+    /** A "Confirm result" call is in flight. */
+    val confirming: Boolean = false,
 )
 
 class PostMatchRewardsViewModel(app: Application) : AndroidViewModel(app) {
@@ -132,6 +134,24 @@ class PostMatchRewardsViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(animateEntrance = false) }
         val tok = token() ?: return
         viewModelScope.launch { repo.markSeen(tok, matchId) }
+    }
+
+    /** Sign the result for the viewer's side, then reload so the slip and XP update. */
+    fun confirmResult() {
+        val tok = token() ?: return
+        val side = _state.value.data?.competitiveXp?.confirmSide ?: return
+        if (_state.value.confirming) return
+        viewModelScope.launch {
+            _state.update { it.copy(confirming = true) }
+            try {
+                repo.confirmResult(tok, matchId, side)
+                _state.update { it.copy(confirming = false, message = "Result confirmed") }
+                load(firstVisit = false)
+            } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                _state.update { it.copy(confirming = false, message = (e as? RewardsException)?.message ?: "Couldn't confirm the result.") }
+            }
+        }
     }
 
     fun claim(item: RewardItem) {

@@ -102,6 +102,8 @@ data class CompetitiveXp(
     val deadline: String? = null,
     @SerialName("home_confirmed") val homeConfirmed: Boolean = false,
     @SerialName("away_confirmed") val awayConfirmed: Boolean = false,
+    /** "home"/"away" when this viewer can still sign the result for their side, else null. */
+    @SerialName("confirm_side") val confirmSide: String? = null,
     val explanation: String = "",
 )
 

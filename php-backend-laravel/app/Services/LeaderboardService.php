@@ -61,8 +61,8 @@ final class LeaderboardService
         }
 
         $rows = $query
-            ->groupBy('l.player_id', 'u.name', 'u.avatar', 'u.district', 'u.state')
-            ->selectRaw('l.player_id, u.name, u.avatar, u.district, u.state, '
+            ->groupBy('l.player_id', 'u.name', 'u.avatar', 'u.player_avatar', 'u.district', 'u.state')
+            ->selectRaw('l.player_id, u.name, u.avatar, u.player_avatar, u.district, u.state, '
                 . 'SUM(l.xp) as month_xp, COUNT(l.id) as matches')
             ->orderByDesc('month_xp')
             ->orderBy('u.name')
@@ -87,7 +87,7 @@ final class LeaderboardService
             ->orderByDesc('ranked_xp')
             ->orderBy('name')
             ->limit($limit)
-            ->get(['player_id', 'name', 'avatar', 'district', 'state', 'ranked_xp', 'trust_score']);
+            ->get(['player_id', 'name', 'avatar', 'player_avatar', 'district', 'state', 'ranked_xp', 'trust_score']);
 
         return $this->ranked($rows, 'ranked_xp');
     }
@@ -108,6 +108,10 @@ final class LeaderboardService
                 'player_id'   => $r->player_id,
                 'name'        => $r->name,
                 'avatar'      => $r->avatar ?? null,
+                // The AI player-card portrait (null until the player makes one).
+                'player_avatar' => $r->player_avatar ?? null,
+                // The same avatar with its background removed, when it has been cut out.
+                'player_avatar_cut' => ($cut = \App\Services\AvatarCutout::existing($r->player_avatar ?? null)) !== '' ? $cut : null,
                 'district'    => $r->district,
                 'state'       => $r->state,
                 'xp'          => (int) ($r->{$xpKey} ?? 0),

@@ -170,6 +170,12 @@ final class ActionboardXp
 
     public static function meetsRankedTrust(string $trust): bool
     {
+        // /control → XP & trust can let unconfirmed (low-trust) matches onto the boards:
+        // they still earn only the low-trust multiplier and no win/MOM bonus.
+        if (PlatformRules::bool('xp.rank_low_trust')) {
+            return self::trustRank($trust) >= self::trustRank('low');
+        }
+
         return self::trustRank($trust) >= self::trustRank(self::RANKED_MIN_TRUST);
     }
 

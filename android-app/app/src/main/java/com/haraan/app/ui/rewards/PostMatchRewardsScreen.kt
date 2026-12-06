@@ -133,7 +133,11 @@ private fun RewardsBoard(data: MatchRewards, state: PostMatchRewardsState, vm: P
 
             item(key = "xp") {
                 Box(Modifier.padding(horizontal = 16.dp).rise(stage >= 4)) {
-                    XpPanel(ui.xp, ui.verification, countUp = animate && stage >= 4) {
+                    XpPanel(
+                        ui.xp, ui.verification, countUp = animate && stage >= 4,
+                        confirming = state.confirming,
+                        onConfirm = { vm.confirmResult() },
+                    ) {
                         shareText(context, "Confirm our result on Haraan so everyone's XP and rewards unlock.", ui.result.shareUrl, "Remind captains")
                     }
                 }

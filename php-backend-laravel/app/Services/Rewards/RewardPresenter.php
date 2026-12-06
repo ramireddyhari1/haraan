@@ -11,6 +11,7 @@ use App\Models\PlayerMatchStat;
 use App\Models\RewardCode;
 use App\Models\RewardGrant;
 use App\Models\User;
+use App\Services\MatchVerificationService;
 use App\Services\Membership\MemberEntitlements;
 use App\Support\MediaUrl;
 use App\Support\Membership\MemberFeature;
@@ -292,6 +293,10 @@ final class RewardPresenter
                 'deadline' => null, 'explanation' => 'Private matches don’t earn XP.'];
         }
 
+        // The side this viewer may still confirm (null = nothing to sign). Also offered on a
+        // low-trust settled match: both captains confirming raises it to medium trust.
+        $confirmSide = MatchVerificationService::confirmableSideFor($match, $user);
+
         if ($xp !== null && in_array($status, ['settled', 'expired'], true)) {
             return [
                 'state' => 'settled',
@@ -299,6 +304,9 @@ final class RewardPresenter
                 'is_ranked' => (bool) $xp->is_ranked,
                 'trust_level' => $xp->trust_level,
                 'deadline' => null,
+                'home_confirmed' => (bool) $match->home_captain_confirmed,
+                'away_confirmed' => (bool) $match->away_captain_confirmed,
+                'confirm_side' => $confirmSide,
                 'explanation' => $xp->is_ranked ? 'Counts toward the leaderboards.' : 'Counts toward your casual XP.',
             ];
         }
@@ -311,6 +319,7 @@ final class RewardPresenter
             'deadline' => $match->verification_deadline?->toIso8601String(),
             'home_confirmed' => (bool) $match->home_captain_confirmed,
             'away_confirmed' => (bool) $match->away_captain_confirmed,
+            'confirm_side' => $confirmSide,
             'explanation' => 'XP is added once the result is confirmed by both captains (or an organiser). '
                 .'Unconfirmed results settle at low trust when the window closes.',
         ];

@@ -15,6 +15,10 @@ data class LeaderboardRow(
   val playerId: String,
   val name: String,
   val avatar: String?,
+  /** The AI player-card avatar; null until the player makes one. */
+  val playerAvatar: String? = null,
+  /** That avatar with no background (transparent PNG); null until it's been cut out. */
+  val playerAvatarCut: String? = null,
   val district: String?,
   val state: String?,
   val xp: Int,
@@ -72,6 +76,8 @@ class LeaderboardRepository(
             playerId = o.optString("player_id", ""),
             name = o.optString("name", ""),
             avatar = o.optString("avatar", null)?.takeIf { it.isNotBlank() && it != "null" },
+            playerAvatar = o.optString("player_avatar", null)?.takeIf { it.isNotBlank() && it != "null" },
+            playerAvatarCut = o.optString("player_avatar_cut", null)?.takeIf { it.isNotBlank() && it != "null" },
             district = o.optString("district", null)?.takeIf { it.isNotBlank() && it != "null" },
             state = o.optString("state", null)?.takeIf { it.isNotBlank() && it != "null" },
             xp = o.optInt("xp", 0),

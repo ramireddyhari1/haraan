@@ -368,8 +368,11 @@ final class MatchesController extends Controller
         if ($match === null) {
             return response()->json(['error' => 'Match not found'], 404);
         }
-        if ($match->verification_status !== 'pending') {
-            return response()->json(['error' => 'Match is not awaiting verification'], 409);
+        // Pending matches wait for both captains. A match that already settled at LOW trust
+        // (no captain marked → settled on finish, or the window lapsed) can still be raised:
+        // trust only ever goes up, so a late confirmation is safe.
+        if (! MatchVerificationService::canBeConfirmed($match)) {
+            return response()->json(['error' => 'This result is already confirmed.'], 409);
         }
 
         $side = (string) $request->input('side');
@@ -378,14 +381,15 @@ final class MatchesController extends Controller
         }
 
         // A result confirmation is what turns a match into ranked XP, so it has to come from
-        // that side: its captain or vice-captain when the creator marked them, otherwise a
-        // registered player in that side's squad. Nobody confirms for the opposition.
+        // that side (its captain/vice-captain when marked, else a registered squad player).
+        // Nobody confirms for the opposition, and each side signs once.
         if ($match->sideOf($authUser) !== $side) {
             return response()->json(['error' => 'Only a player on that side can confirm its result.'], 403);
         }
-        $leaders = $match->leadersOf($side);
-        if ($leaders !== [] && ! in_array((string) $authUser->player_id, array_map(
-            static fn (array $p): string => (string) ($p['id'] ?? ''), $leaders), true)) {
+        if ($side === 'home' ? $match->home_captain_confirmed : $match->away_captain_confirmed) {
+            return response()->json(['message' => 'Already confirmed', 'data' => $match]);
+        }
+        if (MatchVerificationService::confirmableSideFor($match, $authUser) !== $side) {
             return response()->json(['error' => "Only this side's captain or vice-captain can confirm its result."], 403);
         }
 

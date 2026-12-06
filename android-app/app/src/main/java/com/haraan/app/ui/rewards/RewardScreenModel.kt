@@ -92,7 +92,13 @@ data class XpUi(
     val oppTeam: String = "",
 )
 
-data class VerificationUi(val yourCaptain: Boolean, val opposition: Boolean, val needsOrganiser: Boolean)
+data class VerificationUi(
+    val yourCaptain: Boolean,
+    val opposition: Boolean,
+    val needsOrganiser: Boolean,
+    /** The viewer can sign the result for their side right now. */
+    val canConfirm: Boolean = false,
+)
 
 data class ProgressUi(
     val streakWeeks: Int,
@@ -280,11 +286,15 @@ object RewardScreenMapper {
 
         val lockedOnResult = data.rewards.locked.any { "verification" in it.lockReasons }
         val trustTooLow = data.rewards.locked.any { it.statusReason == "trust_too_low" }
-        val verification = if (xpState == XpState.PENDING || lockedOnResult) {
+        // A settled low-trust match can still be signed (raises it to medium trust), so the
+        // slip also shows whenever the server says this viewer may confirm.
+        val canConfirm = data.competitiveXp.confirmSide != null
+        val verification = if (xpState == XpState.PENDING || lockedOnResult || canConfirm) {
             VerificationUi(
                 yourCaptain = if (side == "away") data.competitiveXp.awayConfirmed else data.competitiveXp.homeConfirmed,
                 opposition = if (side == "away") data.competitiveXp.homeConfirmed else data.competitiveXp.awayConfirmed,
-                needsOrganiser = trustTooLow,
+                needsOrganiser = trustTooLow && !canConfirm,
+                canConfirm = canConfirm,
             )
         } else null
 

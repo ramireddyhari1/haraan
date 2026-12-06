@@ -70,7 +70,14 @@ internal fun Modifier.card(): Modifier =
  * the bonus points. No projected numbers, no status pills.
  */
 @Composable
-internal fun XpPanel(xp: XpUi, verification: VerificationUi?, countUp: Boolean, onRemind: () -> Unit) {
+internal fun XpPanel(
+    xp: XpUi,
+    verification: VerificationUi?,
+    countUp: Boolean,
+    confirming: Boolean = false,
+    onConfirm: () -> Unit = {},
+    onRemind: () -> Unit,
+) {
     Column(Modifier.fillMaxWidth().card().padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Eyebrow("Match XP", modifier = Modifier.weight(1f))
@@ -100,6 +107,22 @@ internal fun XpPanel(xp: XpUi, verification: VerificationUi?, countUp: Boolean, 
         verification?.let {
             Spacer(Modifier.height(18.dp))
             SignOffSlip(it, xp, play = countUp)
+            if (it.canConfirm) {
+                Spacer(Modifier.height(14.dp))
+                ActionButton(
+                    if (confirming) "Confirming…" else "Confirm result",
+                    primary = true,
+                    enabled = !confirming,
+                    onClick = onConfirm,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Both sides confirming makes this a trusted result — it earns more ranked XP.",
+                    color = Board.InkFaint,
+                    fontFamily = PlusJakartaSans,
+                    fontSize = 11.5.sp,
+                )
+            }
             val who = when {
                 it.needsOrganiser -> null
                 it.yourCaptain && !it.opposition -> xp.oppTeam.ifBlank { "the other captain" }

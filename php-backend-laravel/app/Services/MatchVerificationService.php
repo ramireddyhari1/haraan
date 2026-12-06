@@ -75,6 +75,50 @@ final class MatchVerificationService
     }
 
     /**
+     * Whether a captain's confirmation can still change this match: it is waiting in its
+     * window, or it settled/expired at low trust (confirming raises it to medium).
+     * Private and unfinished matches never take confirmations.
+     */
+    public static function canBeConfirmed(LiveMatch $match): bool
+    {
+        if ($match->is_private) {
+            return false;
+        }
+        if ($match->verification_status === 'pending') {
+            return true;
+        }
+
+        return in_array($match->verification_status, ['settled', 'expired'], true)
+            && ActionboardXp::trustRank($match->trust_level ?? 'low') < ActionboardXp::trustRank('medium');
+    }
+
+    /**
+     * The side this user may confirm right now, or null. A confirmation has to come from
+     * that side: its captain or vice-captain when the creator marked them, otherwise a
+     * registered player in that side's squad — and only once per side.
+     */
+    public static function confirmableSideFor(LiveMatch $match, User $user): ?string
+    {
+        if (! self::canBeConfirmed($match)) {
+            return null;
+        }
+        $side = $match->sideOf($user);
+        if (! in_array($side, ['home', 'away'], true)) {
+            return null;
+        }
+        if ($side === 'home' ? $match->home_captain_confirmed : $match->away_captain_confirmed) {
+            return null;
+        }
+        $leaders = $match->leadersOf($side);
+        if ($leaders !== [] && ! in_array((string) $user->player_id, array_map(
+            static fn (array $p): string => (string) ($p['id'] ?? ''), $leaders), true)) {
+            return null;
+        }
+
+        return $side;
+    }
+
+    /**
      * A tournament organizer verifies the result → High trust.
      */
     public static function verifyByOrganizer(LiveMatch $match, User $organizer): LiveMatch
@@ -151,6 +195,28 @@ final class MatchVerificationService
         }
 
         return $overdue->count();
+    }
+
+    /**
+     * Re-check Ranked eligibility for an already-settled match under today's rules and
+     * re-credit its XP (same month, idempotent). Used after the ranking rules change.
+     * Returns true when the match's ranked flag changed.
+     */
+    public static function rerank(LiveMatch $match): bool
+    {
+        if ($match->is_private || ! in_array($match->verification_status, ['settled', 'expired'], true)) {
+            return false;
+        }
+
+        $ranked = self::qualifiesForRanked($match, (string) ($match->trust_level ?? 'low'));
+        if ($ranked === (bool) $match->is_ranked) {
+            return false;
+        }
+
+        $match->update(['is_ranked' => $ranked]);
+        PlayerXpLedgerService::award($match->refresh());
+
+        return true;
     }
 
     /**

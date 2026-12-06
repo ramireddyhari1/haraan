@@ -8765,7 +8765,9 @@ internal data class LeaderboardPlayer(
   val photoUrl: String = "",
   // Stable Player ID (HRN…) from the ranked board. When present, tapping the row opens
   // the player's real profile (loaded by id); demo/seed rows leave this blank.
-  val playerId: String = ""
+  val playerId: String = "",
+  // The AI avatar with no background: drawn bare (no circle) on the leaderboard.
+  val avatarCutUrl: String = "",
 )
 
 @Composable
@@ -8818,23 +8820,44 @@ private fun StatMini(label: String, value: String) {
 
 // Week-over-week rank movement. Demo data has no history, so derive a stable delta
 // from the player so the board reads as "alive / contested" rather than frozen.
+/** The AI player avatar with its background removed, drawn bare and bottom-aligned. */
 @Composable
-private fun RankMovement(seedKey: String) {
-    val mv = remember(seedKey) { (kotlin.math.abs(seedKey.hashCode()) % 7) - 3 }
-    when {
-        mv > 0 -> Row(verticalAlignment = Alignment.CenterVertically) {
-            TrendTriangle(up = true, color = Color(0xFF12824A), size = 6.dp)
-            Spacer(Modifier.width(1.dp))
-            Text("$mv", color = Color(0xFF12824A), fontSize = 8.sp, fontWeight = FontWeight.Bold,
-                style = TextStyle(fontFeatureSettings = "tnum"))
+private fun CutoutAvatar(url: String, name: String, modifier: Modifier = Modifier) {
+    AsyncImage(
+        model = coil.request.ImageRequest.Builder(LocalContext.current).data(url).crossfade(true).build(),
+        contentDescription = name,
+        contentScale = ContentScale.Fit,
+        alignment = Alignment.BottomCenter,
+        modifier = modifier,
+    )
+}
+
+/**
+ * The player's real profile photo; their initials show underneath while it loads and
+ * stay as the face when they have no photo (or it fails to load).
+ */
+@Composable
+private fun LeaderboardAvatarFace(
+    photoUrl: String,
+    initials: String,
+    name: String,
+    initialsSize: androidx.compose.ui.unit.TextUnit,
+) {
+    var loaded by remember(photoUrl) { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (!loaded) {
+            Text(initials, fontSize = initialsSize, fontWeight = FontWeight.ExtraBold, color = Color.White)
         }
-        mv < 0 -> Row(verticalAlignment = Alignment.CenterVertically) {
-            TrendTriangle(up = false, color = Color(0xFFD23F57), size = 6.dp)
-            Spacer(Modifier.width(1.dp))
-            Text("${-mv}", color = Color(0xFFD23F57), fontSize = 8.sp, fontWeight = FontWeight.Bold,
-                style = TextStyle(fontFeatureSettings = "tnum"))
+        if (photoUrl.isNotBlank()) {
+            AsyncImage(
+                model = coil.request.ImageRequest.Builder(LocalContext.current)
+                    .data(photoUrl).crossfade(true).build(),
+                contentDescription = name,
+                contentScale = ContentScale.Crop,
+                onSuccess = { loaded = true },
+                modifier = Modifier.matchParentSize().clip(CircleShape),
+            )
         }
-        else -> Text("–", color = T.Text3, fontSize = 9.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -8847,7 +8870,7 @@ private fun LeaderboardRowContent(player: LeaderboardPlayer, onClick: () -> Unit
         .padding(horizontal = 12.dp, vertical = 13.dp),
       verticalAlignment = Alignment.CenterVertically
     ) {
-      // 1. Rank number + week-over-week movement
+      // 1. Rank number (no movement arrow until the server keeps last month's rank)
       Column(
         modifier = Modifier.width(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -8860,8 +8883,6 @@ private fun LeaderboardRowContent(player: LeaderboardPlayer, onClick: () -> Unit
           textAlign = TextAlign.Center,
           style = TextStyle(fontFeatureSettings = "tnum"),
         )
-        Spacer(Modifier.height(2.dp))
-        RankMovement(player.name + player.rank)
       }
 
       Spacer(modifier = Modifier.width(12.dp))
@@ -8875,22 +8896,22 @@ private fun LeaderboardRowContent(player: LeaderboardPlayer, onClick: () -> Unit
         .joinToString("")
         .uppercase()
       
-      Box(
-        modifier = Modifier
-          .size(42.dp)
-          .shadow(3.dp, CircleShape, ambientColor = Color(0x18000000), spotColor = Color(0x20000000))
-          .clip(CircleShape)
-          .background(avatarBgColor)
-          // Subtle brand ring echoes the medal rings on the podium avatars.
-          .border(2.dp, Color(0xFF2563EB).copy(alpha = 0.16f), CircleShape),
-        contentAlignment = Alignment.Center
-      ) {
-        Text(
-          text = initials,
-          fontSize = 12.5.sp,
-          fontWeight = FontWeight.Bold,
-          color = Color.White
-        )
+      if (player.avatarCutUrl.isNotBlank()) {
+        // The player-card avatar stands on its own — no circle, like a team sheet.
+        CutoutAvatar(player.avatarCutUrl, player.name, Modifier.size(52.dp))
+      } else {
+        Box(
+          modifier = Modifier
+            .size(42.dp)
+            .shadow(3.dp, CircleShape, ambientColor = Color(0x18000000), spotColor = Color(0x20000000))
+            .clip(CircleShape)
+            .background(avatarBgColor)
+            // Subtle brand ring echoes the medal rings on the podium avatars.
+            .border(2.dp, Color(0xFF2563EB).copy(alpha = 0.16f), CircleShape),
+          contentAlignment = Alignment.Center
+        ) {
+          LeaderboardAvatarFace(player.photoUrl, initials, player.name, 12.5.sp)
+        }
       }
 
       Spacer(modifier = Modifier.width(12.dp))
@@ -9058,9 +9079,12 @@ private fun PodiumSlot(
         }
         Spacer(Modifier.height(4.dp))
 
-        // Avatar with a medal coin badge sitting on its lower edge.
+        // Avatar with a medal coin badge sitting on its lower edge. The player-card cut-out
+        // stands bare (no circle); without one, the round face as before.
         Box(contentAlignment = Alignment.BottomEnd) {
-            Box(
+            if (player.avatarCutUrl.isNotBlank()) {
+                CutoutAvatar(player.avatarCutUrl, player.name, Modifier.size(avSize))
+            } else Box(
                 modifier = Modifier
                     .size(avSize)
                     .shadow(6.dp, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x28000000))
@@ -9069,7 +9093,7 @@ private fun PodiumSlot(
                     .border(if (isFirst) 3.dp else 2.5.dp, medal?.rim ?: Color(0xFF94A3B8), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(initials, fontSize = (avSize.value * 0.265f).sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                LeaderboardAvatarFace(player.photoUrl, initials, player.name, (avSize.value * 0.265f).sp)
             }
             if (medal != null) {
                 Box(
@@ -9227,7 +9251,7 @@ private fun LeaderboardPodium(
           PodiumSlot(
             player = second,
             pedestalH = 64.dp,
-            avSize = 48.dp,
+            avSize = 84.dp,
             isFirst = false,
             modifier = Modifier.weight(1f),
             onClick = { onPlayerClick(second) },
@@ -9240,7 +9264,7 @@ private fun LeaderboardPodium(
           PodiumSlot(
             player = first,
             pedestalH = 90.dp,
-            avSize = 62.dp,
+            avSize = 112.dp,
             isFirst = true,
             modifier = Modifier.weight(1f),
             onClick = { onPlayerClick(first) },
@@ -9253,7 +9277,7 @@ private fun LeaderboardPodium(
           PodiumSlot(
             player = third,
             pedestalH = 48.dp,
-            avSize = 48.dp,
+            avSize = 84.dp,
             isFirst = false,
             modifier = Modifier.weight(1f),
             onClick = { onPlayerClick(third) },
@@ -9636,12 +9660,17 @@ private fun CrexLeaderboardSection(
         .map { row ->
           LeaderboardPlayer(
             name = row.name,
-            team = if (isStateBoard) (row.district ?: "") else (row.state ?: location.orEmpty()),
+            // Each row names the player's district — on the District tab that's this
+            // district (showing the state there read as the State tab's data).
+            team = row.district ?: if (isStateBoard) "" else location.orEmpty(),
             primaryStat = "${row.xp} XP",
             secondaryStat = if (row.matches > 0) "${row.matches} matches" else "",
             rank = row.rank,
-            photoUrl = com.haraan.app.data.ApiConfig.mediaUrl(row.avatar) ?: "",
+            // The board shows the AI player avatar, never the profile photo; initials until
+            // the player has made one.
+            photoUrl = com.haraan.app.data.ApiConfig.mediaUrl(row.playerAvatar) ?: "",
             playerId = row.playerId,
+            avatarCutUrl = com.haraan.app.data.ApiConfig.mediaUrl(row.playerAvatarCut) ?: "",
           )
         }
         .ifEmpty { null }

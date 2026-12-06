@@ -40,6 +40,9 @@ final class PlayerXpLedgerService
 
         // Players whose totals we must recompute (include any previously credited).
         $previously = MatchXpLedger::where('match_id', $match->id)->pluck('player_id')->all();
+        // A re-award (late confirmation, re-ranking) keeps the match in the month it was first
+        // credited, so a November game raised in December doesn't jump boards.
+        $firstAwardedAt = MatchXpLedger::where('match_id', $match->id)->min('awarded_at');
 
         // Idempotency: wipe prior rows for this match before recomputing.
         MatchXpLedger::where('match_id', $match->id)->delete();
@@ -48,7 +51,7 @@ final class PlayerXpLedgerService
         $trustMult  = ActionboardXp::trustMultiplier($trust);
         $bonusOK    = ActionboardXp::trustRank($trust) >= ActionboardXp::trustRank(ActionboardXp::RANKED_MIN_TRUST);
         $isRanked   = (bool) $match->is_ranked;
-        $awardedAt  = Carbon::now();
+        $awardedAt  = $firstAwardedAt !== null ? Carbon::parse($firstAwardedAt) : Carbon::now();
         $month      = $awardedAt->format('Y-m');
 
         $sides = [

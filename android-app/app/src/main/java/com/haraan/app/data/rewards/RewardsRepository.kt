@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.serialization.json.Json
 import retrofit2.HttpException
+import retrofit2.http.Field
+import retrofit2.http.FormUrlEncoded
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
@@ -20,6 +22,10 @@ interface RewardsApi {
 
     @POST("api/matches/{id}/rewards/seen")
     suspend fun seen(@Header("Authorization") auth: String, @Path("id") matchId: String)
+
+    @FormUrlEncoded
+    @POST("api/matches/{id}/confirm")
+    suspend fun confirmResult(@Header("Authorization") auth: String, @Path("id") matchId: String, @Field("side") side: String)
 
     @POST("api/rewards/{id}/claim")
     suspend fun claim(@Header("Authorization") auth: String, @Path("id") grantId: Long): RewardsEnvelope<RewardItem>
@@ -49,6 +55,11 @@ class RewardsRepository(
 
     suspend fun markSeen(token: String, matchId: String) {
         runCatching { api.seen(bearer(token), matchId) }
+    }
+
+    /** Sign this match's result for [side] — both sides signing raises it to medium trust. */
+    suspend fun confirmResult(token: String, matchId: String, side: String) {
+        call { api.confirmResult(bearer(token), matchId, side) }
     }
 
     suspend fun claim(token: String, grantId: Long): RewardItem = call { api.claim(bearer(token), grantId).data }
