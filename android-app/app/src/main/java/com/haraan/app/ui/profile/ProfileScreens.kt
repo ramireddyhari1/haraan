@@ -1270,16 +1270,6 @@ private fun ProfileContent(
             )
         }
 
-        // The main sport's own headline figures — runs/average/wickets for a cricketer,
-        // goals/assists for a footballer — straight under the identity, not three taps
-        // away. Only once they have played it: a row of zeros says nothing about anyone.
-        mainSportRecord(p)?.takeIf { it.matches > 0 && mainSportFigures(it).isNotEmpty() }?.let { rec ->
-            item {
-                Spacer(Modifier.height(18.dp))
-                MainSportFigures(rec, onOpenRecord = if (showTabs) ({ selectedTab = TAB_STATS }) else null)
-            }
-        }
-
         if (!showTabs) {
             // One purposeful card instead of a rank that says "Unranked", a stat strip
             // of zeros, an XP card at 0 and an empty match list.
@@ -2776,62 +2766,6 @@ private fun ProfileLoadingHeader(preview: ProfilePreview) {
                 Modifier.fillMaxWidth().height(46.dp).graphicsLayer { alpha = a }
                     .clip(RoundedCornerShape(12.dp)).background(Track),
             )
-        }
-    }
-}
-
-/**
- * The figures worth putting on the front: the sport's headline MINUS matches (already in
- * the header and in this row's own caption), and nothing at all when every figure is
- * still zero — "0 runs · 0 wickets" under a player's name reads as a verdict, not a stat.
- */
-private fun mainSportFigures(rec: com.haraan.app.data.SportRecord): List<com.haraan.app.data.CareerFigure> {
-    val figs = rec.headline.filterNot { it.label.equals("Matches", ignoreCase = true) }.take(3)
-    val empty = setOf("", "0", "-", "—", "0.0", "0.00", "0/0")
-    return if (figs.all { it.value.trim() in empty }) emptyList() else figs
-}
-
-/**
- * The headline of the player's main sport, as the server leads it (cricket: runs,
- * average, wickets; football: goals, assists …). No box — the numbers sit on the page's
- * left margin like the counts above them, with one quiet line saying what they are.
- */
-@Composable
-private fun MainSportFigures(rec: com.haraan.app.data.SportRecord, onOpenRecord: (() -> Unit)?) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .then(if (onOpenRecord != null) Modifier.pressable(haptic = Feel.SELECT) { onOpenRecord() } else Modifier)
-            .padding(vertical = 2.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "${rec.label.uppercase()} RECORD  ·  ${rec.matches} ${if (rec.matches == 1) "MATCH" else "MATCHES"}",
-                color = Text3, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp,
-                modifier = Modifier.weight(1f),
-            )
-            if (onOpenRecord != null) {
-                Text("Full record", color = BlueBright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                Icon(Icons.Default.ChevronRight, null, tint = BlueBright, modifier = Modifier.size(16.dp))
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth()) {
-            mainSportFigures(rec).forEach { f ->
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        f.value, color = Text1, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = (-0.5).sp, maxLines = 1,
-                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        f.label.uppercase(), color = Text3, fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
         }
     }
 }
