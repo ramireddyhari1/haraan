@@ -156,6 +156,19 @@ class LiveMatch extends Model
     }
 
     /**
+     * Over for scoring: finished (stamped or by its result line) or abandoned. A cricket
+     * match keeps its RESULT in `status` ("RB won by 1 wicket"), never "completed", so a
+     * bare `status === 'completed'` check let a finished match be scored again — and the
+     * first ball re-sent "start", wiping the innings and counting from zero.
+     */
+    public function scoringLocked(): bool
+    {
+        return $this->isFinished()
+            || self::statusMeansFinished($this->status)
+            || strtolower(trim((string) $this->status)) === 'abandoned';
+    }
+
+    /**
      * Does a status string describe a finished match — "Completed", or a result line such as
      * "KDW won by 3 wickets" / "Match tied"?
      */

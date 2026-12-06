@@ -577,7 +577,7 @@ class LiveMatchController extends Controller
         // that has already been frozen and (once settled) paid out XP against.
         $canScore = $viewer !== null
             && (int) $match->user_id === (int) $viewer->id
-            && strtolower((string) $match->status) !== 'completed';
+            && ! $match->scoringLocked();
 
         // Why scoring would be REFUSED even though this is the viewer's own match.
         //

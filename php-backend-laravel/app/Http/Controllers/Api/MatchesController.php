@@ -864,8 +864,9 @@ final class MatchesController extends Controller
         }
 
         $status = strtolower((string) $match->status);
-        if ($status === 'completed' && (string) $request->input('type') !== 'undo') {
-            return response()->json(['error' => 'Match is completed and locked.'], 422);
+        // Only undo may touch a finished match (taking back the winning ball reopens it).
+        if ($match->scoringLocked() && (string) $request->input('type') !== 'undo') {
+            return response()->json(['error' => 'This match has finished. Its score is locked.'], 422);
         }
         $wasFinished = $match->isFinished();
 

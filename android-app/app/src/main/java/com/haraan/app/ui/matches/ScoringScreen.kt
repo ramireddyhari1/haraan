@@ -42,6 +42,8 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SportsBaseball
 import androidx.compose.material.icons.outlined.SportsCricket
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -226,6 +228,29 @@ fun ScoringScreen(
     if (data == null) {
         Box(Modifier.fillMaxSize().background(ScDark), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = ScTeal)
+        }
+        return
+    }
+
+    // A finished match is locked. The scorer used to open on it anyway: `isLive` is false
+    // once it ends, so the first ball re-sent "start" and wiped the innings to zero. The
+    // server refuses that now too; here the scorer simply never opens on it.
+    if (!data.canScore) {
+        Column(
+            Modifier.fillMaxSize().background(ScDark).padding(32.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("This match has finished", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Its score is locked, so nothing can be added or changed.",
+                color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp, textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(20.dp))
+            Button(onClick = onBack, colors = ButtonDefaults.buttonColors(containerColor = ScTeal)) {
+                Text("Back to match", color = ScDark, fontWeight = FontWeight.Bold)
+            }
         }
         return
     }
