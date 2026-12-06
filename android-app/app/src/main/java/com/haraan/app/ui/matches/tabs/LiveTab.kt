@@ -1,5 +1,6 @@
 package com.haraan.app.ui.matches.tabs
 
+import com.haraan.app.ui.matches.opensPlayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -245,7 +246,9 @@ private fun OverLogRow(over: OverLogEntry) {
             .height(IntrinsicSize.Min)
             .clip(RoundedCornerShape(14.dp))
             .background(CrexColors.Surface)
-            .border(1.dp, CrexColors.Border, RoundedCornerShape(14.dp)),
+            .border(1.dp, CrexColors.Border, RoundedCornerShape(14.dp))
+            // The over belongs to its bowler: tapping it opens theirs.
+            .opensPlayer(over.bowler),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.width(70.dp).padding(start = 14.dp, top = 12.dp, bottom = 12.dp)) {
@@ -416,7 +419,7 @@ private fun LiveActionCard(state: MatchUiState) {
         Spacer(Modifier.height(14.dp))
 
         // Bowler
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(modifier = Modifier.fillMaxWidth().opensPlayer(state.bowler), verticalAlignment = Alignment.CenterVertically) {
             if (state.bowler.isNotBlank()) {
                 LiveAvatar(liveAvatarFor(state, state.bowler), state.bowler)
                 Spacer(Modifier.width(10.dp))
@@ -453,7 +456,7 @@ private fun LiveActionCard(state: MatchUiState) {
 @Composable
 private fun BatterLine(name: String, stats: BatterStats?, isStriker: Boolean, avatar: String = "") {
     val sr = if (stats != null && stats.balls > 0) String.format("%.1f", stats.runs.toFloat() / stats.balls * 100) else "0.0"
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier = Modifier.fillMaxWidth().opensPlayer(name), verticalAlignment = Alignment.CenterVertically) {
         Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             LiveAvatar(avatar, name)
             Text(

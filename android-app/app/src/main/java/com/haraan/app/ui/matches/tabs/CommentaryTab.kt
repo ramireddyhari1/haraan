@@ -1,5 +1,6 @@
 package com.haraan.app.ui.matches.tabs
 
+import com.haraan.app.ui.matches.opensPlayer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -150,7 +151,7 @@ private fun PlayerFace(
     val tier = memberTierOf(name, playerId)
     Box(
         // A member's own frame replaces the plain ring — two rings would fight.
-        modifier = Modifier.memberFrame(tier).size(size).clip(CircleShape)
+        modifier = Modifier.opensPlayer(name).memberFrame(tier).size(size).clip(CircleShape)
             .background(if (tier.isMember) faceBg else ring),
         contentAlignment = Alignment.Center
     ) {
@@ -447,6 +448,7 @@ private fun WicketBanner(line: CommentaryLine, state: MatchUiState) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .opensPlayer(batterName)
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .premiumCardShadow(radius = 18.dp, ambient = 10.dp, contact = 2.dp)
             .clip(shape)
@@ -806,6 +808,7 @@ private fun NewBatterRow(line: CommentaryLine) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .opensPlayer(name)
             .background(CrexColors.Surface)
             .drawBehind { drawLine(color = CrexColors.Border, start = Offset(0f, size.height), end = Offset(size.width, size.height), strokeWidth = 1.dp.toPx()) }
             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -906,6 +909,7 @@ fun BatterRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .opensPlayer(name)
             .drawBehind { drawLine(color = CrexColors.Border, start = Offset(0f, size.height), end = Offset(size.width, size.height), strokeWidth = 1.dp.toPx()) }
             .padding(horizontal = 16.dp, vertical = 16.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -971,6 +975,7 @@ fun BowlerRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .opensPlayer(name)
             .drawBehind { drawLine(color = CrexColors.Border, start = Offset(0f, size.height), end = Offset(size.width, size.height), strokeWidth = 1.dp.toPx()) }
             .padding(horizontal = 16.dp, vertical = 16.dp),
         horizontalArrangement = Arrangement.SpaceBetween,

@@ -1,5 +1,6 @@
 package com.haraan.app.ui.matches.tabs
 
+import com.haraan.app.ui.matches.opensPlayer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -198,7 +199,7 @@ private fun BattingSection(card: InningsCard) {
 @Composable
 private fun ScorecardBatterRow(b: ScorecardBatter) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth().opensPlayer(b.name).padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -242,7 +243,7 @@ private fun BowlingSection(card: InningsCard) {
         }
         card.bowlers.forEachIndexed { index, bw ->
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().opensPlayer(bw.name).padding(horizontal = 10.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(bw.name, color = CrexColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -276,6 +277,7 @@ private fun FallOfWicketsSection(card: InningsCard) {
                 Column(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
+                        .opensPlayer(f.batter)
                         .background(CrexColors.AccentRed.copy(alpha = 0.06f))
                         .border(1.dp, CrexColors.AccentRed.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
                         .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -318,7 +320,7 @@ private fun LazyListScope.rosterFallback(state: MatchUiState) {
 @Composable
 private fun RosterRow(member: SquadMember) {
     val isGuest = member.isGuest || member.id.isBlank()
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier = Modifier.fillMaxWidth().opensPlayer(member.name), verticalAlignment = Alignment.CenterVertically) {
         Text(member.name, color = CrexColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
         if (isGuest) {
             Box(Modifier.clip(RoundedCornerShape(5.dp)).background(CrexColors.Border).padding(horizontal = 6.dp, vertical = 1.dp)) {

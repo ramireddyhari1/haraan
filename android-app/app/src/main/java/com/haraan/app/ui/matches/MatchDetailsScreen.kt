@@ -336,6 +336,12 @@ fun MatchDetailsScreen(
                         ) { page ->
                             // Every face on every tab can ask who wears a Pro / Hero frame.
                             com.haraan.app.ui.membership.ProvideMatchMemberTiers(state.data.homeSquad + state.data.awaySquad) {
+                              // Any player named on any tab opens their profile (PlayerLink.kt).
+                              val squadForLinks = state.data.homeSquad + state.data.awaySquad
+                              val playerLink = androidx.compose.runtime.remember(squadForLinks) {
+                                  PlayerLink(squadForLinks) { openPlayer = it }
+                              }
+                              androidx.compose.runtime.CompositionLocalProvider(LocalPlayerLink provides playerLink) {
                                 when (page) {
                                     0 -> InfoTab(state = state.data)
                                     1 -> CommentaryTab(state = state.data)
@@ -345,6 +351,7 @@ fun MatchDetailsScreen(
                                     5 -> InsightsTab(matchId = matchId, state = state.data)
                                     6 -> SquadsTab(state = state.data, onOpenPlayer = { openPlayer = it })
                                 }
+                              }
                             }
                         }
                     }

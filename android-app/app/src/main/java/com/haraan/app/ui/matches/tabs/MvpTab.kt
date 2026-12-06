@@ -1,5 +1,6 @@
 package com.haraan.app.ui.matches.tabs
 
+import com.haraan.app.ui.matches.opensPlayer
 import com.haraan.app.ui.membership.MemberTierChip
 import com.haraan.app.ui.membership.memberFrame
 import com.haraan.app.ui.membership.memberTierOf
@@ -175,6 +176,7 @@ private fun MvpHero(
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .opensPlayer(p.name)
             .clip(RoundedCornerShape(22.dp))
             .background(CrexColors.Surface)
             .border(1.dp, accent.copy(alpha = 0.22f), RoundedCornerShape(22.dp))
@@ -493,6 +495,7 @@ private fun MvpRow(state: MatchUiState, player: MvpPlayer, rank: Int, fraction: 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .opensPlayer(player.name)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -596,6 +599,7 @@ private fun PlayerPortrait(
 ) {
     Box(
         modifier = Modifier
+            .opensPlayer(name)
             .size(width = width, height = height)
             .clip(RoundedCornerShape(14.dp))
             .background(
@@ -666,6 +670,7 @@ private fun AwardPhotoPanel(
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .opensPlayer(name)
             .height(height)
             .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
             .background(accent.copy(alpha = 0.22f))
@@ -971,6 +976,7 @@ private fun PlayerFace(
 
     Box(
         modifier = Modifier
+            .opensPlayer(name)
             .memberFrame(tier)
             .size(size)
             .clip(CircleShape)

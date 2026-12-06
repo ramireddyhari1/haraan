@@ -1,5 +1,6 @@
 package com.haraan.app.ui.matches.tabs
 
+import com.haraan.app.ui.matches.opensPlayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -131,7 +132,7 @@ private fun SquadCard(teamName: String, squad: List<SquadMember>) {
 
 @Composable
 private fun SquadMemberCell(m: SquadMember, modifier: Modifier = Modifier) {
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier = modifier.opensPlayer(m.name), verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier.size(26.dp).clip(CircleShape).background(CrexColors.Background).border(1.dp, CrexColors.Border, CircleShape),
             contentAlignment = Alignment.Center
