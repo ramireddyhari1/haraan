@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -123,6 +124,12 @@ fun HaraanPullRefreshBox(
     ball: PullBall = PullBall.Cricket,
     /** True when the last refresh failed (old content kept); the result line says so. */
     lastFailed: Boolean = false,
+    /**
+     * The colour of the screen's top band, when it is dark (the profile's navy). The gap the
+     * pull opens is filled with it so the band stretches instead of tearing to white, and the
+     * H and its words turn white to read on it. Null: the page's own light background.
+     */
+    backdrop: Color? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val state = rememberPullToRefreshState()
@@ -193,6 +200,14 @@ fun HaraanPullRefreshBox(
         val pull = state.distanceFraction.coerceIn(0f, 1.5f)
         val drop = maxOf(pull, held)
 
+        if (backdrop != null && drop > 0.01f) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(with(density) { (drop * holdPx).toDp() } + 2.dp)
+                    .background(backdrop),
+            )
+        }
         Box(
             Modifier
                 .fillMaxSize()
@@ -274,7 +289,7 @@ fun HaraanPullRefreshBox(
 
                     // ── The H, three pieces.
                     val (stroke, stemL, stemR) = pieces
-                    val blue = Blue.copy(alpha = alpha)
+                    val blue = (if (backdrop != null) Color.White else Blue).copy(alpha = alpha)
                     fun piece(p: Path, dx: Float, dy: Float) {
                         translate(left - MARK_X0 * k + dx, markTop - MARK_Y0 * k + dy) {
                             scale(k, k, pivot = Offset.Zero) { drawPath(p, blue) }
@@ -289,7 +304,7 @@ fun HaraanPullRefreshBox(
                     // ── Thread while pulling.
                     if (threadAlpha > 0.01f) {
                         drawLine(
-                            Ink.copy(alpha = 0.30f * threadAlpha),
+                            (if (backdrop != null) Color.White else Ink).copy(alpha = 0.30f * threadAlpha),
                             Offset(bx, -size.height), Offset(bx, by - r), 1.dp.toPx(),
                         )
                     }
@@ -312,7 +327,7 @@ fun HaraanPullRefreshBox(
                 }
                 Text(
                     label,
-                    color = if (settling && lastFailed) Warn else Muted,
+                    color = if (settling && lastFailed) Warn else if (backdrop != null) Color.White.copy(alpha = 0.75f) else Muted,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center,

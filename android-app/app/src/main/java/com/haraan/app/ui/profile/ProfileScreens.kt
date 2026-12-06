@@ -1184,6 +1184,8 @@ private fun ProfileContent(
         onRefresh = onRefresh,
         ball = com.haraan.app.ui.components.pullBallFor(p.careerBook?.primary ?: p.sportCareer?.sport),
         lastFailed = refreshFailed,
+        // The navy band stretches down with the pull instead of tearing open to white.
+        backdrop = ProfileBandColor,
         modifier = Modifier.fillMaxSize(),
     ) {
     val played = hasAnyHistory(p)
