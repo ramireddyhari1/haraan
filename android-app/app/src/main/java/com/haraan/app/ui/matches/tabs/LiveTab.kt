@@ -424,7 +424,16 @@ private fun LiveActionCard(state: MatchUiState) {
                 LiveAvatar(liveAvatarFor(state, state.bowler), state.bowler)
                 Spacer(Modifier.width(10.dp))
             }
-            Text("BOWLER", color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+            Column(Modifier.weight(1f)) {
+                Text("BOWLER", color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                if (state.bowler.isNotBlank()) {
+                    val bt = com.haraan.app.ui.membership.memberTierOf(state.bowler)
+                    if (bt.isMember) {
+                        Spacer(Modifier.height(4.dp))
+                        com.haraan.app.ui.membership.MemberTierChip(bt, compact = true)
+                    }
+                }
+            }
             val figures = state.bowlerStats?.let { "${it.wickets}-${it.runs} (${it.overs})" } ?: ""
             Text(
                 buildAnnotatedString {
@@ -463,8 +472,12 @@ private fun BatterLine(name: String, stats: BatterStats?, isStriker: Boolean, av
                 name + if (isStriker) "*" else "",
                 color = if (isStriker) CrexColors.AccentGreen else CrexColors.TextPrimary,
                 fontSize = 14.sp,
-                fontWeight = if (isStriker) FontWeight.Bold else FontWeight.SemiBold
+                fontWeight = if (isStriker) FontWeight.Bold else FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
+            com.haraan.app.ui.membership.MemberTierChip(com.haraan.app.ui.membership.memberTierOf(name), compact = true)
         }
         Text(
             stats?.let { "${it.runs} (${it.balls})" } ?: "0 (0)",
@@ -528,7 +541,7 @@ private fun liveAvatarFor(state: MatchUiState, name: String): String {
 
 /**
  * Their AI avatar, big and cut out on the white card: no ring, no circle, no background.
- * With none, the default Haraan player picture (white background, so it sits the same way).
+ * With none, a face-less head in the same blue polo (no background, so it sits the same way).
  */
 @Composable
 private fun LiveAvatar(avatar: String, name: String, size: androidx.compose.ui.unit.Dp = 56.dp) {
@@ -538,7 +551,7 @@ private fun LiveAvatar(avatar: String, name: String, size: androidx.compose.ui.u
         AsyncImage(model = url, contentDescription = name, contentScale = ContentScale.Fit, modifier = mod)
     } else {
         Image(
-            painter = painterResource(id = R.drawable.ic_default_player_avatar),
+            painter = painterResource(id = R.drawable.ic_player_avatar_blank),
             contentDescription = name, contentScale = ContentScale.Fit, modifier = mod,
         )
     }

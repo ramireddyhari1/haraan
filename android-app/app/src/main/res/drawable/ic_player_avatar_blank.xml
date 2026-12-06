@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A player with no AI avatar yet: a plain face-less head in the same blue Haraan polo
+     the AI avatars wear, on no background, so it sits on the white live card like them. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="200dp"
+    android:height="200dp"
+    android:viewportWidth="200"
+    android:viewportHeight="200">
+    <!-- neck -->
+    <path android:fillColor="#B6C2D1" android:pathData="M84,104 L116,104 L116,142 L84,142 Z" />
+    <!-- ears -->
+    <path android:fillColor="#C3CEDB" android:pathData="M60,82 a6,10 0 1,0 12,0 a6,10 0 1,0 -12,0 Z" />
+    <path android:fillColor="#C3CEDB" android:pathData="M128,82 a6,10 0 1,0 12,0 a6,10 0 1,0 -12,0 Z" />
+    <!-- head -->
+    <path android:fillColor="#CFD8E3" android:pathData="M66,78 a34,40 0 1,0 68,0 a34,40 0 1,0 -68,0 Z" />
+    <!-- hair -->
+    <path android:fillColor="#94A3B8" android:pathData="M65,76 C64,48 81,34 100,34 C119,34 136,48 135,76 C127,62 113,55 100,55 C87,55 73,62 65,76 Z" />
+    <!-- polo -->
+    <path android:fillColor="#1D4ED8" android:pathData="M26,200 C26,160 44,140 84,131 L100,150 L116,131 C156,140 174,160 174,200 Z" />
+    <path android:fillColor="#1E40AF" android:pathData="M26,200 C26,170 36,152 56,142 C50,160 48,180 50,200 Z" />
+    <path android:fillColor="#1E40AF" android:pathData="M174,200 C174,170 164,152 144,142 C150,160 152,180 150,200 Z" />
+    <!-- placket -->
+    <path android:fillColor="#1E3A8A" android:pathData="M98,150 L102,150 L102,182 L98,182 Z" />
+    <!-- dark collar -->
+    <path android:fillColor="#0F172A" android:pathData="M84,131 L100,150 L91,162 L76,138 Z" />
+    <path android:fillColor="#0F172A" android:pathData="M116,131 L100,150 L109,162 L124,138 Z" />
+    <!-- H mark -->
+    <path android:fillColor="#FFFFFF" android:pathData="M128,166 h4 v16 h-4 Z M138,166 h4 v16 h-4 Z M132,172 h6 v4 h-6 Z" />
+</vector>
