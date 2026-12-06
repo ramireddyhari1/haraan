@@ -3199,7 +3199,15 @@ private fun RecentMatchRow(m: RecentMatch) {
                 team2Logo = card.team2Logo.ifBlank { card.team2Emblem },
                 score2 = card.score2,
                 overs2 = card.overs2,
-                statusLine = if (card.isLive) "LIVE" else if (m.won) "WON" else "RESULT",
+                // The match's own result line, as the feed shows it ("Babu Bulls won · ended
+                // early"). A bare "Completed" (or nothing) says no more than WON / RESULT.
+                statusLine = when {
+                    card.isLive -> "LIVE"
+                    card.status.isNotBlank() && card.status.trim().lowercase() !in
+                        setOf("completed", "finished", "live", "scheduled", "upcoming") -> card.status.trim()
+                    m.won -> "WON"
+                    else -> "RESULT"
+                },
                 statusSub = card.competition,
                 sport = card.sport,
                 isLive = card.isLive,

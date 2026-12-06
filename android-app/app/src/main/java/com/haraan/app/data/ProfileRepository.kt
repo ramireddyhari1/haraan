@@ -32,6 +32,8 @@ data class MatchCard(
   val venue: String,
   val district: String,
   val locality: String,
+  /** The match's status: its result line once it ends ("Babu Bulls won · ended early"). */
+  val status: String = "",
 )
 
 /** The feed-shaped scoreboard card the server attaches to a profile's match rows. */
@@ -53,6 +55,7 @@ internal fun parseMatchCard(c: JSONObject): MatchCard = MatchCard(
   venue = c.optString("venue"),
   district = c.optString("district"),
   locality = c.optString("locality"),
+  status = c.optString("status"),
 )
 
 data class RecentMatch(
