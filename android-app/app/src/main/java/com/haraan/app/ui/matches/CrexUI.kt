@@ -293,7 +293,10 @@ private fun FieldingLine(name: String, logo: String, score: String) {
 private fun overBallInk(b: String): Color = when {
     b == "4" -> CrexColors.AccentBlue
     b == "6" -> Color(0xFF15803D)
+    // "WD" / "WD+1" start with W too — a wide is an extra, not a wicket.
+    b.uppercase().startsWith("WD") -> Color(0xFFB45309)
     b.startsWith("W") -> CrexColors.WicketBall
+    b.any { it.isLetter() } -> Color(0xFFB45309)
     b == "•" || b == "0" -> Color(0xFF94A3B8)
     else -> Color(0xFF0F172A)
 }
@@ -316,16 +319,21 @@ private fun ThisOverStrip(balls: List<String>) {
                     Box(Modifier.size(22.dp).border(1.dp, HeroInk.copy(alpha = 0.28f), CircleShape))
                 } else {
                     val ink = overBallInk(b)
-                    val boundary = b == "4" || b == "6" || b.startsWith("W")
+                    val boundary = b == "4" || b == "6" || (b.startsWith("W") && !b.uppercase().startsWith("WD"))
+                    // "WD+1" won't fit a 22dp disc: a one-line pill instead.
+                    val wide = b.length > 2
+                    val shape = if (wide) androidx.compose.foundation.shape.RoundedCornerShape(11.dp) else CircleShape
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
+                            .defaultMinSize(minWidth = 22.dp)
+                            .height(22.dp)
+                            .clip(shape)
                             .background(Color.White)
-                            .border(if (boundary) 1.5.dp else 1.dp, if (boundary) ink else HeroHairline, CircleShape),
+                            .border(if (boundary) 1.5.dp else 1.dp, if (boundary) ink else HeroHairline, shape)
+                            .padding(horizontal = if (wide) 5.dp else 0.dp),
                     ) {
-                        Text(b, color = ink, fontSize = if (b.length > 2) 7.5.sp else 9.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(b, color = ink, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
             }

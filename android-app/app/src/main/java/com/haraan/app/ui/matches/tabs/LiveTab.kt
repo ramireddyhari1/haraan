@@ -318,6 +318,7 @@ private fun OverLogBall(raw: String) {
         Text(
             if (up == "0") "•" else b, color = fg,
             fontSize = if (b.length > 2) 10.sp else if (up == "0") 16.sp else 12.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, softWrap = false,
         )
     }
 }
@@ -347,24 +348,33 @@ private fun RecentBall(raw: String) {
             .padding(horizontal = if (b.length > 1) 6.dp else 0.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(if (up == "0") "•" else b, color = fg, fontSize = if (b.length > 2) 9.sp else 11.sp, fontWeight = FontWeight.Bold)
+        Text(if (up == "0") "•" else b, color = fg, fontSize = if (b.length > 2) 9.sp else 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
     }
 }
 
 
 @Composable
 private fun OverBallChip(ball: String) {
-    val (bg, fg) = when (ball) {
-        "6" -> Color(0xFF16A34A) to Color.White
-        "4" -> Color(0xFF2563EB) to Color.White
-        "W" -> CrexColors.AccentRed to Color.White
+    val extra = ball != "W" && ball.any { it.isLetter() }
+    val (bg, fg) = when {
+        ball == "6" -> Color(0xFF16A34A) to Color.White
+        ball == "4" -> Color(0xFF2563EB) to Color.White
+        ball == "W" -> CrexColors.AccentRed to Color.White
+        extra -> Color(0xFFFFF7E6) to Color(0xFFB45309)
         else -> CrexColors.DotBall to CrexColors.TextMuted
     }
+    // "WD+1" is wider than a 24dp disc: a one-line pill, never "WD" over "+1".
+    val shape = if (ball.length > 2) RoundedCornerShape(12.dp) else CircleShape
     Box(
-        modifier = Modifier.size(24.dp).clip(CircleShape).background(bg),
+        modifier = Modifier
+            .defaultMinSize(minWidth = 24.dp)
+            .height(24.dp)
+            .clip(shape)
+            .background(bg)
+            .padding(horizontal = if (ball.length > 2) 6.dp else 0.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(ball, color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(ball, color = fg, fontSize = if (ball.length > 2) 10.sp else 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
     }
 }
 

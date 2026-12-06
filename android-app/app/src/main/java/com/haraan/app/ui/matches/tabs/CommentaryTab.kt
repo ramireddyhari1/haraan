@@ -78,22 +78,31 @@ private fun Dp.fontScaled(): Dp = this * LocalDensity.current.fontScale.coerceIn
 @Composable
 fun BallCircle(ball: String) {
     val isW = ball == "W"
-    val accent = when (ball) {
-        "6" -> SixGreen
-        "4" -> FourBlue
+    // An extra with runs ("WD+1", "NB+4", "2LB") is wider than a disc: it becomes a
+    // one-line pill instead of wrapping "WD+" over "1" inside a 22dp circle.
+    val up = ball.uppercase()
+    val isExtra = !isW && up.any { it.isLetter() }
+    val accent = when {
+        ball == "6" -> SixGreen
+        ball == "4" -> FourBlue
+        isExtra -> Color(0xFFB45309)
         else -> null
     }
+    val shape = if (ball.length > 2) RoundedCornerShape(11.dp) else CircleShape
     Box(
         modifier = Modifier
-            .size(22.dp)
-            .clip(CircleShape)
+            .defaultMinSize(minWidth = 22.dp)
+            .height(22.dp)
+            .clip(shape)
             .then(
                 when {
                     isW -> Modifier.background(CrexColors.AccentRed)
-                    accent != null -> Modifier.background(accent.copy(alpha = 0.15f)).border(1.5.dp, accent, CircleShape)
-                    else -> Modifier.background(CrexColors.Background).border(1.dp, CrexColors.Border, CircleShape)
+                    isExtra -> Modifier.background(Color(0xFFFFF7E6)).border(1.dp, Color(0xFFF5D48A), shape)
+                    accent != null -> Modifier.background(accent.copy(alpha = 0.15f)).border(1.5.dp, accent, shape)
+                    else -> Modifier.background(CrexColors.Background).border(1.dp, CrexColors.Border, shape)
                 }
-            ),
+            )
+            .padding(horizontal = if (ball.length > 2) 5.dp else 0.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -102,6 +111,8 @@ fun BallCircle(ball: String) {
             fontSize = 10.sp,
             fontWeight = if (isW || accent != null) FontWeight.Bold else FontWeight.Medium,
             textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
             // Strip the default font padding / line spacing so a single glyph sits dead
             // centre in the small circle instead of riding high.
             style = TextStyle(
