@@ -842,7 +842,12 @@ class LiveMatchController extends Controller
                 case 'noball': $isLegal = false; $runsOffBat = (int) ($p['runs_off_bat'] ?? 0); $extras = 1; $label = 'nb'; $outcome = 'no ball' . ($runsOffBat > 0 ? ", $runsOffBat run(s)" : ''); break;
                 case 'bye':    $extras = (int) ($p['value'] ?? 1); $label = 'b'; $outcome = "$extras bye" . ($extras > 1 ? 's' : ''); break;
                 case 'legbye': $extras = (int) ($p['value'] ?? 1); $label = 'lb'; $outcome = "$extras leg bye" . ($extras > 1 ? 's' : ''); break;
-                case 'wicket': $wicket = true; $label = 'W'; $this->matchForDismissals = $match; $outcome = 'OUT! ' . $this->dismissalText($p, $bowler); break;
+                case 'wicket':
+                    $wicket = true; $label = 'W'; $this->matchForDismissals = $match;
+                    $runsOffBat = \App\Support\CricketRules::wicketRuns($p);
+                    $outcome = 'OUT! ' . $this->dismissalText($p, $bowler)
+                        . ($runsOffBat > 0 ? ", $runsOffBat run" . ($runsOffBat > 1 ? 's' : '') . ' completed' : '');
+                    break;
                 default: continue 2;
             }
 
@@ -853,8 +858,14 @@ class LiveMatchController extends Controller
             $overNo = intdiv($legalBalls, 6);
             $ballInOver = ($legalBalls % 6) + 1;
             $overMark = "$overNo.$ballInOver";
-            $outBatter = $striker;
-            $outBatterId = $strikerId;
+            // `out_role` names the end AFTER any crossing on the runs completed, so on an
+            // odd number the batter named is the other one from the ball's striker.
+            $outIsStriker = ! \App\Support\CricketRules::nonStrikerOut($p);
+            if ($wicket && \App\Support\CricketRules::wicketRuns($p) % 2 === 1) {
+                $outIsStriker = ! $outIsStriker;
+            }
+            $outBatter = $outIsStriker ? $striker : $nonStriker;
+            $outBatterId = $outIsStriker ? $strikerId : $nonStrikerId;
 
             $feed[] = [
                 'innings'  => $inningsNo,
@@ -988,8 +999,9 @@ class LiveMatchController extends Controller
                     $striker = $this->resolvePlayerName($match, $newId);
                 }
                 // The incoming batter walks in — emit their "new batter" card at this over.
-                if ($striker !== '') {
-                    $feed[] = $this->batterInLine($inningsNo, $overMark, $striker, $newId, $battingName, $careerCache, $photoCache);
+                $inName = $this->resolvePlayerName($match, $newId);
+                if ($inName !== '') {
+                    $feed[] = $this->batterInLine($inningsNo, $overMark, $inName, $newId, $battingName, $careerCache, $photoCache);
                 }
             }
             if ($isLegal && $legalBalls % 6 === 0) {
@@ -1382,7 +1394,7 @@ class LiveMatchController extends Controller
                 case 'noball': $isLegal = false; $runsOffBat = (int) ($p['runs_off_bat'] ?? 0); $extras = 1; $cur['extras']['nb'] += 1; break;
                 case 'bye':    $extras = (int) ($p['value'] ?? 1); $cur['extras']['b'] += $extras; break;
                 case 'legbye': $extras = (int) ($p['value'] ?? 1); $cur['extras']['lb'] += $extras; break;
-                case 'wicket': $wicket = true; break;
+                case 'wicket': $wicket = true; $runsOffBat = \App\Support\CricketRules::wicketRuns($p); break;
                 default: continue 2;
             }
             $total = $runsOffBat + $extras;

@@ -202,7 +202,7 @@ class PlayerInningsIQ
                 case 'noball': $isLegal = false; $runsOffBat = (int) ($p['runs_off_bat'] ?? 0); $extras = 1; break;
                 case 'bye':    $extras = (int) ($p['value'] ?? 1); break;
                 case 'legbye': $extras = (int) ($p['value'] ?? 1); break;
-                case 'wicket': $wicket = true; break;
+                case 'wicket': $wicket = true; $runsOffBat = \App\Support\CricketRules::wicketRuns($p); break;
                 default: continue 2;
             }
 
@@ -246,12 +246,16 @@ class PlayerInningsIQ
             // bookkeeping decides WHOSE runs these are, so it has to agree with the
             // scorecard ball for ball; an independent implementation that drifts by one
             // swap puts somebody else's innings under a player's name.
-            if ($wicket) {
-                $striker = $nameOf($p['new_batsman_id'] ?? null);
-            }
             $swap = ($type === 'bye' || $type === 'legbye') ? $extras : $runsOffBat;
-            if (! $wicket && $swap % 2 === 1) {
+            if ($swap % 2 === 1) {
                 [$striker, $nonStriker] = [$nonStriker, $striker];
+            }
+            if ($wicket) {
+                if (\App\Support\CricketRules::nonStrikerOut($p)) {
+                    $nonStriker = $nameOf($p['new_batsman_id'] ?? null);
+                } else {
+                    $striker = $nameOf($p['new_batsman_id'] ?? null);
+                }
             }
             if ($isLegal && $legalBalls % 6 === 0) {
                 [$striker, $nonStriker] = [$nonStriker, $striker];

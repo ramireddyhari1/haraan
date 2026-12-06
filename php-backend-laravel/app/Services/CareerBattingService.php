@@ -200,7 +200,7 @@ class CareerBattingService
                 case 'noball': $isLegal = false; $runsOffBat = (int) ($p['runs_off_bat'] ?? 0); $extras = 1; break;
                 case 'bye':    $extras = (int) ($p['value'] ?? 1); break;
                 case 'legbye': $extras = (int) ($p['value'] ?? 1); break;
-                case 'wicket': $wicket = true; break;
+                case 'wicket': $wicket = true; $runsOffBat = CricketRules::wicketRuns($p); break;
                 default: continue 2;
             }
             $total = $runsOffBat + $extras;

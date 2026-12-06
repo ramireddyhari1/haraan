@@ -1300,6 +1300,8 @@ final class MatchesController extends Controller
             $ballLabel = $extras > 1 ? $extras.'LB' : 'LB';
         } elseif ($type === 'wicket') {
             $wicket = true;
+            // A run-out can come after completed runs; they count off the bat.
+            $runsOffBat = CricketRules::wicketRuns($payload);
             $ballLabel = 'W';
         }
 

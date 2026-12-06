@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Models\LiveMatch;
 use App\Models\User;
+use App\Support\CricketRules;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -193,6 +194,7 @@ final class PlayerFormService
         $out = [];
         $cur = null;
         $striker = '';
+        $nonStriker = '';
         $bowler = '';
         $overCharged = 0;
         $overBowler = '';
@@ -214,6 +216,7 @@ final class PlayerFormService
                 }
                 $cur = $blank();
                 $striker = self::clean($p['striker_id'] ?? null);
+                $nonStriker = self::clean($p['non_striker_id'] ?? null);
                 $bowler = self::clean($p['bowler_id'] ?? null);
                 $overBowler = $bowler;
                 $overCharged = 0;
@@ -233,6 +236,8 @@ final class PlayerFormService
             if ($type === 'change_batsman') {
                 if (($p['role'] ?? 'striker') === 'striker') {
                     $striker = self::clean($p['id'] ?? null);
+                } else {
+                    $nonStriker = self::clean($p['id'] ?? null);
                 }
                 continue;
             }
@@ -247,7 +252,7 @@ final class PlayerFormService
                 case 'noball': $isLegal = false; $offBat = (int) ($p['runs_off_bat'] ?? 0); $extras = 1; break;
                 case 'bye':
                 case 'legbye': $extras = (int) ($p['value'] ?? 1); break;
-                case 'wicket': $wicket = true; break;
+                case 'wicket': $wicket = true; $offBat = \App\Support\CricketRules::wicketRuns($p); break;
                 default: continue 2;
             }
 
@@ -283,18 +288,25 @@ final class PlayerFormService
                 $overCharged += $offBat + $extras;
             }
 
-            if ($wicket && $striker === $id) {
-                $cur['out'] = true;
-            }
-            if ($wicket) {
-                $striker = self::clean($p['new_batsman_id'] ?? null);
-            }
-            // Strike rotation, so the striker attribution stays correct across the over.
+            // Strike rotation, then the wicket — the scorecard's order: `out_role` names
+            // the end after any crossing on runs completed before a run-out.
             $swap = ($type === 'bye' || $type === 'legbye') ? $extras : $offBat;
             if ($swap % 2 === 1) {
-                // Only the striker is tracked here, so a rotation simply means the
-                // player at the other end is on strike and this player is not.
-                $striker = $striker === $id ? '' : $striker;
+                [$striker, $nonStriker] = [$nonStriker, $striker];
+            }
+            if ($wicket) {
+                $incoming = self::clean($p['new_batsman_id'] ?? null);
+                if (CricketRules::nonStrikerOut($p)) {
+                    if ($nonStriker === $id && CricketRules::countsAsWicket($p)) {
+                        $cur['out'] = true;
+                    }
+                    $nonStriker = $incoming;
+                } else {
+                    if ($striker === $id && CricketRules::countsAsWicket($p)) {
+                        $cur['out'] = true;
+                    }
+                    $striker = $incoming;
+                }
             }
 
             if ($isLegal) {
@@ -303,6 +315,8 @@ final class PlayerFormService
                     if ($overCharged === 0 && $overBowler === $id) {
                         $cur['maidens']++;
                     }
+                    // Ends change at the over.
+                    [$striker, $nonStriker] = [$nonStriker, $striker];
                     $overCharged = 0;
                     $overBowler = '';
                 }

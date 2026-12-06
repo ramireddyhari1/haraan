@@ -46,4 +46,28 @@ class BowlerSpellCarriesOverTest extends TestCase
         $this->assertSame(18, $m->bowler['runs']);
         $this->assertSame('0-18', $m->bowler['figures']);
     }
+
+    /** Injured mid-over: the new bowler finishes the SAME over; it doesn't roll early. */
+    public function test_a_mid_over_change_finishes_the_same_over(): void
+    {
+        $m = LiveMatch::create([
+            'title' => 'A vs B', 'home' => 'A', 'away' => 'B', 'status' => 'Scheduled',
+            'home_squad' => [['id' => 'H1', 'name' => 'Bat One'], ['id' => 'H2', 'name' => 'Bat Two']],
+            'away_squad' => [['id' => 'SAI', 'name' => 'Sai'], ['id' => 'RAVI', 'name' => 'Ravi']],
+        ]);
+
+        MatchesController::applyAction($m, 'start', ['batting_team' => 1, 'striker_id' => 'H1', 'non_striker_id' => 'H2', 'bowler_id' => 'SAI']);
+        $this->over($m, [1, 4]);                                         // Sai: 0.2 - 5
+        MatchesController::applyAction($m, 'change_bowler', ['bowler_id' => 'RAVI', 'reason' => 'injury']);
+
+        $this->assertCount(1, $m->over_summary);                         // still over 1
+        $this->assertSame('Ravi', $m->bowler['name']);
+        $this->assertSame('0.0', $m->bowler['overs']);
+        $this->assertSame('0.2', $m->bowler['spells']['SAI']['overs']);
+
+        $this->over($m, [0, 0, 0, 0]);                                   // Ravi bowls the rest
+        $this->assertCount(1, $m->over_summary);
+        $this->assertSame('0.4', $m->bowler['overs']);
+        $this->assertSame('1.0', $m->overs);
+    }
 }

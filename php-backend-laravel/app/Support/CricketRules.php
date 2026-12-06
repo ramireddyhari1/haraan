@@ -52,6 +52,21 @@ final class CricketRules
         return self::dismissal($payload) === 'runout' && in_array($role, ['non_striker', 'nonstriker'], true);
     }
 
+    /**
+     * Runs the batters completed before a run-out ("ran one, out going for the second").
+     * They are runs off the bat, credited to the striker and charged to the bowler, and the
+     * batters have crossed on an odd number — `out_role` names the end AFTER that crossing.
+     * Only a run-out can carry runs; every other dismissal is 0.
+     */
+    public static function wicketRuns(array $payload): int
+    {
+        if (self::dismissal($payload) !== 'runout') {
+            return 0;
+        }
+
+        return max(0, min(6, (int) ($payload['runs'] ?? 0)));
+    }
+
     /** Scorebook text for a dismissal: "c Rahul b Arjun", "run out (Imran)", "b Arjun". */
     public static function dismissalText(array $payload, string $bowler, string $fielder = ''): string
     {

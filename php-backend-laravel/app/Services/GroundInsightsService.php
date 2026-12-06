@@ -156,7 +156,7 @@ final class GroundInsightsService
                 case 'noball': $legal = false; $offBat = (int) ($p['runs_off_bat'] ?? 0); $extras = 1; break;
                 case 'bye':
                 case 'legbye': $extras = (int) ($p['value'] ?? 1); break;
-                case 'wicket': break;
+                case 'wicket': $offBat = \App\Support\CricketRules::wicketRuns($p); break;
                 default: continue 2;
             }
 

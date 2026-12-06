@@ -162,7 +162,7 @@ final class CricketInsights
                 case 'noball': $isLegal = false; $runsOffBat = (int) ($p['runs_off_bat'] ?? 0); $extras = 1; break;
                 case 'bye':    $extras = (int) ($p['value'] ?? 1); break;
                 case 'legbye': $extras = (int) ($p['value'] ?? 1); break;
-                case 'wicket': $wicket = true; break;
+                case 'wicket': $wicket = true; $runsOffBat = \App\Support\CricketRules::wicketRuns($p); break;
                 default: continue 2;
             }
 
@@ -265,6 +265,13 @@ final class CricketInsights
             }
             $cur['tally']['extras'] += $extras;
 
+            // Strike rotation first, so the wicket below removes the batter at the end
+            // `out_role` names (a run-out after completed runs: the batters have crossed).
+            $swap = ($type === 'bye' || $type === 'legbye') ? $extras : $runsOffBat;
+            if ($swap % 2 === 1) {
+                [$cur['striker'], $cur['nonStriker']] = [$cur['nonStriker'], $cur['striker']];
+            }
+
             if ($wicket) {
                 $cur['wickets']++;
                 $ended = $cur['stand'];
@@ -273,15 +280,14 @@ final class CricketInsights
                 $ended['endBalls'] = $cur['legalBalls'];
                 $cur['partnerships'][] = $ended;
                 $newName = $nameOf($p['new_batsman_id'] ?? null);
-                $cur['striker'] = $newName;
-                $cur['stand'] = $this->freshStand($newName, $cur['nonStriker'], $cur['runs'], $cur['wickets'], $cur['legalBalls']);
+                if (\App\Support\CricketRules::nonStrikerOut($p)) {
+                    $cur['nonStriker'] = $newName;
+                } else {
+                    $cur['striker'] = $newName;
+                }
+                $cur['stand'] = $this->freshStand($cur['striker'], $cur['nonStriker'], $cur['runs'], $cur['wickets'], $cur['legalBalls']);
             }
 
-            // Strike rotation, so the next ball is attributed to the right batter.
-            $swap = ($type === 'bye' || $type === 'legbye') ? $extras : $runsOffBat;
-            if (! $wicket && $swap % 2 === 1) {
-                [$cur['striker'], $cur['nonStriker']] = [$cur['nonStriker'], $cur['striker']];
-            }
             if ($isLegal && $cur['legalBalls'] % 6 === 0) {
                 [$cur['striker'], $cur['nonStriker']] = [$cur['nonStriker'], $cur['striker']];
             }

@@ -446,8 +446,13 @@ fun ScoringScreen(
                 }
             }
         },
-        onBowlerChange = { member, bowlerType ->
+        onBowlerChange = { member, bowlerType, reason ->
             // End of over → a new bowler must come on; this also rolls the over server-side.
+            // Mid-over (injury etc.) the server only swaps the bowler: it rolls the over
+            // solely when the last one already has six legal balls.
+            // Before the innings 'start' is sent there is nothing to change server-side:
+            // the lazily-sent 'start' carries whoever is bowling by then.
+            if (!started.value) return@ScorerLoaded
             scope.launch {
                 val token = scoringToken() ?: return@launch
                 persistLock.withLock {
@@ -460,6 +465,9 @@ fun ScoringScreen(
                         // wicket split becomes computable later — it is the one thing
                         // about a delivery that cannot be reconstructed afterwards.
                         .also { if (bowlerType != null) it.put("bowler_type", bowlerType) }
+                        // Why a bowler left mid-over ("injury", "suspended", ...). Null for a
+                        // change at an over boundary, which needs no reason.
+                        .also { if (reason != null) it.put("reason", reason) }
                     val sent3 = repo.sendScoreAction(token, matchId, payload)
                     if (!sent3.ok) {
                         Toast.makeText(ctx, sent3.refusal ?: "Bowler change didn't save.", Toast.LENGTH_LONG).show()
@@ -486,7 +494,7 @@ fun ScoringScreen(
                 }
             }
         },
-        onWicket = { newBatsman, dismissal, fielder ->
+        onWicket = { newBatsman, dismissal, fielder, outRole, ranRuns ->
             // Wicket → persist with the chosen incoming batsman, how the batter was out,
             // and who made it happen. The fielder is what turns four wickets into four
             // wickets AND the two catches that took them; it is omitted, never guessed,
@@ -498,6 +506,11 @@ fun ScoringScreen(
                         .put("type", "wicket")
                         .put("new_batsman_id", playerRef(newBatsman) ?: "")
                         .put("dismissal", dismissal)
+                        // Which batter went: only a run-out can take the non-striker, and the
+                        // server then replaces that end instead of the striker's.
+                        .put("out_role", outRole)
+                        // Runs completed before a run-out (the server ignores it otherwise).
+                        .also { if (ranRuns > 0) it.put("runs", ranRuns) }
                     playerRef(fielder)?.let { payload.put("fielder_id", it) }
                     val sent5 = repo.sendScoreAction(token, matchId, payload)
                     if (!sent5.ok) {
@@ -675,8 +688,8 @@ private fun ScorerLoaded(
     secondBowlingSquad: List<SquadMember> = emptyList(),
     onEvent: (event: String, after: ScorerState, shot: ShotPlot?) -> Unit = { _, _, _ -> },
     /** The bowler coming on, and whether they bowl pace or spin ("pace"/"spin"/null). */
-    onBowlerChange: (SquadMember?, String?) -> Unit = { _, _ -> },
-    onWicket: (newBatsman: SquadMember?, dismissal: String, fielder: SquadMember?) -> Unit = { _, _, _ -> },
+    onBowlerChange: (SquadMember?, String?, reason: String?) -> Unit = { _, _, _ -> },
+    onWicket: (newBatsman: SquadMember?, dismissal: String, fielder: SquadMember?, outRole: String, runs: Int) -> Unit = { _, _, _, _, _ -> },
     onStartSecondInnings: (striker: String, nonStriker: String, bowler: String) -> Unit = { _, _, _ -> },
     onChangeBatsman: (role: String, member: SquadMember) -> Unit = { _, _ -> },
     /** BALL tapped (cancel = false) or the ball in play called off (cancel = true). */
@@ -715,6 +728,11 @@ private fun ScorerLoaded(
     // Who took the catch / ran him out / stumped him. Null for bowled and LBW, and for
     // a scorer who genuinely did not see which fielder it was.
     var pendingFielder by remember { mutableStateOf<SquadMember?>(null) }
+    // Run out: "striker" or "non_striker" — either batter can be run out, at either end.
+    var pendingOutRole by remember { mutableStateOf("striker") }
+    var pickRunOutBatter by remember { mutableStateOf(false) }
+    var pendingRunOutRuns by remember { mutableStateOf(0) }
+    var pickRunOutRuns by remember { mutableStateOf(false) }
     var showDevices by remember { mutableStateOf(false) }
     var showClips by remember { mutableStateOf(false) }
     var pickFielder by remember { mutableStateOf(false) }
@@ -727,6 +745,12 @@ private fun ScorerLoaded(
     // A bowler must be on before any ball: at the over-end the next bowler is forced, and
     // for a fresh innings the opening bowler is forced before the first delivery.
     var pickBowler by remember { mutableStateOf(false) }
+    // The scorer chose to change the bowler (tap on the bowling panel), not the over-end
+    // prompt: the picker can be cancelled, and nothing about the over rolls.
+    var voluntaryChange by remember { mutableStateOf(false) }
+    // Mid-over, a reason is asked first (injury etc.); held for the change_bowler action.
+    var askChangeReason by remember { mutableStateOf(false) }
+    var changeReason by remember { mutableStateOf<String?>(null) }
     // Held so the innings 'start' action can carry the opening bowler's type too — that
     // spell is sent lazily on the first ball, long after the picker has closed.
     var pendingBowlerType by remember { mutableStateOf<String?>(null) }
@@ -815,29 +839,44 @@ private fun ScorerLoaded(
     fun finishWicket(newBatsman: SquadMember?) {
         history = history + state
         val before = state.balls
-        val outName = state.striker.name
+        val runOut = pendingDismissal == "runout"
+        // Runs completed before a run-out: off the bat, the striker's and the bowler's.
+        val ran = if (runOut) pendingRunOutRuns else 0
+        // Who is out, by who was where when the ball was bowled.
+        val ballStrikerOut = !(runOut && pendingOutRole == "non_striker")
+        val outName = if (ballStrikerOut) state.striker.name else state.nonStriker.name
         val willBeAllOut = state.wickets + 1 >= allOutWickets
         // When the side is all out there's no incoming batter; keep the crease as-is.
         val newName = if (willBeAllOut) outName else (newBatsman?.name?.takeIf { it.isNotBlank() } ?: "New Batter")
-        var next = state.copy(
+        // A run-out is the fielders' wicket, never the bowler's (as the server counts it).
+        val bowlerWicket = if (runOut) 0 else 1
+        val afterBall = state.copy(
+            runs = state.runs + ran,
             wickets = (state.wickets + 1).coerceAtMost(allOutWickets),
             balls = state.balls + 1,
-            bowler = state.bowler.copy(balls = state.bowler.balls + 1, wickets = state.bowler.wickets + 1),
-            striker = ScorerBatter(newName, 0, 0),
+            bowler = state.bowler.copy(balls = state.bowler.balls + 1, runs = state.bowler.runs + ran, wickets = state.bowler.wickets + bowlerWicket),
+            striker = state.striker.copy(runs = state.striker.runs + ran, balls = state.striker.balls + 1),
             thisOver = state.thisOver + "W",
             dismissed = if (outName.isNotBlank()) state.dismissed + outName else state.dismissed
         )
+        // An odd number run → the batters crossed. The server reads `out_role` as the end
+        // AFTER that crossing, exactly like this: swap first, then refill the out batter's end.
+        val crossed = ran % 2 == 1
+        val swapped = if (crossed) afterBall.copy(striker = afterBall.nonStriker, nonStriker = afterBall.striker) else afterBall
+        val outAtStrikerEnd = ballStrikerOut != crossed
+        var next = if (outAtStrikerEnd) swapped.copy(striker = ScorerBatter(newName, 0, 0))
+            else swapped.copy(nonStriker = ScorerBatter(newName, 0, 0))
         if (next.balls > 0 && next.balls % 6 == 0) {
             next = next.copy(striker = next.nonStriker, nonStriker = next.striker, thisOver = emptyList())
         }
         state = next
-        onWicket(newBatsman, pendingDismissal, pendingFielder)
+        onWicket(newBatsman, pendingDismissal, pendingFielder, if (outAtStrikerEnd) "striker" else "non_striker", ran)
         pickBatsman = false
         ballInPlay = false
         awaitingBall = true
         val nextOver = next.balls >= next.maxOvers * 6 || next.wickets >= allOutWickets
         if (next.balls > before && next.balls % 6 == 0 && !nextOver) {
-            if (activeBowlingSquad.isNotEmpty()) pickBowler = true else onBowlerChange(null, null)
+            if (activeBowlingSquad.isNotEmpty()) pickBowler = true else onBowlerChange(null, null, null)
         }
     }
 
@@ -891,7 +930,7 @@ private fun ScorerLoaded(
         // over). Skip the prompt when that ball also ended the innings.
         val nextOver = next.balls >= next.maxOvers * 6 || next.wickets >= allOutWickets
         if (next.balls > before && next.balls % 6 == 0 && !nextOver) {
-            if (activeBowlingSquad.isNotEmpty()) pickBowler = true else onBowlerChange(null, null)
+            if (activeBowlingSquad.isNotEmpty()) pickBowler = true else onBowlerChange(null, null, null)
         }
     }
 
@@ -951,13 +990,51 @@ private fun ScorerLoaded(
             onPick = { type ->
                 pendingDismissal = type
                 pendingFielder = null
+                pendingOutRole = "striker"
+                pendingRunOutRuns = 0
                 pickDismissal = false
+                // A run-out: how many runs they completed first, then which batter went.
+                if (type == "runout") {
+                    pickRunOutRuns = true
+                    return@DismissalPicker
+                }
                 // Only three dismissals have a fielder to name. Asking after a bowled
                 // one would be a question with no right answer, and the scorer is
                 // standing at the boundary with a game waiting on them.
                 val fielded = type == "caught" || type == "runout" || type == "stumped"
                 if (fielded && activeBowlingSquad.isNotEmpty()) pickFielder = true else continueWicket()
             }
+        )
+    }
+
+    if (pickRunOutRuns) {
+        RunOutRunsPicker(
+            onPick = { n ->
+                pendingRunOutRuns = n
+                pickRunOutRuns = false
+                pickRunOutBatter = true
+            },
+            onBack = {
+                pickRunOutRuns = false
+                pickDismissal = true
+            },
+        )
+    }
+
+    if (pickRunOutBatter) {
+        RunOutBatterPicker(
+            striker = state.striker.name,
+            nonStriker = state.nonStriker.name,
+            onPick = { role ->
+                pendingOutRole = role
+                pickRunOutBatter = false
+                if (activeBowlingSquad.isNotEmpty()) pickFielder = true else continueWicket()
+            },
+            onBack = {
+                // Back to "how many runs".
+                pickRunOutBatter = false
+                pickRunOutRuns = true
+            },
         )
     }
 
@@ -1027,13 +1104,37 @@ private fun ScorerLoaded(
         com.haraan.app.ui.LanguageDialog(onDismiss = { showLanguage = false })
     }
 
+    if (askChangeReason) {
+        BowlerChangeReasonPicker(
+            bowlerName = state.bowler.name,
+            onPick = { reason ->
+                askChangeReason = false
+                changeReason = reason
+                voluntaryChange = true
+                pickBowler = true
+            },
+            onDismiss = { askChangeReason = false },
+        )
+    }
+
     if (pickBowler) {
+        val voluntary = voluntaryChange && !pickingOpening
         BowlerPicker(
             squad = activeBowlingSquad,
             currentName = state.bowler.name,
             opening = pickingOpening,
             knownTypes = bowlerTypes,
+            voluntary = voluntary,
+            reason = changeReason,
+            onDismiss = {
+                pickBowler = false
+                voluntaryChange = false
+                changeReason = null
+            },
             onPick = { member, bowlerType ->
+                // A change the scorer made after the innings got going is one undo step,
+                // matching the server, whose undo pops the change_bowler action.
+                if (voluntary && (state.balls > 0 || state.thisOver.isNotEmpty())) history = history + state
                 // Bank the outgoing bowler's spell, and bring the new one on with theirs -
                 // a bowler back for a second over carries on from their figures.
                 val banked = if (state.bowler.name == "Bowler" && state.bowler.balls == 0) state.spells
@@ -1056,9 +1157,11 @@ private fun ScorerLoaded(
                     }
                     // Otherwise (1st innings) the 'start' is sent lazily on the first ball.
                 } else {
-                    onBowlerChange(member, bowlerType)
+                    onBowlerChange(member, bowlerType, if (voluntary) changeReason else null)
                 }
                 pickBowler = false
+                voluntaryChange = false
+                changeReason = null
             }
         )
     }
@@ -1300,15 +1403,42 @@ private fun ScorerLoaded(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // Tap the bowler to change them at any time. Before a ball of this over is
+            // bowled it swaps straight away; once one has, the scorer says why (injury...).
+            val canChangeBowler = openingBowlerSet && !inningsOver && activeBowlingSquad.isNotEmpty()
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(enabled = canChangeBowler) {
+                        when {
+                            ballInPlay -> Toast.makeText(ctx, "Score this ball first, then change the bowler.", Toast.LENGTH_SHORT).show()
+                            state.thisOver.isEmpty() -> {
+                                changeReason = null
+                                voluntaryChange = true
+                                pickBowler = true
+                            }
+                            else -> askChangeReason = true
+                        }
+                    },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 val bowlerMember = memberFor(activeBowlingSquad, state.bowler.name)
                 ScorerFace(state.bowler.name, bowlerMember?.avatar.orEmpty(), ScTeal, size = 42.dp, tier = com.haraan.app.ui.membership.MemberTier.fromBadge(bowlerMember?.memberBadge))
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        "BOWLING", color = ScInk2, fontSize = 9.5.sp,
-                        fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "BOWLING", color = ScInk2, fontSize = 9.5.sp,
+                            fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp
+                        )
+                        if (canChangeBowler) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                "CHANGE", color = ScTeal, fontSize = 9.5.sp,
+                                fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp
+                            )
+                        }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             creaseName(state.bowler.name), color = ScInk, fontSize = 15.sp,
@@ -3023,6 +3153,94 @@ private fun DismissalPicker(onPick: (String) -> Unit) {
     }
 }
 
+/** Run out, step one: runs completed before the wicket. Counted off the bat. */
+@Composable
+private fun RunOutRunsPicker(onPick: (Int) -> Unit, onBack: () -> Unit) {
+    Dialog(
+        onDismissRequest = onBack,
+        properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = false),
+    ) {
+        Column(Modifier.clip(RoundedCornerShape(18.dp)).background(ScPanel).padding(20.dp)) {
+            Text("RUN OUT", color = ScRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Text("Runs completed before the run out?", color = ScInk, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            Text("0 if out going for the first run.", color = ScInk2, fontSize = 12.5.sp)
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                (0..3).forEach { n ->
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ScDark)
+                            .clickable { onPick(n) }
+                            .padding(vertical = 16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("$n", color = ScInk, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Back", color = ScInk2, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.End).clip(RoundedCornerShape(8.dp))
+                    .clickable { onBack() }.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        }
+    }
+}
+
+/** Run out: which batter — the striker or the non-striker. Either can be run out. */
+@Composable
+private fun RunOutBatterPicker(
+    striker: String,
+    nonStriker: String,
+    onPick: (role: String) -> Unit,
+    onBack: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onBack,
+        properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = false),
+    ) {
+        Column(Modifier.clip(RoundedCornerShape(18.dp)).background(ScPanel).padding(20.dp)) {
+            Text("RUN OUT", color = ScRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Text("Who was run out?", color = ScInk, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(16.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    Triple(striker.ifBlank { "Striker" }, "On strike", "striker"),
+                    Triple(nonStriker.ifBlank { "Non-striker" }, "Non-striker", "non_striker"),
+                ).forEach { (name, sub, role) ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ScDark)
+                            .clickable { onPick(role) }
+                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(name, color = ScInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Spacer(Modifier.height(2.dp))
+                            Text(sub, color = ScInk2, fontSize = 11.5.sp)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Back", color = ScInk2, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.End).clip(RoundedCornerShape(8.dp))
+                    .clickable { onBack() }.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        }
+    }
+}
+
 /**
  * Who made the dismissal — asked only for a catch, run-out or stumping, from the
  * FIELDING side. Skippable, because a scorer who did not see it must not be forced
@@ -3037,7 +3255,7 @@ private fun FielderPicker(
 ) {
     val headline = when (dismissal) {
         "caught" -> "Who took the catch?"
-        "runout" -> "Who ran him out?"
+        "runout" -> "Who ran them out?"
         else -> "Who stumped him?"
     }
     Dialog(
@@ -3171,12 +3389,17 @@ private fun BowlerPicker(
     currentName: String,
     opening: Boolean = false,
     knownTypes: Map<String, String> = emptyMap(),
+    /** The scorer asked for this change (not the over-end prompt): it can be cancelled. */
+    voluntary: Boolean = false,
+    /** Why the bowler is leaving mid-over, shown in the heading. */
+    reason: String? = null,
+    onDismiss: () -> Unit = {},
     onPick: (SquadMember, String?) -> Unit,
 ) {
     var awaitingType by remember { mutableStateOf<SquadMember?>(null) }
     Dialog(
-        onDismissRequest = {},
-        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)
+        onDismissRequest = { if (voluntary) onDismiss() },
+        properties = DialogProperties(dismissOnBackPress = voluntary, dismissOnClickOutside = voluntary)
     ) {
         Column(
             Modifier
@@ -3184,12 +3407,25 @@ private fun BowlerPicker(
                 .background(ScPanel)
                 .padding(20.dp)
         ) {
-            Text(stringResource(if (opening) R.string.innings_start else R.string.over_complete), color = ScTeal, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(4.dp))
-            Text(stringResource(if (opening) R.string.select_opening_bowler else R.string.select_next_bowler), color = ScInk, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            if (voluntary) {
+                Text(
+                    reason?.let { "CHANGE BOWLER · ${bowlerChangeReasonLabel(it).uppercase()}" } ?: "CHANGE BOWLER",
+                    color = ScTeal, fontSize = 11.sp, fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (reason != null) "Who bowls the rest of this over?" else "Who bowls this over?",
+                    color = ScInk, fontSize = 17.sp, fontWeight = FontWeight.Bold
+                )
+            } else {
+                Text(stringResource(if (opening) R.string.innings_start else R.string.over_complete), color = ScTeal, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Text(stringResource(if (opening) R.string.select_opening_bowler else R.string.select_next_bowler), color = ScInk, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            }
             Spacer(Modifier.height(16.dp))
             // A bowler can't bowl consecutive overs, so drop the one who just finished — but
             // at the innings start there's no previous bowler, so show the whole squad.
+            // A voluntary change always drops the bowler already on - picking them changes nothing.
             val options = if (opening) squad else squad.filter { it.name != currentName }.ifEmpty { squad }
             Column(
                 Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
@@ -3234,6 +3470,54 @@ private fun BowlerPicker(
         BowlerTypePicker(member) { chosen ->
             awaitingType = null
             onPick(member, chosen)
+        }
+    }
+}
+
+private val BowlerChangeReasons = listOf(
+    "injury" to "Injured",
+    "suspended" to "Barred by umpire",
+    "tactical" to "Captain's call",
+    "other" to "Other",
+)
+
+private fun bowlerChangeReasonLabel(key: String): String =
+    BowlerChangeReasons.firstOrNull { it.first == key }?.second ?: key
+
+/**
+ * Mid-over change: the over has started, so say why the bowler is leaving. Sent with the
+ * change_bowler action. Cancelling leaves the bowler on.
+ */
+@Composable
+private fun BowlerChangeReasonPicker(bowlerName: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        Column(Modifier.clip(RoundedCornerShape(18.dp)).background(ScPanel).padding(20.dp)) {
+            Text("MID-OVER CHANGE", color = ScTeal, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Why is ${bowlerName.ifBlank { "the bowler" }} leaving the over?",
+                color = ScInk, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(16.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                BowlerChangeReasons.forEach { (key, label) ->
+                    Text(
+                        label, color = ScInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ScDark)
+                            .clickable { onPick(key) }
+                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Cancel", color = ScInk2, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.End).clip(RoundedCornerShape(8.dp))
+                    .clickable { onDismiss() }.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
         }
     }
 }
