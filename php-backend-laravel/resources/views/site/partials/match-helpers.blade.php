@@ -53,7 +53,9 @@ if (!function_exists('hrn_ball_kind')) {
             $b === '6' => 'six',
             $b === '4' => 'four',
             $b === 'W' => 'wicket',
-            in_array($b, ['WD','NB','B','LB'], true) => 'extra',
+            // Extras with runs too: "WD+1", "NB+4", "2B", "2LB".
+            in_array($b, ['WD','NB','B','BYE','LB'], true)
+                || preg_match('/^(WD|NB)\+\d+$|^\d+(B|LB)$/', $b) === 1 => 'extra',
             $b === '0' || $b === '•' || $b === '' => 'dot',
             default => 'run',
         };

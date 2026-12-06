@@ -49,6 +49,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.zIndex
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -521,8 +529,63 @@ private fun scoreActionFor(
         "OUT" -> JSONObject().put("type", "wicket")
             .put("new_batsman_id", playerRef(battingSquad.getOrNull(after.wickets + 1)) ?: "")
         "UNDO" -> JSONObject().put("type", "undo")
+        // An extra with runs on it, built in the combo box: "WD+1" is a wide the batters
+        // ran one off, "NB+4" a no-ball hit for four. The server already takes the totals.
+        else -> comboOf(event)?.let { (kind, n) ->
+            when (kind) {
+                "WD" -> JSONObject().put("type", "wide").put("value", 1 + n)
+                "NB" -> JSONObject().put("type", "noball").put("runs_off_bat", n)
+                "BYE" -> JSONObject().put("type", "bye").put("value", n.coerceAtLeast(1))
+                else -> JSONObject().put("type", "legbye").put("value", n.coerceAtLeast(1))
+            }
+        }
+    }
+
+/**
+ * "WD+1" → ("WD", 1); the server's "2B" / "2LB" → ("BYE", 2) / ("LB", 2). Null for anything
+ * that is not an extra-plus-runs ball.
+ */
+private fun comboOf(ev: String): Pair<String, Int>? {
+    Regex("^([0-9]+)(B|LB)$").matchEntire(ev.trim().uppercase())?.let { m ->
+        return (if (m.groupValues[2] == "B") "BYE" else "LB") to m.groupValues[1].toInt()
+    }
+    val i = ev.indexOf('+')
+    if (i <= 0) return null
+    val kind = ev.substring(0, i).trim().uppercase()
+    val n = ev.substring(i + 1).trim().toIntOrNull() ?: return null
+    if (n < 0) return null
+    return when (kind) {
+        "WD", "NB", "BYE", "LB" -> kind to n
+        "B" -> "BYE" to n
         else -> null
     }
+}
+
+/**
+ * The drag in flight from the keypad to the combo box beside the over. The box holds one
+ * extra and one run; when both have landed it hands back the combined event.
+ */
+private class ComboDrag {
+    var dragging by mutableStateOf<String?>(null)
+    var pointer by mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)
+    var zone by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
+    var extra by mutableStateOf<String?>(null)
+    var runs by mutableStateOf<Int?>(null)
+
+    val overZone: Boolean get() = dragging != null && zone?.contains(pointer) == true
+
+    fun clear() { extra = null; runs = null }
+
+    /** Drop [value] in the box. Returns the event to score once the box is complete. */
+    fun drop(value: String): String? {
+        if (value in setOf("WD", "NB", "BYE", "LB")) extra = value
+        else runs = value.toIntOrNull() ?: return null
+        val e = extra ?: return null
+        val r = runs ?: return null
+        clear()
+        return if (r == 0) e else "$e+$r"
+    }
+}
 
 private fun seedFrom(d: MatchUiState): ScorerState {
     val ov = d.overs.toFloatOrNull() ?: 0f
@@ -752,6 +815,9 @@ private fun ScorerLoaded(
             if (activeBowlingSquad.isNotEmpty()) pickBowler = true else onBowlerChange(null, null)
         }
     }
+
+    // Extra + runs built by dragging keys into the box beside the over.
+    val combo = remember { ComboDrag() }
 
     fun apply(ev: String, shot: ShotPlot? = null, asked: Boolean = false) {
         if (ev == "UNDO") {
@@ -1243,7 +1309,12 @@ private fun ScorerLoaded(
                 }
             }
 
-            ThisOver(overNumber = state.balls / 6 + 1, tokens = state.thisOver)
+            ThisOver(
+                overNumber = state.balls / 6 + 1,
+                tokens = state.thisOver,
+                // Only while the keypad is up — at the BALL gate there is nothing to drag.
+                combo = combo.takeIf { !(awaitingBall && !inningsOver && openingBowlerSet) && !canStartSecondInnings && !inningsOver },
+            )
         }
 
         // The keypad TAKES the remaining height rather than being pushed down by a Spacer.
@@ -1268,7 +1339,7 @@ private fun ScorerLoaded(
                 } else {
                     (fadeIn(tween(200, delayMillis = 40)) + scaleIn(tween(240, easing = FastOutSlowInEasing), initialScale = 0.96f))
                         .togetherWith(slideOutVertically(tween(200)) { it / 5 } + fadeOut(tween(140)))
-                }
+                }.using(androidx.compose.animation.SizeTransform(clip = false)) // a key dragged up to the combo box must not be cut off
             },
             label = "scorerBottom",
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -1307,7 +1378,7 @@ private fun ScorerLoaded(
                             },
                         )
                     }
-                    Keypad(onKey = ::apply, modifier = Modifier.weight(1f))
+                    Keypad(onKey = ::apply, modifier = Modifier.weight(1f), combo = combo)
                 }
             }
         }
@@ -1414,7 +1485,14 @@ private fun BallGate(
 }
 
 /** "4" → "four", "W" → "wicket" — how a scorer would say the ball out loud. */
-private fun ballWord(token: String): String = when (token.trim().uppercase()) {
+private fun ballWord(token: String): String = comboOf(token)?.let { (k, n) ->
+    when (k) {
+        "WD" -> "wide + $n"
+        "NB" -> "no-ball + $n"
+        "BYE" -> "$n bye${if (n == 1) "" else "s"}"
+        else -> "$n leg bye${if (n == 1) "" else "s"}"
+    }
+} ?: when (token.trim().uppercase()) {
     "0", "•" -> "dot"
     "4" -> "four"
     "6" -> "six"
@@ -1964,13 +2042,17 @@ private fun BatGlyph() {
  * come, so the scorer sees at a glance that this is ball four, not "some balls".
  */
 @Composable
-private fun ThisOver(overNumber: Int, tokens: List<String>) {
+private fun ThisOver(overNumber: Int, tokens: List<String>, combo: ComboDrag? = null) {
     val legal = tokens.count { !isIllegal(it) }
     val runs = tokens.sumOf { t ->
-        when (t.trim().uppercase()) {
-            "W" -> 0
-            "WD", "NB" -> 1
-            else -> t.trim().toIntOrNull() ?: 0
+        val c = comboOf(t)
+        when {
+            c != null -> if (c.first == "WD" || c.first == "NB") 1 + c.second else c.second
+            else -> when (t.trim().uppercase()) {
+                "W" -> 0
+                "WD", "NB" -> 1
+                else -> t.trim().toIntOrNull() ?: 0
+            }
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1989,20 +2071,95 @@ private fun ThisOver(overNumber: Int, tokens: List<String>) {
         val scroll = rememberScrollState()
         // A long over (wides) runs past the edge; keep the ball just bowled in view.
         LaunchedEffect(tokens.size) { scroll.animateScrollTo(scroll.maxValue) }
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(scroll),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            tokens.forEachIndexed { i, token ->
-                BallBubble(token, newest = i == tokens.lastIndex)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f).horizontalScroll(scroll),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                tokens.forEachIndexed { i, token ->
+                    BallBubble(token, newest = i == tokens.lastIndex)
+                }
+                repeat((6 - legal).coerceAtLeast(0)) { EmptyBall() }
             }
-            repeat((6 - legal).coerceAtLeast(0)) { EmptyBall() }
+            if (combo != null) {
+                Spacer(Modifier.width(8.dp))
+                ComboBox(combo)
+            }
         }
     }
 }
 
-private fun isIllegal(token: String) = token.trim().uppercase().let { it == "WD" || it == "NB" }
+/**
+ * The combo box: drag an extra (WD, NB, BYE, LB) and a run key into it, in either order,
+ * and the two are scored as ONE ball — a wide the batters ran one off, a no-ball hit for
+ * four. Tap it to empty it.
+ */
+@Composable
+private fun ComboBox(combo: ComboDrag) {
+    val hot = combo.overZone
+    val filled = combo.extra != null || combo.runs != null
+    val ring = when {
+        hot -> ScTeal
+        filled -> ScSix.copy(alpha = 0.7f)
+        else -> Color(0xFFCBD5E1)
+    }
+    val scale by animateFloatAsState(if (hot) 1.08f else 1f, spring(dampingRatio = 0.5f, stiffness = 700f), label = "comboScale")
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    Box(
+        Modifier
+            .width(84.dp)
+            .height(38.dp)
+            // The drop target is a little larger than the box: a thumb dragging a key
+            // cannot see the box under it, so near enough counts.
+            .onGloballyPositioned { combo.zone = it.boundsInRoot().inflate(with(density) { 18.dp.toPx() }) }
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (hot) ScTeal.copy(alpha = 0.12f) else if (filled) ScSix.copy(alpha = 0.10f) else Color.Transparent)
+            .then(
+                if (filled) Modifier.border(1.5.dp, ring, RoundedCornerShape(10.dp))
+                else Modifier.dashedBorder(ring)
+            )
+            .clickable(enabled = filled) { combo.clear() },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!filled) {
+            Text(
+                if (hot) "Drop" else "Extra + run",
+                color = if (hot) ScTeal else ScInk2, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center, lineHeight = 11.sp,
+            )
+        } else {
+            val e = combo.extra?.let { comboWord(it) } ?: "?"
+            val r = combo.runs?.toString() ?: "?"
+            Text(
+                "$e + $r", color = Color(0xFFB45309), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+private fun comboWord(extra: String) = when (extra) {
+    "WD" -> "wd"; "NB" -> "nb"; "BYE" -> "b"; "LB" -> "lb"; else -> extra.lowercase()
+}
+
+private fun Modifier.dashedBorder(color: Color): Modifier = this.then(
+    Modifier.drawBehind {
+        drawRoundRect(
+            color,
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = 1.5.dp.toPx(),
+                pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))
+            )
+        )
+    }
+)
+
+private fun isIllegal(token: String) = token.trim().uppercase().let {
+    it == "WD" || it == "NB" || it.startsWith("WD+") || it.startsWith("NB+")
+}
 
 /** A ball still to be bowled: a dashed ring, the shape of what will fill it. */
 @Composable
@@ -2021,9 +2178,15 @@ private fun EmptyBall() {
 
 @Composable
 private fun BallBubble(token: String, newest: Boolean = false) {
-    val t = token.trim().uppercase()
+    val combo = comboOf(token)
+    val t = combo?.first?.let { if (it == "BYE") "B" else it } ?: token.trim().uppercase()
     // Scorecard notation, lower-case for extras so they never shout louder than runs.
-    val label = when (t) {
+    // An extra with runs reads as the total it added, extra first: "wd2", "nb5", "2b".
+    val label = if (combo != null) when (combo.first) {
+        "WD", "NB" -> "${combo.first.lowercase()}${1 + combo.second}"
+        "BYE" -> "${combo.second.coerceAtLeast(1)}b"
+        else -> "${combo.second.coerceAtLeast(1)}lb"
+    } else when (t) {
         "0", "•" -> "•"
         "WD" -> "wd"
         "NB" -> "nb"
@@ -2105,7 +2268,7 @@ private fun KeyKind.accent(): Color = when (this) {
 }
 
 @Composable
-private fun Keypad(onKey: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun Keypad(onKey: (String) -> Unit, modifier: Modifier = Modifier, combo: ComboDrag? = null) {
     // A dark instrument panel rather than a white slab. The board above it is dark, and the
     // old light keypad read as a form stapled to the bottom of a scoreboard; unified, the
     // coloured keys carry real luminance instead of being tints on white.
@@ -2122,24 +2285,24 @@ private fun Keypad(onKey: (String) -> Unit, modifier: Modifier = Modifier) {
         // Runs carry the most weight, extras the least - the rows are proportioned by how
         // often a thumb lands on them over an innings, not split evenly.
         KeyRow(Modifier.weight(1.1f)) {
-            Key("0", KeyKind.DOT, Modifier.weight(1f), onKey)
-            Key("1", KeyKind.RUN, Modifier.weight(1f), onKey)
-            Key("2", KeyKind.RUN, Modifier.weight(1f), onKey)
-            Key("3", KeyKind.RUN, Modifier.weight(1f), onKey)
+            Key("0", KeyKind.DOT, Modifier.weight(1f), onKey, combo = combo)
+            Key("1", KeyKind.RUN, Modifier.weight(1f), onKey, combo = combo)
+            Key("2", KeyKind.RUN, Modifier.weight(1f), onKey, combo = combo)
+            Key("3", KeyKind.RUN, Modifier.weight(1f), onKey, combo = combo)
         }
         Spacer(Modifier.height(8.dp))
         KeyRow(Modifier.weight(1.1f)) {
-            Key("4", KeyKind.FOUR, Modifier.weight(1f), onKey, sub = "FOUR")
-            Key("6", KeyKind.SIX, Modifier.weight(1f), onKey, sub = "SIX")
-            Key("5,7", KeyKind.RUN, Modifier.weight(1f), onKey, value = "5")
+            Key("4", KeyKind.FOUR, Modifier.weight(1f), onKey, sub = "FOUR", combo = combo)
+            Key("6", KeyKind.SIX, Modifier.weight(1f), onKey, sub = "SIX", combo = combo)
+            Key("5,7", KeyKind.RUN, Modifier.weight(1f), onKey, value = "5", combo = combo)
             Key("UNDO", KeyKind.UNDO, Modifier.weight(1f), onKey)
         }
         Spacer(Modifier.height(8.dp))
         KeyRow(Modifier.weight(0.8f)) {
-            Key("WD", KeyKind.EXTRA, Modifier.weight(1f), onKey)
-            Key("NB", KeyKind.EXTRA, Modifier.weight(1f), onKey)
-            Key("BYE", KeyKind.EXTRA, Modifier.weight(1f), onKey)
-            Key("LB", KeyKind.EXTRA, Modifier.weight(1f), onKey)
+            Key("WD", KeyKind.EXTRA, Modifier.weight(1f), onKey, combo = combo)
+            Key("NB", KeyKind.EXTRA, Modifier.weight(1f), onKey, combo = combo)
+            Key("BYE", KeyKind.EXTRA, Modifier.weight(1f), onKey, combo = combo)
+            Key("LB", KeyKind.EXTRA, Modifier.weight(1f), onKey, combo = combo)
         }
         Spacer(Modifier.height(8.dp))
         KeyRow(Modifier.weight(0.86f)) {
@@ -2165,11 +2328,55 @@ private fun Key(
     onKey: (String) -> Unit,
     sub: String? = null,
     value: String = label,
+    combo: ComboDrag? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+
+    // Drag to the combo box. A tap still scores the key as before; only a drag past the
+    // touch slop lifts it, so nothing about ordinary scoring changes.
+    var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var lift by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val back = remember { androidx.compose.animation.core.Animatable(androidx.compose.ui.geometry.Offset.Zero, androidx.compose.ui.geometry.Offset.VectorConverter) }
+    val dragging = combo != null && combo.dragging == value && lift != androidx.compose.ui.geometry.Offset.Zero
+    val dragMod = if (combo == null) Modifier else Modifier
+        .onGloballyPositioned { origin = it.positionInRoot() }
+        .pointerInput(value) {
+            detectDragGestures(
+                onDragStart = { at ->
+                    combo.dragging = value
+                    combo.pointer = origin + at
+                    lift = androidx.compose.ui.geometry.Offset.Zero
+                },
+                onDrag = { change, amount ->
+                    change.consume()
+                    lift += amount
+                    combo.pointer += amount
+                },
+                onDragEnd = {
+                    val landed = combo.overZone
+                    combo.dragging = null
+                    val from = lift
+                    lift = androidx.compose.ui.geometry.Offset.Zero
+                    if (landed) {
+                        scope.launch { cricketThud(context, kind.thud()) }
+                        combo.drop(value)?.let { onKey(it) }
+                    } else {
+                        // Missed the box: the key springs home, nothing is scored.
+                        scope.launch {
+                            back.snapTo(from)
+                            back.animateTo(androidx.compose.ui.geometry.Offset.Zero, spring(dampingRatio = 0.6f, stiffness = 500f))
+                        }
+                    }
+                },
+                onDragCancel = {
+                    combo.dragging = null
+                    lift = androidx.compose.ui.geometry.Offset.Zero
+                },
+            )
+        }
 
     val accent = kind.accent()
     val tinted = kind == KeyKind.FOUR || kind == KeyKind.SIX || kind == KeyKind.OUT || kind == KeyKind.UNDO
@@ -2200,8 +2407,18 @@ private fun Key(
 
     Column(
         modifier = modifier
+            .zIndex(if (dragging) 10f else 0f)
+            .then(dragMod)
             .fillMaxHeight()
-            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .graphicsLayer {
+                val off = if (dragging) lift else back.value
+                translationX = off.x
+                translationY = off.y
+                val s = if (dragging) 0.86f else scale
+                scaleX = s; scaleY = s
+                shadowElevation = if (dragging) 12.dp.toPx() else 0f
+                shape = RoundedCornerShape(14.dp)
+            }
             .clip(RoundedCornerShape(14.dp))
             .background(bg)
             .border(
@@ -2219,7 +2436,14 @@ private fun Key(
                 // Fire the feel FIRST, then the scoring. The vibration is what the thumb is
                 // waiting on, and it must not queue behind a network write.
                 scope.launch { cricketThud(context, kind.thud()) }
-                onKey(value)
+                // With the combo box half-filled (WD already in it), a TAP on a run finishes
+                // it — "wd + 1" — instead of scoring the 1 on its own. Dragging the second
+                // key in was the only way before, and a tapped 1 silently scored a plain run.
+                if (combo != null && (combo.extra != null || combo.runs != null)) {
+                    combo.drop(value)?.let { onKey(it) }
+                } else {
+                    onKey(value)
+                }
             },
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
@@ -3091,7 +3315,40 @@ private fun reduce(s: ScorerState, ev: String): ScorerState {
             )
             overEnd(ns)
         }
-        else -> s
+        // An extra with runs, from the combo box. Mirrors the server's scoring of the same
+        // payload (MatchesController): a wide's runs are all extras and do not move the
+        // strike there, so not here either — the two must agree on who is on strike.
+        else -> comboOf(ev)?.let { (kind, n) ->
+            when (kind) {
+                "WD" -> s.copy(
+                    runs = s.runs + 1 + n,
+                    bowler = s.bowler.copy(runs = s.bowler.runs + 1 + n),
+                    thisOver = s.thisOver + "Wd+$n"
+                )
+                "NB" -> {
+                    var ns = s.copy(
+                        runs = s.runs + 1 + n,
+                        striker = s.striker.copy(runs = s.striker.runs + n, balls = s.striker.balls + 1),
+                        bowler = s.bowler.copy(runs = s.bowler.runs + 1 + n),
+                        thisOver = s.thisOver + "Nb+$n"
+                    )
+                    if (n % 2 == 1) ns = rotate(ns)
+                    ns
+                }
+                else -> {
+                    val r = n.coerceAtLeast(1)
+                    var ns = s.copy(
+                        runs = s.runs + r,
+                        balls = s.balls + 1,
+                        striker = s.striker.copy(balls = s.striker.balls + 1),
+                        bowler = s.bowler.copy(balls = s.bowler.balls + 1),
+                        thisOver = s.thisOver + (if (kind == "BYE") "B+$r" else "Lb+$r")
+                    )
+                    if (r % 2 == 1) ns = rotate(ns)
+                    overEnd(ns)
+                }
+            }
+        } ?: s
     }
 }
 

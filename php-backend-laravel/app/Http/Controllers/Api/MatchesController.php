@@ -1283,18 +1283,20 @@ final class MatchesController extends Controller
         } elseif ($type === 'wide') {
             $isLegal = false;
             $extras = (int) ($payload['value'] ?? 1);
-            $ballLabel = 'WD';
+            // Runs taken off a wide ride on the label ("WD+1"), as the over log already
+            // writes them — a bare "WD" hid the run everywhere the over is drawn.
+            $ballLabel = $extras > 1 ? 'WD+'.($extras - 1) : 'WD';
         } elseif ($type === 'noball') {
             $isLegal = false;
             $runsOffBat = (int) ($payload['runs_off_bat'] ?? 0);
             $extras = 1;
-            $ballLabel = 'NB';
+            $ballLabel = $runsOffBat > 0 ? 'NB+'.$runsOffBat : 'NB';
         } elseif ($type === 'bye') {
             $extras = (int) ($payload['value'] ?? 1);
-            $ballLabel = 'BYE';
+            $ballLabel = $extras > 1 ? $extras.'B' : 'BYE';
         } elseif ($type === 'legbye') {
             $extras = (int) ($payload['value'] ?? 1);
-            $ballLabel = 'LB';
+            $ballLabel = $extras > 1 ? $extras.'LB' : 'LB';
         } elseif ($type === 'wicket') {
             $wicket = true;
             $ballLabel = 'W';
@@ -1427,7 +1429,8 @@ final class MatchesController extends Controller
         $count = 0;
         foreach ($balls as $b) {
             $bUpper = strtoupper((string) $b);
-            if ($bUpper !== 'WD' && $bUpper !== 'NB') {
+            // "WD+1" / "NB+4" are still wides and no-balls: not a legal ball.
+            if (! str_starts_with($bUpper, 'WD') && ! str_starts_with($bUpper, 'NB')) {
                 $count++;
             }
         }
