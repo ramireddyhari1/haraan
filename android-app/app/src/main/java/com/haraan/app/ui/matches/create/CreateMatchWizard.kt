@@ -564,6 +564,10 @@ class CreateMatchDraft(sport: String = "cricket") {
     var teamBPhoto by mutableStateOf<android.net.Uri?>(null)
     val squadA = mutableStateListOf<SquadMember>()
     val squadB = mutableStateListOf<SquadMember>()
+    // The saved team each side was loaded from (or saved as), if any. Counted as a use
+    // once the match is created, which keeps popular teams at the top of the search.
+    var teamASavedId by mutableStateOf<Long?>(null)
+    var teamBSavedId by mutableStateOf<Long?>(null)
 
     // When the match kicks off. null = "Play now" — created and the toss runs straight
     // away (the default). A future epoch-millis value = "Schedule for later": the match
@@ -607,6 +611,8 @@ fun CreateMatchWizard(
     onCreate: (CreateMatchDraft) -> Unit,
     searchPlayers: suspend (query: String) -> List<PlayerLite> = { emptyList() },
     loadBookings: suspend () -> List<com.haraan.app.data.BookingLite> = { emptyList() },
+    /** Saved teams: find a side by name and load it whole, or save this one for next time. */
+    savedTeams: com.haraan.app.data.SavedTeamsAccess = com.haraan.app.data.SavedTeamsAccess.None,
     /**
      * The tab the creator pressed Create from. It PRE-SELECTS the sport step rather
      * than locking it: opening from the Cricket tab and being unable to make anything
@@ -669,7 +675,7 @@ fun CreateMatchWizard(
                 0 -> StepSport(selected = sportKey, onSelect = { sportKey = it })
                 1 -> StepType(draft, onHostTournament)
                 2 -> StepRules(draft, loadBookings)
-                3 -> StepTeams(draft, searchPlayers)
+                3 -> StepTeams(draft, searchPlayers, savedTeams)
                 else -> StepReview(draft)
             }
         }
@@ -1845,7 +1851,25 @@ private fun resolveCurrentLocality(context: Context): String? = try {
 
 // ─────────────────────────────────────────────────────── Step 3 · Teams ────────
 @Composable
-private fun StepTeams(draft: CreateMatchDraft, searchPlayers: suspend (String) -> List<PlayerLite>) {
+private fun StepTeams(
+    draft: CreateMatchDraft,
+    searchPlayers: suspend (String) -> List<PlayerLite>,
+    savedTeams: com.haraan.app.data.SavedTeamsAccess,
+) {
+    // My teams (made by me or with me in them), fetched once for both sides. The same call
+    // says whether /control has saved teams switched on; until it answers, nothing shows.
+    var savedOn by remember { mutableStateOf(false) }
+    val myTeams = remember { mutableStateListOf<com.haraan.app.data.SavedTeam>() }
+    LaunchedEffect(draft.sport) {
+        val page = savedTeams.search("", draft.sport)
+        savedOn = page?.enabled ?: false
+        myTeams.clear()
+        page?.teams?.let { myTeams.addAll(it) }
+    }
+    val onSaved: (com.haraan.app.data.SavedTeam) -> Unit = { t ->
+        myTeams.removeAll { it.id == t.id }
+        myTeams.add(0, t)
+    }
     StepScaffold(
         title = draft.spec.teamsTitle,
         subtitle = draft.spec.teamsSubtitle,
@@ -1862,6 +1886,7 @@ private fun StepTeams(draft: CreateMatchDraft, searchPlayers: suspend (String) -
             squad = draft.squadA,
             limit = draft.playersPerSide,
             searchPlayers = searchPlayers,
+            saved = if (savedOn) SavedTeamSlot(savedTeams, draft.sport, myTeams, draft.teamASavedId, { draft.teamASavedId = it }, onSaved) else null,
         )
         Spacer(Modifier.height(20.dp))
         TeamBlock(
@@ -1876,6 +1901,7 @@ private fun StepTeams(draft: CreateMatchDraft, searchPlayers: suspend (String) -
             squad = draft.squadB,
             limit = draft.playersPerSide,
             searchPlayers = searchPlayers,
+            saved = if (savedOn) SavedTeamSlot(savedTeams, draft.sport, myTeams, draft.teamBSavedId, { draft.teamBSavedId = it }, onSaved) else null,
         )
         Spacer(Modifier.height(16.dp))
         ImpactNote(
@@ -1976,6 +2002,8 @@ private fun TeamBlock(
     squad: androidx.compose.runtime.snapshots.SnapshotStateList<SquadMember>,
     limit: Int,
     searchPlayers: suspend (String) -> List<PlayerLite>,
+    /** Null when saved teams are off (or not loaded yet): no trace of them shows. */
+    saved: SavedTeamSlot? = null,
 ) {
     var entry by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<PlayerLite>>(emptyList()) }
@@ -2013,6 +2041,21 @@ private fun TeamBlock(
     ) {
         Text(heading, color = Text3, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
+        if (saved != null) {
+            SavedTeamFinder(
+                slot = saved,
+                limit = limit,
+                onApply = { team ->
+                    onName(team.name)
+                    onEmblem(team.emblem.coerceIn(0, teamEmblems.lastIndex))
+                    onPhoto(null)
+                    squad.clear()
+                    squad.addAll(team.members.take(limit))
+                    saved.onSavedId(team.id)
+                },
+            )
+            Spacer(Modifier.height(12.dp))
+        }
         WizardTextField(value = name, onChange = onName, placeholder = "$noun name")
         Spacer(Modifier.height(12.dp))
 
@@ -2208,6 +2251,232 @@ private fun TeamBlock(
                 )
             }
         }
+
+        if (saved != null && squad.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            SaveTeamButton(slot = saved, name = name, emblemIndex = emblemIndex, squad = squad)
+        }
+    }
+}
+
+/** One side's link to saved teams: where to search and save, and which saved team it holds. */
+private class SavedTeamSlot(
+    val access: com.haraan.app.data.SavedTeamsAccess,
+    val sport: String,
+    /** My teams — shown before anything is typed. */
+    val myTeams: List<com.haraan.app.data.SavedTeam>,
+    val savedId: Long?,
+    val onSavedId: (Long?) -> Unit,
+    val onSaved: (com.haraan.app.data.SavedTeam) -> Unit,
+)
+
+/**
+ * "Use a saved team": search any team by its name and load its name, icon and whole squad
+ * in one tap, instead of typing the same eleven players in every match. With nothing typed
+ * it lists the player's own teams.
+ */
+@Composable
+private fun SavedTeamFinder(
+    slot: SavedTeamSlot,
+    limit: Int,
+    onApply: (com.haraan.app.data.SavedTeam) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var hits by remember { mutableStateOf<List<com.haraan.app.data.SavedTeam>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+    var searched by remember { mutableStateOf(false) }
+
+    LaunchedEffect(query, open) {
+        val q = query.trim()
+        if (!open || q.length < 2) {
+            hits = emptyList(); searching = false; searched = false
+            return@LaunchedEffect
+        }
+        searching = true
+        delay(300)
+        hits = slot.access.search(q, slot.sport)?.teams.orEmpty()
+        searching = false
+        searched = true
+    }
+
+    if (!open) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(BlueTint)
+                .pressable { open = true }
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Default.Groups, null, tint = Blue, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Use a saved team", color = Blue, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text("Search a team by name — its players come with it", color = Text2, fontSize = 12.sp)
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Blue, modifier = Modifier.size(20.dp))
+        }
+        return
+    }
+
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                WizardTextField(value = query, onChange = { query = it }, placeholder = "Search team name")
+            }
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                Icons.Default.Close, "Close team search",
+                tint = Text3,
+                modifier = Modifier.pressable { open = false; query = "" }.size(22.dp),
+            )
+        }
+        val list = if (query.trim().length < 2) slot.myTeams else hits
+        Spacer(Modifier.height(8.dp))
+        when {
+            searching -> Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Text3)
+                Spacer(Modifier.width(8.dp))
+                Text("Searching…", color = Text3, fontSize = 13.sp)
+            }
+            query.trim().length < 2 && list.isEmpty() ->
+                Text(
+                    "No saved teams yet. Build this side below and tap Save team — next time it's one tap.",
+                    color = Text3, fontSize = 12.sp,
+                )
+            searched && list.isEmpty() ->
+                Text("No team called \"${query.trim()}\"", color = Text2, fontSize = 13.sp)
+            else -> {
+                if (query.trim().length < 2) {
+                    Text("YOUR TEAMS", color = Text3, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
+                    Spacer(Modifier.height(6.dp))
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    list.take(8).forEach { team ->
+                        SavedTeamRow(team = team, limit = limit) {
+                            onApply(team)
+                            if (team.isMine) slot.onSaved(team)
+                            open = false
+                            query = ""
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedTeamRow(team: com.haraan.app.data.SavedTeam, limit: Int, onPick: () -> Unit) {
+    val emblem = teamEmblems.getOrNull(team.emblem) ?: teamEmblems.first()
+    val who = when {
+        team.isMine -> "made by you"
+        team.madeBy != null -> listOfNotNull("by ${team.madeBy}", team.madeByDistrict).joinToString(", ")
+        else -> null
+    }
+    val count = team.members.size
+    val sub = listOfNotNull(
+        if (count == 1) "1 player" else "$count players",
+        who,
+    ).joinToString(" · ")
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .pressable(onClick = onPick)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFFF7F9FC))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        androidx.compose.foundation.Image(
+            androidx.compose.ui.res.painterResource(emblem.resId), null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(40.dp).clip(CircleShape),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(team.name, color = Text1, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(sub, color = Text3, fontSize = 12.sp, maxLines = 1)
+            if (count > limit) {
+                Text("First $limit will be added — this match is $limit a side", color = Text3, fontSize = 11.sp, maxLines = 1)
+            }
+        }
+        Text("Use", color = Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/**
+ * Saves the side as built here, so it can be loaded whole next time — by this player, or
+ * anyone who searches its name. A team loaded from someone else is saved as the player's
+ * own copy; only the maker can change the original.
+ */
+@Composable
+private fun SaveTeamButton(
+    slot: SavedTeamSlot,
+    name: String,
+    emblemIndex: Int,
+    squad: List<SquadMember>,
+) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    val mine = slot.savedId != null && slot.myTeams.any { it.id == slot.savedId && it.isMine }
+    val loadedOther = slot.savedId != null && !mine
+    val label = when {
+        mine -> "Update saved team"
+        loadedOther -> "Save as my team"
+        else -> "Save team"
+    }
+    val nameOk = name.trim().length >= 2
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .border(1.dp, if (nameOk && !busy) Blue else Stroke, RoundedCornerShape(10.dp))
+                .pressable(enabled = nameOk && !busy) {
+                    busy = true
+                    note = null
+                    scope.launch {
+                        val r = slot.access.save(
+                            id = if (mine) slot.savedId else null,
+                            name = name,
+                            sport = slot.sport,
+                            emblem = emblemIndex,
+                            members = squad.toList(),
+                        )
+                        busy = false
+                        note = when (r) {
+                            is com.haraan.app.data.SaveTeamResult.Saved -> {
+                                slot.onSaved(r.team)
+                                slot.onSavedId(r.team.id)
+                                (if (mine) "Saved. Changes show for everyone who uses it." else "Saved. Anyone can find \"${r.team.name}\" by name now.") to true
+                            }
+                            is com.haraan.app.data.SaveTeamResult.Failed -> r.message to false
+                        }
+                    }
+                }
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (busy) {
+                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Blue)
+            } else {
+                Icon(Icons.Default.Check, null, tint = if (nameOk) Blue else Text3, modifier = Modifier.size(16.dp))
+            }
+            Spacer(Modifier.width(6.dp))
+            Text(label, color = if (nameOk) Blue else Text3, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+        if (!nameOk) {
+            Spacer(Modifier.width(10.dp))
+            Text("Name the team to save it", color = Text3, fontSize = 12.sp)
+        }
+    }
+    note?.let { (text, ok) ->
+        Spacer(Modifier.height(6.dp))
+        Text(text, color = if (ok) Green else Color(0xFFC62828), fontSize = 12.sp)
     }
 }
 

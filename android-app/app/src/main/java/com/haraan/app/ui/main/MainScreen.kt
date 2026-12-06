@@ -5327,6 +5327,7 @@ private fun CrexMatchesScreen(
   val scope = rememberCoroutineScope()
   val matchRepository = remember { com.haraan.app.data.MatchRepository() }
   val playerRepository = remember { com.haraan.app.data.PlayerRepository() }
+  val savedTeamRepository = remember { com.haraan.app.data.SavedTeamRepository() }
   val profileRepository = remember { com.haraan.app.data.ProfileRepository() }
   val accountRepository = remember { com.haraan.app.data.AccountRepository() }
   val authRepository = remember { com.haraan.app.data.HaraanAuthRepository() }
@@ -6410,6 +6411,11 @@ private fun CrexMatchesScreen(
                   // A failed upload doesn't fail the whole creation — the emblem stands in.
                   uploadTeamLogoIfPresent(context, matchRepository, token, result.matchId, "home", draft.teamAPhoto)
                   uploadTeamLogoIfPresent(context, matchRepository, token, result.matchId, "away", draft.teamBPhoto)
+                  // A saved team used in a match moves up its search. Off the main path:
+                  // a failed count never holds up the toss.
+                  listOfNotNull(draft.teamASavedId, draft.teamBSavedId).distinct().forEach { id ->
+                    scope.launch { runCatching { savedTeamRepository.markUsed(token, id) } }
+                  }
                   showCreateWizard = false
 
                   // Scheduled for later → don't run the toss/scorer now. The match waits
@@ -6493,6 +6499,23 @@ private fun CrexMatchesScreen(
         loadBookings = {
           val token = com.haraan.app.data.TokenStore.getSignedInToken(context)
           if (token == null) emptyList() else accountRepository.fetchBookings(token)
+        },
+        savedTeams = remember(savedTeamRepository) {
+          object : com.haraan.app.data.SavedTeamsAccess {
+            override suspend fun search(query: String, sport: String) =
+              com.haraan.app.data.TokenStore.getSignedInToken(context)
+                ?.let { savedTeamRepository.search(it, query, sport) }
+                ?: com.haraan.app.data.SavedTeamsPage(false, emptyList())
+            override suspend fun save(
+              id: Long?, name: String, sport: String, emblem: Int,
+              members: List<com.haraan.app.data.SquadMember>,
+            ) = com.haraan.app.data.TokenStore.getSignedInToken(context)
+              ?.let { savedTeamRepository.save(it, id, name, sport, emblem, members) }
+              ?: com.haraan.app.data.SaveTeamResult.Failed("Sign in to save teams.")
+            override suspend fun markUsed(id: Long) {
+              com.haraan.app.data.TokenStore.getSignedInToken(context)?.let { savedTeamRepository.markUsed(it, id) }
+            }
+          }
         },
         modifier = Modifier.statusBarsPadding(),
       )

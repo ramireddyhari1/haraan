@@ -338,6 +338,15 @@ Route::middleware('auth.jwt.optional')->group(function (): void {
 //  ActionBoard Matches
 // -------------------------------------------------------------------------
 
+// Saved teams: build a side once, anyone finds it by name in Create Match and uses it.
+Route::middleware('auth.jwt')->prefix('teams')->group(function (): void {
+    Route::get('/', [\App\Http\Controllers\Api\SavedTeamsController::class, 'index'])->middleware('throttle:120,1');
+    Route::post('/', [\App\Http\Controllers\Api\SavedTeamsController::class, 'store'])->middleware('throttle:30,1');
+    Route::post('/{id}', [\App\Http\Controllers\Api\SavedTeamsController::class, 'update'])->whereNumber('id')->middleware('throttle:30,1');
+    Route::delete('/{id}', [\App\Http\Controllers\Api\SavedTeamsController::class, 'destroy'])->whereNumber('id');
+    Route::post('/{id}/used', [\App\Http\Controllers\Api\SavedTeamsController::class, 'used'])->whereNumber('id')->middleware('throttle:60,1');
+});
+
 Route::middleware('auth.jwt')->prefix('players')->group(function (): void {
     Route::get('/me', [PlayersController::class, 'me']);
     Route::post('/profile', [PlayersController::class, 'saveProfile']);
