@@ -30,4 +30,16 @@ class ShutterTimingTest {
         // At 30 fps the old ceiling still holds.
         assertTrue(ShutterControl.longestShutterNs(ShutterControl.frameDurationFor(30)) <= ShutterControl.MAX_SHUTTER_NS)
     }
+
+    @Test
+    fun `a locked exposure is re-metered only when the light really changes`() {
+        // A cloud's edge or the bowler's shirt: a few percent either way, stays locked.
+        assertTrue(!ShutterControl.relockNeeded(120.0, 110.0))
+        assertTrue(!ShutterControl.relockNeeded(120.0, 150.0))
+        // Sun out from behind a cloud, or floodlights coming on: meter again.
+        assertTrue(ShutterControl.relockNeeded(120.0, 170.0))
+        assertTrue(ShutterControl.relockNeeded(120.0, 80.0))
+        // No reading yet never asks.
+        assertTrue(!ShutterControl.relockNeeded(0.0, 120.0))
+    }
 }

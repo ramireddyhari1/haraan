@@ -33,6 +33,13 @@ class BallStep(
     /** The ball's width at full resolution, per sighting: see [BallSizer]. */
     private val sizer = BallSizer()
 
+    /** Every frame's candidates, for choosing the delivery from the whole flight ([WholeFlightFit]). */
+    private val candidates = WholeFlightFit.Buffer()
+
+    /** What the whole-flight choice made of the last call, for the log; null when it is off. */
+    var lastPick: WholeFlightFit.Pick? = null
+        private set
+
     /** [track] with the ball's measured widths attached. Safe from any thread. */
     fun sized(track: List<BallSighting>): List<BallSighting> = sizer.sized(track)
 
@@ -89,6 +96,11 @@ class BallStep(
     ): Result {
         val sighting = tracker.onFrame(luma, width, height, rowStride, rotationDegrees, timestampMs)
         runCatching { sizer.frame(luma, width, height, rowStride, rotationDegrees, timestampMs, sighting, tracker.lastCandidates) }
+        if (WholeFlightFit.enabled) {
+            // A frame that never reached the candidate step is kept as an empty frame.
+            val fresh = tracker.lastCandidatesMs == timestampMs
+            candidates.add(timestampMs, if (fresh) tracker.lastCandidates else emptyList(), if (fresh) tracker.lastCandidateAreas else IntArray(0))
+        }
         lock ?: return Result(sighting, null, false)
 
         // Asked on every frame, sighting or not: going quiet IS the signal. A flight a newer
@@ -116,11 +128,20 @@ class BallStep(
          * the same flight running on past its bounce does not.
          */
         val held = called
+        // Chosen only when it can be called: the live screen asks every quiet frame after a call.
+        val mayCall = held == null || (flight.isNotEmpty() && held.isNotEmpty() && flight.first().timestampMs > held.last().timestampMs)
+        val chosen = if (WholeFlightFit.enabled && mayCall && flight.isNotEmpty()) {
+            runCatching {
+                WholeFlightFit.pick(candidates.window(flight.first().timestampMs - WholeFlightFit.LEAD_MS, timestampMs), flight, lock, aspect)
+            }.getOrNull()?.also { lastPick = it }?.track ?: flight
+        } else {
+            flight
+        }
         val newly = when {
-            held == null -> flight
+            held == null -> chosen
             flight.isNotEmpty() && held.isNotEmpty() &&
                 flight.first().timestampMs > held.last().timestampMs &&
-                flight.size >= maxOf(held.size, SUPERSEDE_MIN_POINTS) -> flight
+                chosen.size >= maxOf(held.size, SUPERSEDE_MIN_POINTS) -> chosen
             else -> null
         } ?: return Result(sighting, null, false)
 

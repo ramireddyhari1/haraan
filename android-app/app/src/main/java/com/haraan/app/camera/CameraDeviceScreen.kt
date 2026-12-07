@@ -1521,7 +1521,12 @@ private fun CameraMode(
                         ?: ByteArray(needed).also { lumaScratch = it }
                     buffer.get(bytes)
                     lumaFrame++
-                    if (lumaFrame % LUMA_SAMPLE_EVERY == 0) shutter.onLuma(sampledMean(bytes), System.currentTimeMillis())
+                    if (lumaFrame % LUMA_SAMPLE_EVERY == 0) {
+                        // No exposure change while a ball is in the air: see ShutterControl.
+                        val frameNowMs = image.imageInfo.timestamp / 1_000_000
+                        val inFlight = vision.track().lastOrNull()?.let { frameNowMs - it.timestampMs < BALL_IN_FLIGHT_HOLD_MS } == true
+                        shutter.onLuma(sampledMean(bytes), System.currentTimeMillis(), inFlight)
+                    }
                     val uPlane = image.planes.getOrNull(1)
                     val chroma = uPlane?.let { up ->
                         val ub = up.buffer
@@ -5966,6 +5971,9 @@ private fun <T> lockFrameRate(builder: androidx.camera.core.ExtendableBuilder<T>
 }
 
 private const val TARGET_FPS = 30
+
+/** Exposure is left alone until the ball tracker has held nothing for this long. */
+private const val BALL_IN_FLIGHT_HOLD_MS = 1_500L
 
 /** The magnifier's picture is refreshed about this often while Setup or Adjust is open. */
 private const val LOUPE_FRAME_MS = 60L
