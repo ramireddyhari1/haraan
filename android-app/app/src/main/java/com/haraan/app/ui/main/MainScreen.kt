@@ -9826,7 +9826,7 @@ private fun CrexLeaderboardSection(
   Column(
     modifier = Modifier
       .fillMaxWidth()
-      .padding(vertical = 12.dp)
+      .padding(top = 2.dp, bottom = 12.dp)
   ) {
     // The leaderboard ranks by RANKED XP only — never by raw runs/wickets — so the
     // batter/bowler/all-rounder category switch is retired (kept here disabled).
@@ -9879,7 +9879,6 @@ private fun CrexLeaderboardSection(
     }
     }
 
-    Spacer(modifier = Modifier.height(8.dp))
 
     // Real ranked board only — no demo players. Empty (still loading or no ranked
     // players in this scope yet) shows an honest empty state below.
