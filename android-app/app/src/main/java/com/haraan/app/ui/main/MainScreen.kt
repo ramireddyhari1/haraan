@@ -9799,14 +9799,13 @@ private fun CrexLeaderboardSection(
             name = row.name,
             // District tab: the player's district. State tab: the player's state.
             team = (if (isStateBoard) row.state else row.district).orEmpty(),
-            primaryStat = when (board) {
-              "batting" -> "${row.runs} runs"
-              "bowling" -> "${row.wickets} ${if (row.wickets == 1) "wkt" else "wkts"}"
-              else -> "${row.xp} XP"
-            },
+            // Every board ranks by XP - the bat/ball ones only narrow it to the players
+            // whose role bats or bowls.
+            primaryStat = "${row.xp} XP",
+            // Under the XP, the cricket behind it: runs for a batter, wickets for a bowler.
             secondaryStat = when (board) {
-              "batting" -> "${row.balls} balls · ${row.matches} ${if (row.matches == 1) "match" else "matches"}"
-              "bowling" -> "${row.runsConceded} runs · ${row.matches} ${if (row.matches == 1) "match" else "matches"}"
+              "batting" -> "${row.runs} runs · ${row.balls} balls"
+              "bowling" -> "${row.wickets} ${if (row.wickets == 1) "wkt" else "wkts"} · ${row.runsConceded} runs"
               else -> if (row.matches > 0) "${row.matches} matches" else ""
             },
             rank = row.rank,

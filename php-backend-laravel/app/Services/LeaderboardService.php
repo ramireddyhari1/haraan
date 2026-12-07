@@ -36,6 +36,12 @@ final class LeaderboardService
         ?string $location = null,
         int $limit = 100,
         ?string $sport = null,
+        /**
+         * 'batting' | 'bowling': the cricket bat/ball boards. Still the XP ranking, of the
+         * players whose profile role bats (Batsman, keeper, All-rounder) or bowls (Bowler,
+         * All-rounder).
+         */
+        ?string $role = null,
     ): array {
         $month = $month ?: Carbon::now()->format('Y-m');
 
@@ -60,6 +66,15 @@ final class LeaderboardService
             $query->where('u.district', $location);
         }
 
+        if ($role === 'batting' || $role === 'bowling') {
+            $words = $role === 'batting' ? ['%bat%', '%keep%', '%all%'] : ['%bowl%', '%all%'];
+            $query->where(function ($q) use ($words): void {
+                foreach ($words as $w) {
+                    $q->orWhereRaw('LOWER(u.player_role) LIKE ?', [$w]);
+                }
+            });
+        }
+
         $rows = $query
             ->groupBy('l.player_id', 'u.name', 'u.avatar', 'u.player_avatar', 'u.district', 'u.state')
             ->selectRaw('l.player_id, u.name, u.avatar, u.player_avatar, u.district, u.state, '
@@ -69,72 +84,33 @@ final class LeaderboardService
             ->limit($limit)
             ->get();
 
-        return $this->ranked($rows, 'month_xp');
-    }
+        $out = $this->ranked($rows, 'month_xp');
 
-    /**
-     * Monthly CRICKET board by bat or by ball, for the bat/ball switch on the District and
-     * State tabs. Read from player_match_stats (the per-match figures the scorecard
-     * already settles), for public finished matches of the month, registered located
-     * players only, the same as the XP board.
-     *
-     *   batting: most runs, then fewer balls faced
-     *   bowling: most wickets, then fewer runs conceded
-     *
-     * @param  'batting'|'bowling'  $board
-     * @param  'india'|'state'|'district'  $scope
-     * @return list<array<string, mixed>>
-     */
-    public function cricketStat(
-        string $board,
-        string $scope,
-        ?string $month = null,
-        ?string $location = null,
-        int $limit = 100,
-    ): array {
-        $month = $month ?: Carbon::now()->format('Y-m');
-        $from = Carbon::parse($month . '-01')->startOfMonth();
-        $to = $from->copy()->endOfMonth();
-
-        $query = DB::table('player_match_stats as s')
-            ->join('live_matches as m', 'm.id', '=', 's.match_id')
-            ->join('users as u', 'u.player_id', '=', 's.player_id')
-            ->where('s.sport', 'cricket')
-            ->where('s.played', true)
-            ->where('m.is_private', false)
-            ->whereNotNull('m.completed_at')
-            ->whereBetween('m.completed_at', [$from->toDateTimeString(), $to->toDateTimeString()])
-            ->where('u.is_guest', false)
-            ->whereNotNull('u.district')
-            ->whereNotNull('u.state');
-
-        if ($scope === 'state' && $location !== null) {
-            $query->where('u.state', $location);
-        } elseif ($scope === 'district' && $location !== null) {
-            $query->where('u.district', $location);
-        }
-
-        $query->groupBy('s.player_id', 'u.name', 'u.avatar', 'u.player_avatar', 'u.district', 'u.state')
-            ->selectRaw('s.player_id, u.name, u.avatar, u.player_avatar, u.district, u.state, '
-                . 'SUM(s.runs) as runs, SUM(s.balls) as balls, SUM(s.wickets) as wickets, '
-                . 'SUM(s.runs_conceded) as runs_conceded, COUNT(DISTINCT s.match_id) as matches');
-
-        if ($board === 'bowling') {
-            $query->havingRaw('SUM(s.wickets) > 0')
-                ->orderByDesc('wickets')->orderBy('runs_conceded');
-        } else {
-            $query->havingRaw('SUM(s.runs) > 0')
-                ->orderByDesc('runs')->orderBy('balls');
-        }
-        $rows = $query->orderBy('u.name')->limit($limit)->get();
-
-        $out = $this->ranked($rows, $board === 'bowling' ? 'wickets' : 'runs');
-        foreach ($rows->values() as $i => $r) {
-            $out[$i]['board'] = $board;
-            $out[$i]['runs'] = (int) $r->runs;
-            $out[$i]['balls'] = (int) $r->balls;
-            $out[$i]['wickets'] = (int) $r->wickets;
-            $out[$i]['runs_conceded'] = (int) $r->runs_conceded;
+        // The bat/ball boards rank by XP but show the cricket behind it: runs for the
+        // batters, wickets for the bowlers - the month's figures from player_match_stats
+        // (public finished matches), the scorecard's own per-match numbers.
+        if (($role === 'batting' || $role === 'bowling') && $out !== []) {
+            $from = Carbon::parse($month . '-01')->startOfMonth();
+            $figures = DB::table('player_match_stats as s')
+                ->join('live_matches as m', 'm.id', '=', 's.match_id')
+                ->whereIn('s.player_id', array_column($out, 'player_id'))
+                ->where('s.sport', 'cricket')
+                ->where('s.played', true)
+                ->where('m.is_private', false)
+                ->whereNotNull('m.completed_at')
+                ->whereBetween('m.completed_at', [$from->toDateTimeString(), $from->copy()->endOfMonth()->toDateTimeString()])
+                ->groupBy('s.player_id')
+                ->selectRaw('s.player_id, SUM(s.runs) as runs, SUM(s.balls) as balls, '
+                    . 'SUM(s.wickets) as wickets, SUM(s.runs_conceded) as runs_conceded')
+                ->get()
+                ->keyBy('player_id');
+            foreach ($out as $i => $row) {
+                $f = $figures->get($row['player_id']);
+                $out[$i]['runs'] = (int) ($f->runs ?? 0);
+                $out[$i]['balls'] = (int) ($f->balls ?? 0);
+                $out[$i]['wickets'] = (int) ($f->wickets ?? 0);
+                $out[$i]['runs_conceded'] = (int) ($f->runs_conceded ?? 0);
+            }
         }
 
         return $out;

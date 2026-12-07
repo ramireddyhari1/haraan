@@ -37,34 +37,23 @@ final class LeaderboardsController extends Controller
         $month = $request->query('month');
         $limit = min(200, max(1, (int) $request->query('limit', '100')));
 
-        // ?board=batting|bowling: the cricket board by bat or by ball instead of by XP.
+        // ?board=batting|bowling: the cricket bat/ball boards - the same XP ranking, of
+        // the players whose profile role bats or bowls.
         $board = strtolower((string) $request->query('board', ''));
-        if (in_array($board, ['batting', 'bowling'], true)) {
-            return response()->json([
-                'scope'    => $scope,
-                'board'    => $board,
-                'month'    => $month ?: now()->format('Y-m'),
-                'location' => $location,
-                'data'     => $this->leaderboards->cricketStat(
-                    $board,
-                    $scope,
-                    $month !== null ? (string) $month : null,
-                    $location !== null ? (string) $location : null,
-                    $limit,
-                ),
-            ]);
-        }
+        $board = in_array($board, ['batting', 'bowling'], true) ? $board : null;
 
         $data = $this->leaderboards->monthly(
             $scope,
             $month !== null ? (string) $month : null,
             $location !== null ? (string) $location : null,
             $limit,
-            sport: $request->query('sport'),
+            sport: $board !== null ? 'cricket' : $request->query('sport'),
+            role: $board,
         );
 
         return response()->json([
             'scope'    => $scope,
+            'board'    => $board ?? 'xp',
             'month'    => $month ?: now()->format('Y-m'),
             'location' => $location,
             'data'     => $data,
