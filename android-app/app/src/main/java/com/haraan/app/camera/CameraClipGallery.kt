@@ -24,9 +24,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -139,7 +141,10 @@ fun GalleryButton(
     val pressed by press.collectIsPressedAsState()
     val pressScale by animateFloatAsState(if (pressed) 0.88f else 1f, spring(dampingRatio = 0.5f, stiffness = 800f), label = "galleryPress")
 
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        modifier.widthIn(min = TOOL_SLOT),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Box(
             Modifier
                 .graphicsLayer {
@@ -147,14 +152,17 @@ fun GalleryButton(
                     scaleX = s
                     scaleY = s
                 }
-                .size(48.dp),
+                .requiredSize(TOOL_DISC),
         ) {
+            // The one square in a row of discs — a clip has a picture in it, and a picture
+            // in a circle reads as an avatar. Its edge is the same hairline as the tools',
+            // not the 2 dp white box that used to shout from the corner.
             Box(
                 Modifier
                     .fillMaxSize()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(13.dp))
                     .background(GScrim)
-                    .border(2.dp, Color.White.copy(alpha = 0.92f), RoundedCornerShape(12.dp))
+                    .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(13.dp))
                     .clickable(interactionSource = press, indication = null) {
                         view.performHapticFeedback(Feel.SELECT)
                         onClick()
@@ -163,7 +171,7 @@ fun GalleryButton(
                 contentAlignment = Alignment.Center,
             ) {
                 if (latest != null) {
-                    ClipThumb(latest, Modifier.fillMaxSize().padding(2.dp).clip(RoundedCornerShape(10.dp)))
+                    ClipThumb(latest, Modifier.fillMaxSize().padding(2.dp).clip(RoundedCornerShape(11.dp)))
                 } else {
                     GalleryGlyph(Modifier.size(20.dp), Color.White.copy(alpha = 0.9f))
                 }
@@ -188,16 +196,8 @@ fun GalleryButton(
                 }
             }
         }
-        Spacer(Modifier.height(5.dp))
-        Text(
-            "Clips",
-            color = Color.White.copy(alpha = 0.9f),
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            style = androidx.compose.ui.text.TextStyle(
-                shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1f), 6f),
-            ),
-        )
+        Spacer(Modifier.height(7.dp))
+        ToolLabel("Clips")
     }
 }
 

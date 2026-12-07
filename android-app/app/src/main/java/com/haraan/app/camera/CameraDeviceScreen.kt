@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -2937,30 +2938,22 @@ private fun CameraMode(
                 )
             }
 
-            // ── The two tools, labelled, on the edge away from the shutter ──
-            val railModifier = if (landscape) {
-                Modifier
-                    .align(Alignment.BottomStart)
-                    .navigationBarsPadding()
-                    .displayCutoutPadding()
-                    .padding(start = 18.dp, bottom = 18.dp)
-            } else {
-                Modifier
-                    .align(Alignment.BottomStart)
-                    .navigationBarsPadding()
-                    .padding(start = 22.dp, bottom = 44.dp)
-            }
+            // ── The tools, in one bar across the bottom with the shutter in its middle ──
+            // Adjust and Setup both own the bottom of the screen while they run.
+            val placing = adjusting || setupAligning
             val manual = wicketDiagnostics.lockSource == com.haraan.app.vision.WicketLockSource.MANUAL
-            val tools: @Composable () -> Unit = {
+            val leftTools: @Composable (Modifier) -> Unit = { slot ->
                 ToolButton(
                     label = "Guide",
                     active = showGuide,
                     onClick = { showGuide = !showGuide },
+                    modifier = slot,
                 ) { tint -> PitchGlyph(Modifier.size(20.dp), tint) }
                 ToolButton(
                     label = "Setup",
                     active = setupAligning,
                     onClick = { setupAligning = !setupAligning },
+                    modifier = slot,
                 ) { tint -> CalibrateGlyph(Modifier.size(20.dp), tint) }
                 // Something to put right once anything is known; tapping the feet before that.
                 // Clearing a hand-placed lock is Adjust's Reset.
@@ -2979,46 +2972,21 @@ private fun CameraMode(
                             wicketTapping = true
                         }
                     },
+                    modifier = slot,
                 ) { tint -> StumpsGlyph(Modifier.size(20.dp), tint) }
             }
-            /*
-             * ADJUST TAKES THE SCREEN. Its panel sits over the bottom edge and the overlay
-             * eats every touch, so the rails, the shutter and the last ball's big length
-             * underneath are unreachable — and on a field test they read straight through
-             * the panel's glass: "Reset" on top of "Guide", the toast through the body text.
-             * While the rings are being placed the picture and the rings are the screen.
-             */
-            if (!adjusting) {
-                Row(railModifier, horizontalArrangement = Arrangement.spacedBy(14.dp)) { tools() }
-            }
-
-            // ── The gallery, in the corner every camera keeps the last shot ──
-            // Calibrate sits beside the gallery on the right: on a portrait phone the left
-            // rail has room for two tools before it runs under the shutter.
-            if (!adjusting) Row(
-                if (landscape) {
-                    Modifier
-                        .align(Alignment.BottomEnd)
-                        .navigationBarsPadding()
-                        .displayCutoutPadding()
-                        .padding(end = 26.dp, bottom = 18.dp)
-                } else {
-                    Modifier
-                        .align(Alignment.BottomEnd)
-                        .navigationBarsPadding()
-                        .padding(end = 22.dp, bottom = 44.dp)
-                },
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.Bottom,
-            ) {
+            val rightTools: @Composable (Modifier) -> Unit = { slot ->
                 ToolButton(
-                    label = if (stumpQuad != null) "Re-calibrate" else "Calibrate",
+                    // One word, always: whether the pitch is already calibrated is said by
+                    // the ring, not by a longer label that shoves the row sideways.
+                    label = "Calibrate",
                     active = stumpQuad != null,
                     onClick = {
                         stumpCalTaps = emptyList()
                         calibrationNote = null
                         stumpCalTapping = true
                     },
+                    modifier = slot,
                 ) { tint -> CalibrateGlyph(Modifier.size(20.dp), tint) }
                 GalleryButton(
                     latest = galleryClips.firstOrNull(),
@@ -3027,7 +2995,77 @@ private fun CameraMode(
                         uploadQueue.refreshGallery()
                         showGallery = true
                     },
+                    modifier = slot,
                 )
+            }
+
+            /*
+             * A PLACING STEP TAKES THE SCREEN. Adjust and Setup each put a panel over the
+             * bottom edge and an overlay that eats every touch, so the bar, the shutter and
+             * the last ball's big length underneath are unreachable — and on a field test
+             * they read straight through the panel's glass: "Reset" on top of "Guide", the
+             * toast through the body text. While stumps are being placed the picture and
+             * the handles are the screen.
+             */
+            if (!placing) {
+                if (landscape) {
+                    Row(
+                        Modifier
+                            .align(Alignment.BottomStart)
+                            .navigationBarsPadding()
+                            .displayCutoutPadding()
+                            .padding(start = 18.dp, bottom = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) { leftTools(Modifier) }
+                    Row(
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .navigationBarsPadding()
+                            .displayCutoutPadding()
+                            .padding(end = 26.dp, bottom = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Bottom,
+                    ) { rightTools(Modifier) }
+                } else {
+                    /*
+                     * ONE BAR, NOT TWO RAILS AND A BUTTON.
+                     *
+                     * It used to be a rail pinned to each bottom corner and the shutter
+                     * dropped between them: the two rails sat 14 dp lower than the shutter's
+                     * waist, the gap from Adjust to the shutter was half the gap on the other
+                     * side, and the five labels landed on three different lines. It read like
+                     * three separate things that happened to share an edge.
+                     *
+                     * Now the glyphs are centred on the shutter's own centre line, every tool
+                     * has the same slot width, and each half of the bar divides the space
+                     * between the screen's margin and the shutter evenly — so Guide and Clips
+                     * hold the corners, the shutter is dead centre, and the labels read as
+                     * one line of type.
+                     */
+                    Row(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .displayCutoutPadding()
+                            .padding(start = 14.dp, end = 14.dp, bottom = TOOL_BAR_BOTTOM),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        // Each tool takes an equal share of its half and stands in the
+                        // middle of it: even air between the glyphs, and nothing can be
+                        // squeezed off the end on a narrow phone.
+                        Row(
+                            Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) { leftTools(Modifier.weight(1f)) }
+                        // The shutter's own ground, kept clear: it is drawn with the readout.
+                        Spacer(Modifier.width(SHUTTER_SIZE + 12.dp))
+                        Row(
+                            Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) { rightTools(Modifier.weight(1f)) }
+                    }
+                }
             }
         }
 
@@ -3737,8 +3775,8 @@ private fun CameraMode(
                 "Camera on till ${clockLabel(trackingAccess!!.untilMs!!)} · films on BALL"
             else -> "Films on the scorer's BALL · or tap to film"
         }
-        // Hidden while the rings are being placed: see the rails above.
-        if (!adjusting) ShutterControl(
+        // Hidden while stumps are being placed: see the control bar above.
+        if (!adjusting && !setupAligning) ShutterControl(
             modifier = Modifier
                 .align(if (landscape) Alignment.CenterEnd else Alignment.BottomCenter)
                 // The bars and the cutout move with the phone; asking for both lets the
@@ -4303,7 +4341,7 @@ private fun ShutterDisc(recording: Boolean, canFilm: Boolean, onArm: () -> Unit)
     Box(
         Modifier
             .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
-            .size(80.dp)
+            .size(SHUTTER_SIZE)
             .clip(CircleShape)
             .clickable(interactionSource = press, indication = null) {
                 if (canFilm) {
@@ -5505,34 +5543,76 @@ private fun ToolButton(
     label: String,
     active: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     glyph: @Composable (tint: Color) -> Unit,
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        // One slot for every tool, so a longer word never shoves the row about and the
+        // labels under the glyphs sit on a grid instead of wherever their words end.
+        modifier = modifier.widthIn(min = TOOL_SLOT),
+    ) {
         Box(
             Modifier
                 .pressable()
-                .size(46.dp)
+                // REQUIRED, not asked for: in a bar this tight a plain size() lets a narrow
+                // slot squash the disc into an egg, which is what cheap looks like.
+                .requiredSize(TOOL_DISC)
                 .clip(CircleShape)
-                .background(if (active) Accent.copy(alpha = 0.30f) else Scrim)
-                .border(1.5.dp, if (active) SelectedBlue else Color.Transparent, CircleShape)
+                .background(if (active) Accent.copy(alpha = 0.26f) else ToolGlass)
+                .border(1.dp, if (active) SelectedBlue.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.14f), CircleShape)
                 .clickableCapture(enabled = true, onClick = onClick)
                 .semantics { contentDescription = label },
             contentAlignment = Alignment.Center,
         ) {
             glyph(if (active) SelectedBlue else Color.White.copy(alpha = 0.92f))
         }
-        Spacer(Modifier.height(5.dp))
-        Text(
-            label,
-            color = Color.White.copy(alpha = 0.9f),
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            style = androidx.compose.ui.text.TextStyle(
-                shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1f), 6f),
-            ),
-        )
+        Spacer(Modifier.height(7.dp))
+        ToolLabel(label)
     }
 }
+
+/**
+ * The word under a tool's glyph.
+ *
+ * Small, wide-tracked and quiet: on a camera the glyph is the control and the word is only
+ * there to settle which one it is. The shadow is what keeps it readable over a bright
+ * outfield without a plate behind it.
+ */
+@Composable
+internal fun ToolLabel(label: String) {
+    Text(
+        label,
+        color = Color.White.copy(alpha = 0.82f),
+        fontSize = 10.5.sp,
+        lineHeight = 12.sp,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 0.2.sp,
+        maxLines = 1,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
+        textAlign = TextAlign.Center,
+        style = androidx.compose.ui.text.TextStyle(
+            shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.7f), Offset(0f, 1f), 7f),
+        ),
+    )
+}
+
+/** The tool glyph's own disc, and the slot it is centred in along the control bar. */
+internal val TOOL_DISC = 44.dp
+internal val TOOL_SLOT = 54.dp
+
+/** The shutter's disc. The bar leaves exactly this much clear in its middle. */
+private val SHUTTER_SIZE = 80.dp
+
+/**
+ * How far the tool bar sits off the bottom, chosen so the glyphs' centres land on the
+ * shutter's: the shutter is [SHUTTER_SIZE] tall, 30 dp up, so its waist is at 70 dp; a tool
+ * is a 44 dp disc over a 12 dp word, about 63 dp tall, and 38 + 63/2 is that same 70.
+ */
+private val TOOL_BAR_BOTTOM = 38.dp
+
+/** A tool's plate: dark enough to hold a white glyph over grass, not a black blob. */
+private val ToolGlass = Color(0xB30A1120)
 
 /** Dips under the finger and springs back — the difference between a drawing and a part. */
 @Composable
