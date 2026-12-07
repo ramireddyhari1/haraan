@@ -144,8 +144,8 @@ private fun AdMobNativeCard(unitId: String, position: Int, modifier: Modifier) {
     LaunchedEffect(unitId, position) {
         if (ad != null) return@LaunchedEffect
         val activity = context.findActivity() ?: return@LaunchedEffect
-        if (!GoogleAds.ready(activity)) return@LaunchedEffect
-        val loaded = loadNative(activity, nativeUnit(unitId)) ?: return@LaunchedEffect
+        if (!GoogleAds.readyWithRetry(activity)) return@LaunchedEffect
+        val loaded = loadNativeWithRetry(activity, nativeUnit(unitId)) ?: return@LaunchedEffect
         if (activity.isDestroyed) {
             loaded.destroy()
             return@LaunchedEffect
@@ -160,6 +160,24 @@ private fun AdMobNativeCard(unitId: String, position: Int, modifier: Modifier) {
         factory = { ctx -> NativeAdCard(ctx).root },
         update = { (it.tag as NativeAdCard).bind(current) },
     )
+}
+
+/**
+ * [loadNative], tried again after a no-fill or network error (3s, 10s, 30s, 60s). One try was
+ * why a list ad showed on some visits and not others. Stops when the screen goes away.
+ */
+internal suspend fun loadNativeWithRetry(
+    activity: android.app.Activity,
+    unitId: String,
+    aspect: Int = NativeAdOptions.NATIVE_MEDIA_ASPECT_RATIO_LANDSCAPE,
+): NativeAd? {
+    loadNative(activity, unitId, aspect)?.let { return it }
+    for (wait in GoogleAds.RETRY_DELAYS_MS) {
+        kotlinx.coroutines.delay(wait)
+        if (activity.isDestroyed) return null
+        loadNative(activity, unitId, aspect)?.let { return it }
+    }
+    return null
 }
 
 internal suspend fun loadNative(
@@ -321,7 +339,7 @@ private fun AdMobBanner(unitId: String, modifier: Modifier) {
 
     LaunchedEffect(unitId) {
         val activity = context.findActivity() ?: return@LaunchedEffect
-        ready = GoogleAds.ready(activity)
+        ready = GoogleAds.readyWithRetry(activity)
     }
     if (!ready) return
 
@@ -342,16 +360,43 @@ private fun AdMobBanner(unitId: String, modifier: Modifier) {
                 AdView(ctx).apply {
                     setAdSize(AdSize.getInlineAdaptiveBannerAdSize(widthDp, 250))
                     adUnitId = bannerUnit(unitId)
-                    adListener = object : AdListener() {
-                        override fun onAdLoaded() { loaded = true }
-                        override fun onAdFailedToLoad(error: LoadAdError) { loaded = false }
-                    }
-                    loadAd(AdRequest.Builder().build())
+                    loadWithRetry { loaded = it }
                 }
             },
-            onRelease = { it.destroy() },
+            onRelease = { it.releaseBanner() },
         )
     }
+}
+
+/**
+ * Loads the banner, and after a no-fill or network error asks again (3s, 10s, 30s, 60s) instead
+ * of leaving the spot empty for the rest of the visit. Once one ad has loaded, AdMob's own
+ * refresh takes over. [onLoaded] reports whether an ad is on screen.
+ */
+private fun AdView.loadWithRetry(onLoaded: (Boolean) -> Unit) {
+    var attempt = 0
+    val retry = Runnable { if (tag != RELEASED) loadAd(AdRequest.Builder().build()) }
+    adListener = object : AdListener() {
+        override fun onAdLoaded() {
+            attempt = 0
+            onLoaded(true)
+        }
+        override fun onAdFailedToLoad(error: LoadAdError) {
+            onLoaded(false)
+            if (tag == RELEASED) return
+            val wait = GoogleAds.RETRY_DELAYS_MS.getOrNull(attempt++) ?: return
+            postDelayed(retry, wait)
+        }
+    }
+    loadAd(AdRequest.Builder().build())
+}
+
+private val RELEASED = Any()
+
+private fun AdView.releaseBanner() {
+    // A retry still queued sees this and does nothing.
+    tag = RELEASED
+    destroy()
 }
 
 /**
@@ -375,7 +420,7 @@ fun PulseGoogleBanner(
 
     LaunchedEffect(unitId) {
         val activity = context.findActivity() ?: return@LaunchedEffect
-        ready = GoogleAds.ready(activity)
+        ready = GoogleAds.readyWithRetry(activity)
     }
     if (!ready) return
 
@@ -387,13 +432,9 @@ fun PulseGoogleBanner(
                 // that fits instead of a fixed 320x50 floating in a wide box.
                 setAdSize(AdSize.getInlineAdaptiveBannerAdSize(widthDp, heightDp))
                 adUnitId = bannerUnit(unitId)
-                adListener = object : AdListener() {
-                    override fun onAdLoaded() { onLoaded(true) }
-                    override fun onAdFailedToLoad(error: LoadAdError) { onLoaded(false) }
-                }
-                loadAd(AdRequest.Builder().build())
+                loadWithRetry(onLoaded)
             }
         },
-        onRelease = { it.destroy() },
+        onRelease = { it.releaseBanner() },
     )
 }

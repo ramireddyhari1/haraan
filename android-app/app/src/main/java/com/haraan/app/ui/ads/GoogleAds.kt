@@ -5,6 +5,8 @@ import com.google.android.gms.ads.MobileAds
 import com.google.android.ump.ConsentRequestParameters
 import com.google.android.ump.UserMessagingPlatform
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.resume
 
 /**
@@ -17,33 +19,56 @@ object GoogleAds {
     @Volatile private var initialised = false
     @Volatile private var consentRefreshed = false
 
+    /**
+     * Several ad spots compose at once (feed cards, banner strip, match banner). Without this
+     * they each fired their own consent update and consent form at the same moment, and the
+     * losers could come back "can't request ads" — which is why ads showed only sometimes.
+     */
+    private val lock = Mutex()
+
     /** True when an ad may be requested now: consent is settled and the SDK is up. */
-    suspend fun ready(activity: Activity): Boolean {
-        if (!consent(activity)) return false
+    suspend fun ready(activity: Activity): Boolean = lock.withLock {
+        if (!consent(activity)) return@withLock false
         initialise(activity)
-        return true
+        true
+    }
+
+    /** Delays between tries for an ad spot that came back empty (no fill, network blip). */
+    val RETRY_DELAYS_MS = longArrayOf(3_000, 10_000, 30_000, 60_000)
+
+    /** [ready] for an ad spot on screen: a failed consent check is tried again a few times. */
+    suspend fun readyWithRetry(activity: Activity): Boolean {
+        if (ready(activity)) return true
+        for (wait in RETRY_DELAYS_MS) {
+            kotlinx.coroutines.delay(wait)
+            if (activity.isDestroyed) return false
+            if (ready(activity)) return true
+        }
+        return false
     }
 
     /**
      * Ads are requested only when the player can be asked or already agreed. The consent status
-     * is refreshed once per app run (Google's guidance), not on every ad spot that scrolls in.
+     * is refreshed once per app run (Google's guidance), not on every ad spot that scrolls in —
+     * but only once it actually succeeded: a failed update (no network at launch) is retried by
+     * the next ad spot instead of switching ads off for the whole run.
      */
     private suspend fun consent(activity: Activity): Boolean {
         val info = UserMessagingPlatform.getConsentInformation(activity)
         if (consentRefreshed) return info.canRequestAds()
-        suspendCancellableCoroutine { cont ->
+        val ok = suspendCancellableCoroutine { cont ->
             info.requestConsentInfoUpdate(
                 activity,
                 ConsentRequestParameters.Builder().build(),
                 {
                     UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity) {
-                        if (cont.isActive) cont.resume(Unit)
+                        if (cont.isActive) cont.resume(true)
                     }
                 },
-                { if (cont.isActive) cont.resume(Unit) },
+                { if (cont.isActive) cont.resume(false) },
             )
         }
-        consentRefreshed = true
+        if (ok) consentRefreshed = true
         return info.canRequestAds()
     }
 
