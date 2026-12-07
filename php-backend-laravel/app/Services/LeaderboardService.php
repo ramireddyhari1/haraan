@@ -37,9 +37,8 @@ final class LeaderboardService
         int $limit = 100,
         ?string $sport = null,
         /**
-         * 'batting' | 'bowling': the cricket bat/ball boards. Still the XP ranking, of the
-         * players whose profile role bats (Batsman, keeper, All-rounder) or bowls (Bowler,
-         * All-rounder).
+         * 'batting' | 'bowling': the cricket bat/ball boards, ranked by the month's batting
+         * XP (runs) or bowling XP (wickets) instead of total XP.
          */
         ?string $role = null,
     ): array {
@@ -66,19 +65,21 @@ final class LeaderboardService
             $query->where('u.district', $location);
         }
 
-        if ($role === 'batting' || $role === 'bowling') {
-            $words = $role === 'batting' ? ['%bat%', '%keep%', '%all%'] : ['%bowl%', '%all%'];
-            $query->where(function ($q) use ($words): void {
-                foreach ($words as $w) {
-                    $q->orWhereRaw('LOWER(u.player_role) LIKE ?', [$w]);
-                }
-            });
-        }
+        // Bat board = batting XP (earned by runs), Ball board = bowling XP (wickets); the
+        // main board = total XP. Anyone who scored (or took a wicket) is on that board,
+        // whatever their profile role says.
+        $xpCol = match ($role) {
+            'batting' => 'l.bat_xp',
+            'bowling' => 'l.bowl_xp',
+            default => 'l.xp',
+        };
 
         $rows = $query
             ->groupBy('l.player_id', 'u.name', 'u.avatar', 'u.player_avatar', 'u.district', 'u.state')
             ->selectRaw('l.player_id, u.name, u.avatar, u.player_avatar, u.district, u.state, '
-                . 'SUM(l.xp) as month_xp, COUNT(l.id) as matches')
+                . "SUM({$xpCol}) as month_xp, SUM(l.xp) as total_xp, SUM(l.runs) as l_runs, SUM(l.wickets) as l_wickets, "
+                . 'COUNT(l.id) as matches')
+            ->when($xpCol !== 'l.xp', fn ($q) => $q->havingRaw("SUM({$xpCol}) > 0"))
             ->orderByDesc('month_xp')
             ->orderBy('u.name')
             ->limit($limit)
@@ -86,7 +87,7 @@ final class LeaderboardService
 
         $out = $this->ranked($rows, 'month_xp');
 
-        // The bat/ball boards rank by XP but show the cricket behind it: runs for the
+        // The bat/ball boards rank by batting/bowling XP and show the cricket behind it: runs for the
         // batters, wickets for the bowlers - the month's figures from player_match_stats
         // (public finished matches), the scorecard's own per-match numbers.
         if (($role === 'batting' || $role === 'bowling') && $out !== []) {
@@ -106,10 +107,12 @@ final class LeaderboardService
                 ->keyBy('player_id');
             foreach ($out as $i => $row) {
                 $f = $figures->get($row['player_id']);
-                $out[$i]['runs'] = (int) ($f->runs ?? 0);
+                // Runs and wickets from the ledger - exactly the ones that earned the XP.
+                $out[$i]['runs'] = (int) ($rows[$i]->l_runs ?? 0);
                 $out[$i]['balls'] = (int) ($f->balls ?? 0);
-                $out[$i]['wickets'] = (int) ($f->wickets ?? 0);
+                $out[$i]['wickets'] = (int) ($rows[$i]->l_wickets ?? 0);
                 $out[$i]['runs_conceded'] = (int) ($f->runs_conceded ?? 0);
+                $out[$i]['total_xp'] = (int) ($rows[$i]->total_xp ?? 0);
             }
         }
 

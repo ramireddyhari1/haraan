@@ -123,6 +123,24 @@ final class ActionboardXp
         return PlatformRules::float('xp.mom_bonus_percent') / 100;
     }
 
+    /** Batting XP per run, before the trust and same-opponent multipliers. */
+    public static function batXpPerRun(): float
+    {
+        return PlatformRules::float('xp.bat_per_run');
+    }
+
+    /** Bowling XP per wicket, before the trust and same-opponent multipliers. */
+    public static function bowlXpPerWicket(): float
+    {
+        return PlatformRules::float('xp.bowl_per_wicket');
+    }
+
+    /** Win XP for each player on the winning side, before the multipliers. */
+    public static function winXp(): float
+    {
+        return PlatformRules::float('xp.win_xp');
+    }
+
     public static function trustRecoveryPerRankedMatch(): int
     {
         return PlatformRules::int('xp.trust_recovery_per_match');

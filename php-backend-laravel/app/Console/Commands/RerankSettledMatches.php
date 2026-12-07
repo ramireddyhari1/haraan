@@ -6,6 +6,7 @@ namespace App\Console\Commands;
 
 use App\Models\LiveMatch;
 use App\Services\MatchVerificationService;
+use App\Services\PlayerXpLedgerService;
 use Illuminate\Console\Command;
 
 /**
@@ -15,7 +16,7 @@ use Illuminate\Console\Command;
  */
 final class RerankSettledMatches extends Command
 {
-    protected $signature = 'actionboard:rerank';
+    protected $signature = 'actionboard:rerank {--reaward : Re-credit XP for every settled match (after the XP rates change)}';
 
     protected $description = 'Recompute ranked status + XP for settled ActionBoard matches';
 
@@ -34,6 +35,10 @@ final class RerankSettledMatches extends Command
                     if (MatchVerificationService::rerank($match)) {
                         $changed++;
                         $this->line("match {$match->id}: ranked = ".($match->is_ranked ? 'yes' : 'no'));
+                    } elseif ($this->option('reaward')) {
+                        // Same month, same rows replaced: only the XP amounts move.
+                        PlayerXpLedgerService::award($match);
+                        $changed++;
                     }
                 }
             });

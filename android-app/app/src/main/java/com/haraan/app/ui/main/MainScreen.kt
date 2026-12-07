@@ -9799,9 +9799,13 @@ private fun CrexLeaderboardSection(
             name = row.name,
             // District tab: the player's district. State tab: the player's state.
             team = (if (isStateBoard) row.state else row.district).orEmpty(),
-            // Every board ranks by XP - the bat/ball ones only narrow it to the players
-            // whose role bats or bowls.
-            primaryStat = "${row.xp} XP",
+            // Main board = total XP; the Bat board ranks by batting XP (runs), the Ball
+            // board by bowling XP (wickets). The server sends the ranked figure as xp.
+            primaryStat = when (board) {
+              "batting" -> "${row.xp} Bat XP"
+              "bowling" -> "${row.xp} Ball XP"
+              else -> "${row.xp} XP"
+            },
             // Under the XP, the cricket behind it: runs for a batter, wickets for a bowler.
             secondaryStat = when (board) {
               "batting" -> "${row.runs} runs · ${row.balls} balls"

@@ -9,12 +9,17 @@ use App\Models\MatchXpLedger;
 use App\Models\User;
 use App\Support\ActionboardXp;
 use App\Services\ReputationService;
+use App\Services\Stats\MatchPlayerStatsCalculator;
+use App\Support\Rewards\RewardContext;
 use Illuminate\Support\Carbon;
 
 /**
  * Awards XP for a settled match.
  *
- *   XP = (base_xp + win/MOM bonus) × trustMultiplier × diversityMultiplier
+ *   XP = (base_xp + win/MOM bonus) × trust × diversity      play XP
+ *      + runs × xp.bat_per_run × trust × diversity            batting XP
+ *      + wickets × xp.bowl_per_wicket × trust × diversity     bowling XP
+ *      + (won ? xp.win_xp : 0) × trust × diversity            win XP (any trust)
  *
  *   • bonuses count only at trust >= medium
  *   • diversity multiplier decays the n-th match vs the SAME opponents this month
@@ -54,6 +59,10 @@ final class PlayerXpLedgerService
         $awardedAt  = $firstAwardedAt !== null ? Carbon::parse($firstAwardedAt) : Carbon::now();
         $month      = $awardedAt->format('Y-m');
 
+        // What each player did: runs and wickets from the scorecard, for batting and
+        // bowling XP (cricket only - other sports have no such split yet).
+        $figures = self::cricketFigures($match);
+
         $sides = [
             ['ids' => $homeIds, 'opp' => $awayIds, 'side' => 'home'],
             ['ids' => $awayIds, 'opp' => $homeIds, 'side' => 'away'],
@@ -66,14 +75,25 @@ final class PlayerXpLedgerService
                 $occurrence = self::priorSameOpponentCount($pid, $month, $opponentKey, $match) + 1;
                 $diversity  = ActionboardXp::diversityMultiplier($occurrence);
 
-                $won = $bonusOK && $match->result === $s['side'];
+                // live_matches.result is never written by any scoring path; the outcome
+                // comes from the result line, the same reading the rewards use.
+                $sideWon = RewardContext::outcomeFor($match, $s['side']) === 'won';
+                $won = $bonusOK && $sideWon;
                 $mom = $bonusOK && $match->mom_player_id !== null && (string) $match->mom_player_id === (string) $pid;
 
                 $effectiveBase = $match->base_xp
                     + ($won ? (int) round($match->base_xp * ActionboardXp::winBonusFraction()) : 0)
                     + ($mom ? (int) round($match->base_xp * ActionboardXp::momBonusFraction()) : 0);
 
-                $xp = (int) round($effectiveBase * $trustMult * $diversity);
+                $mult    = $trustMult * $diversity;
+                $runs    = (int) ($figures[$pid]['runs'] ?? 0);
+                $wickets = (int) ($figures[$pid]['wickets'] ?? 0);
+                $batXp   = (int) round($runs * ActionboardXp::batXpPerRun() * $mult);
+                $bowlXp  = (int) round($wickets * ActionboardXp::bowlXpPerWicket() * $mult);
+                $winXp   = $sideWon ? (int) round(ActionboardXp::winXp() * $mult) : 0;
+
+                // Total = play XP (base + confirmed-match bonuses) + batting + bowling + win.
+                $xp = (int) round($effectiveBase * $mult) + $batXp + $bowlXp + $winXp;
 
                 MatchXpLedger::create([
                     'player_id'            => $pid,
@@ -82,6 +102,11 @@ final class PlayerXpLedgerService
                     // without joining every match row in the month.
                     'sport'                => strtolower((string) ($match->sport ?: 'cricket')),
                     'xp'                   => $xp,
+                    'bat_xp'               => $batXp,
+                    'bowl_xp'              => $bowlXp,
+                    'win_xp'               => $winXp,
+                    'runs'                 => $runs,
+                    'wickets'              => $wickets,
                     'base_xp'              => $match->base_xp,
                     'trust_level'          => $trust,
                     'trust_multiplier'     => $trustMult,
@@ -134,6 +159,41 @@ final class PlayerXpLedgerService
     }
 
     // ── helpers ─────────────────────────────────────────────────────────────
+
+    /**
+     * Runs and wickets per registered player in a cricket match, keyed by player_id.
+     *
+     * @return array<string, array{runs: int, wickets: int}>
+     */
+    private static function cricketFigures(LiveMatch $match): array
+    {
+        if (strtolower((string) ($match->sport ?: 'cricket')) !== 'cricket') {
+            return [];
+        }
+
+        try {
+            $rows = app(MatchPlayerStatsCalculator::class)->forMatch($match);
+        } catch (\Throwable $e) {
+            // XP must still settle if the scorecard can't be read; it just has no split.
+            report($e);
+
+            return [];
+        }
+
+        $out = [];
+        foreach ($rows as $r) {
+            $pid = $r['player_id'] ?? null;
+            if ($pid === null || $pid === '') {
+                continue;
+            }
+            $pid = (string) $pid;
+            $out[$pid] ??= ['runs' => 0, 'wickets' => 0];
+            $out[$pid]['runs'] += (int) ($r['stats']['batting']['runs'] ?? 0);
+            $out[$pid]['wickets'] += (int) ($r['stats']['bowling']['wickets'] ?? 0);
+        }
+
+        return $out;
+    }
 
     /** Sorted list of registered player_ids from a squad (drops guests/dupes). */
     private static function registeredIds(array $squad): array

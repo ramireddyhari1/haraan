@@ -19,6 +19,11 @@ class MatchXpLedger extends Model
     protected $casts = [
         'xp'                   => 'integer',
         'base_xp'              => 'integer',
+        'bat_xp'               => 'integer',
+        'bowl_xp'              => 'integer',
+        'win_xp'               => 'integer',
+        'runs'                 => 'integer',
+        'wickets'              => 'integer',
         'trust_multiplier'     => 'float',
         'diversity_multiplier' => 'float',
         'is_ranked'            => 'boolean',
