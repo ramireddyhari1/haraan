@@ -50,10 +50,13 @@ class MemberDevice extends Model
 
     public const REASON_ADMIN = 'admin';
 
+    /** The same phone signed in again after a reinstall; its new entry took this one's place. */
+    public const REASON_REINSTALLED = 'reinstalled';
+
     protected $fillable = [
         'user_id', 'public_id', 'surface', 'platform', 'install_id', 'name', 'app_version',
         'ip_address', 'status', 'signed_in_at', 'last_active_at', 'expires_at',
-        'revoked_at', 'revoked_reason', 'revoked_by',
+        'revoked_at', 'revoked_reason', 'revoked_by', 'hw_id',
     ];
 
     protected function casts(): array

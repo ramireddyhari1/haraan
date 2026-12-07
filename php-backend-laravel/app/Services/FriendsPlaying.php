@@ -153,6 +153,61 @@ class FriendsPlaying
         return $out;
     }
 
+    /**
+     * Replace the account's saved contact players with these player ids (the app sends the
+     * list after a full phone-book match). Only real, non-guest players other than the viewer
+     * are kept. Returns how many were saved.
+     *
+     * @param  list<string>  $playerIds
+     */
+    public function saveContactPlayers(User $viewer, array $playerIds): int
+    {
+        $ids = User::query()
+            ->whereIn('player_id', array_values(array_unique($playerIds)))
+            ->where('is_guest', false)
+            ->where('id', '!=', $viewer->id)
+            ->pluck('id')
+            ->all();
+
+        DB::transaction(function () use ($viewer, $ids): void {
+            DB::table('contact_players')->where('user_id', $viewer->id)->delete();
+            $now = now();
+            foreach (array_chunk($ids, 500) as $chunk) {
+                DB::table('contact_players')->insert(array_map(
+                    fn ($id) => ['user_id' => $viewer->id, 'contact_user_id' => $id, 'created_at' => $now],
+                    $chunk,
+                ));
+            }
+        });
+
+        return count($ids);
+    }
+
+    /**
+     * The account's saved contact players, as the same cards match() returns (no hash), with
+     * blocks either way left out.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function contactPlayers(User $viewer): array
+    {
+        $uids = DB::table('contact_players')->where('user_id', $viewer->id)->pluck('contact_user_id')->all();
+        if ($uids === []) {
+            return [];
+        }
+        $hidden = $this->blockedEitherWay($viewer, $uids);
+
+        return User::query()
+            ->whereIn('id', $uids)
+            ->where('is_guest', false)
+            ->whereNotNull('player_id')
+            ->get(['id', 'player_id', 'name', 'username', 'avatar'])
+            ->reject(fn (User $u) => isset($hidden[$u->id]))
+            ->map(fn (User $u) => $this->card($u, 'contact'))
+            ->values()
+            ->all();
+    }
+
     /** The comparable form of an Indian phone number: its last 10 digits, or null. */
     public static function phoneKey(?string $phone): ?string
     {

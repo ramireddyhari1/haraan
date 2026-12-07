@@ -62,7 +62,7 @@ private data class SignOutResponse(@SerialName("signed_out") val signedOut: Bool
 
 interface DeviceSessionApi {
     @GET("api/account/devices")
-    suspend fun state(@Header("Authorization") auth: String): DeviceState
+    suspend fun state(@Header("Authorization") auth: String, @HeaderMap headers: Map<String, String> = emptyMap()): DeviceState
 
     @DELETE("api/account/devices/{id}")
     suspend fun signOut(@Header("Authorization") auth: String, @Path("id") id: String): retrofit2.Response<okhttp3.ResponseBody>
@@ -86,7 +86,8 @@ class DeviceSessionRepository(
     private val api: DeviceSessionApi = HaraanHttp.create(DeviceSessionApi::class.java),
 ) {
     suspend fun check(token: String): DeviceCheck = guard {
-        val state = api.state(bearer(token))
+        // The phone id lets a reinstall on this same phone take its own place back.
+        val state = api.state(bearer(token), DeviceIdentity.headersOrEmpty())
         if (state.blocked) DeviceCheck.Held(state) else DeviceCheck.Ok(state)
     }
 

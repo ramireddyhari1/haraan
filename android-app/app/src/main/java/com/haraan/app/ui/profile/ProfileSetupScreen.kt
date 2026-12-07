@@ -48,8 +48,6 @@ import androidx.compose.material.icons.filled.SportsKabaddi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,7 +56,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,6 +69,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
@@ -491,7 +489,7 @@ fun PlayerProfileSetupScreen(
     )
     val missingField: String? = when (step) {
         0 -> when {
-            face.making -> "a moment while your avatar is made"
+            face.making -> "a moment while your photo is checked"
             !avatarOk -> "a front-face photo"
             name.isBlank() -> "your name"
             username.isBlank() -> "a username"
@@ -816,7 +814,7 @@ fun PlayerProfileSetupScreen(
             // button to be poked at. Named field, not a generic "complete all fields".
             if (missingField != null && !saving) {
                 Text(
-                    text = if (face.making) "Making your avatar…" else "Add $missingField to continue",
+                    text = if (face.making) "Checking your photo…" else "Add $missingField to continue",
                     color = Text2,
                     fontSize = 13.sp,
                     modifier = Modifier
@@ -1191,6 +1189,9 @@ private fun Field(value: String, onChange: (String) -> Unit, placeholder: String
     )
 }
 
+private val DOB_MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+private val DOB_FMT = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.US)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DateField(display: String, placeholder: String, onPicked: (iso: String, display: String) -> Unit) {
@@ -1214,106 +1215,195 @@ private fun DateField(display: String, placeholder: String, onPicked: (iso: Stri
     }
 
     if (open) {
-        // A date of BIRTH: the future is never valid, and opening on today forced every
-        // user to scroll back 20-40 years to reach their birth year. Land on ~25 years
-        // ago and refuse anything later than today — previously "21 Jul 2026" was
-        // accepted without complaint.
-        val today = remember { java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")) }
-        val todayMillis = remember { today.timeInMillis }
-        val thisYear = remember { today.get(java.util.Calendar.YEAR) }
-        val openAtMillis = remember {
-            java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
-                add(java.util.Calendar.YEAR, -25)
-            }.timeInMillis
-        }
-        // MUST be remembered: rememberDatePickerState treats this as an input, so a
-        // freshly-allocated object each composition made it rebuild its state, which
-        // recomposed, which allocated again — an infinite loop that ANR'd the app and
-        // showed up as multi-MB GC churn every few seconds while idle.
-        val selectable = remember(todayMillis, thisYear) {
-            object : androidx.compose.material3.SelectableDates {
-                override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= todayMillis
-                override fun isSelectableYear(year: Int) = year <= thisYear
-            }
-        }
-        val pickerState = rememberDatePickerState(
-            initialSelectedDateMillis = null,
-            initialDisplayedMonthMillis = openAtMillis,
-            // 120 years is the widest plausible span for a living player.
-            yearRange = (thisYear - 120)..thisYear,
-            selectableDates = selectable,
+        DobSheet(
+            current = display,
+            onDismiss = { open = false },
+            onDone = { date ->
+                onPicked(date.toString(), date.format(DOB_FMT))
+                open = false
+            },
         )
-        DatePickerDialog(
-            onDismissRequest = { open = false },
-            shape = RoundedCornerShape(24.dp),
-            colors = androidx.compose.material3.DatePickerDefaults.colors(containerColor = Color.White),
-            confirmButton = {
-                TextButton(onClick = {
-                    pickerState.selectedDateMillis?.let { millis ->
-                        val utc = java.util.TimeZone.getTimeZone("UTC")
-                        val iso = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
-                            .apply { timeZone = utc }.format(java.util.Date(millis))
-                        val pretty = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.US)
-                            .apply { timeZone = utc }.format(java.util.Date(millis))
-                        onPicked(iso, pretty)
-                    }
-                    open = false
-                }) { Text("OK", color = Blue, fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { open = false }) { Text("Cancel", color = Text2) }
-            },
-        ) {
-            // Stock Material3 renders this in its own purple-grey tonal palette, which
-            // read as a different app dropped into the flow. Restate it in the screen's
-            // own colours instead.
-            // Material's own header is the rest of the problem: it prints the literal
-            // placeholder "Selected date" in 24sp before you have picked anything, and
-            // hangs a pencil (keyboard-entry toggle) in the corner. Both are replaced —
-            // a real label, a headline that shows the actual date, and no mode toggle.
-            val headlineText = pickerState.selectedDateMillis?.let { millis ->
-                java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.US)
-                    .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
-                    .format(java.util.Date(millis))
-            } ?: "Pick your birth date"
+    }
+}
 
-            DatePicker(
-                state = pickerState,
-                showModeToggle = false,
-                title = {
-                    Text(
-                        "Date of birth",
-                        color = Text2,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp),
+/**
+ * Date of birth as three scroll wheels in a bottom sheet. The stock Material calendar
+ * was the wrong tool: a birth date is picked by year first, and a month grid opening on
+ * "today" made everyone page back 20+ years. Wheels go straight to the year, can never
+ * produce a future date, and the live age line confirms the pick reads right.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DobSheet(current: String, onDismiss: () -> Unit, onDone: (java.time.LocalDate) -> Unit) {
+    val today = remember { java.time.LocalDate.now() }
+    val years = remember { ((today.year - 100)..today.year).toList() }
+    val start = remember {
+        runCatching { java.time.LocalDate.parse(current, DOB_FMT) }.getOrNull()
+            ?: today.minusYears(22).withMonth(1).withDayOfMonth(1)
+    }
+    var year by remember { mutableIntStateOf(start.year) }
+    var month by remember { mutableIntStateOf(start.monthValue) }
+    var day by remember { mutableIntStateOf(start.dayOfMonth) }
+
+    // Never later than today, and never a 31st in a 30-day month.
+    val maxMonth = if (year == today.year) today.monthValue else 12
+    if (month > maxMonth) month = maxMonth
+    val monthLen = java.time.YearMonth.of(year, month).lengthOfMonth()
+    val maxDay = if (year == today.year && month == today.monthValue) today.dayOfMonth else monthLen
+    if (day > maxDay) day = maxDay
+
+    val picked = java.time.LocalDate.of(year, month, day)
+    val age = java.time.Period.between(picked, today).years
+
+    val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Surface,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp)) {
+            Text("Date of birth", color = Text3, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    picked.format(DOB_FMT),
+                    color = Text1, fontSize = 26.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    if (age < 1) "Under 1 year" else "$age years old",
+                    color = Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(BlueTint)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                )
+            }
+            Spacer(Modifier.height(20.dp))
+
+            Box(Modifier.fillMaxWidth().height(WHEEL_ROW * WHEEL_ROWS)) {
+                // The selection band sits behind all three wheels so they read as one row.
+                Box(
+                    Modifier
+                        .align(Alignment.Center)
+                        .fillMaxWidth()
+                        .height(WHEEL_ROW)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(FieldFill),
+                )
+                Row(Modifier.fillMaxSize()) {
+                    DobWheel(
+                        items = (1..maxDay).map { it.toString() },
+                        selected = day - 1,
+                        onSelected = { day = it + 1 },
+                        modifier = Modifier.weight(0.8f),
                     )
-                },
-                headline = {
-                    Text(
-                        headlineText,
-                        color = if (pickerState.selectedDateMillis == null) Text3 else Text1,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
+                    DobWheel(
+                        items = DOB_MONTHS.take(maxMonth),
+                        selected = month - 1,
+                        onSelected = { month = it + 1 },
+                        modifier = Modifier.weight(1.1f),
                     )
-                },
-                colors = androidx.compose.material3.DatePickerDefaults.colors(
-                    containerColor = Color.White,
-                    titleContentColor = Text2,
-                    headlineContentColor = Text1,
-                    weekdayContentColor = Text3,
-                    subheadContentColor = Text2,
-                    navigationContentColor = Text2,
-                    yearContentColor = Text1,
-                    currentYearContentColor = Blue,
-                    selectedYearContainerColor = Blue,
-                    dayContentColor = Text1,
-                    selectedDayContainerColor = Blue,
-                    todayContentColor = Blue,
-                    todayDateBorderColor = Blue,
-                ),
-            )
+                    DobWheel(
+                        items = years.map { it.toString() },
+                        selected = years.indexOf(year),
+                        onSelected = { year = years[it] },
+                        modifier = Modifier.weight(1.1f),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(24.dp))
+            Button(
+                onClick = { onDone(picked) },
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Blue, contentColor = Color.White),
+            ) { Text("Done", fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+private val WHEEL_ROW = 44.dp
+private const val WHEEL_ROWS = 5
+
+@Composable
+private fun DobWheel(
+    items: List<String>,
+    selected: Int,
+    onSelected: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState(
+        initialFirstVisibleItemIndex = selected.coerceIn(0, (items.size - 1).coerceAtLeast(0)),
+    )
+    val fling = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(listState)
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { WHEEL_ROW.toPx() }
+
+    // With WHEEL_ROWS/2 rows of padding above, the first visible item IS the centred one.
+    val center by remember {
+        androidx.compose.runtime.derivedStateOf {
+            val extra = if (listState.firstVisibleItemScrollOffset > rowPx / 2) 1 else 0
+            (listState.firstVisibleItemIndex + extra).coerceIn(0, (items.size - 1).coerceAtLeast(0))
+        }
+    }
+
+    // A light tick per row passed, like a real wheel detent.
+    LaunchedEffect(listState) {
+        var last = -1
+        androidx.compose.runtime.snapshotFlow { center }.collect {
+            if (last != -1 && it != last) {
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+            }
+            last = it
+        }
+    }
+    // Commit once the wheel settles.
+    LaunchedEffect(listState) {
+        androidx.compose.runtime.snapshotFlow { listState.isScrollInProgress }.collect { moving ->
+            if (!moving && center != selected) onSelected(center)
+        }
+    }
+    // Parent clamped us (e.g. 31 → Feb): follow it.
+    LaunchedEffect(selected, items.size) {
+        if (!listState.isScrollInProgress && center != selected && selected in items.indices) {
+            listState.animateScrollToItem(selected)
+        }
+    }
+
+    androidx.compose.foundation.lazy.LazyColumn(
+        state = listState,
+        flingBehavior = fling,
+        modifier = modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = WHEEL_ROW * (WHEEL_ROWS / 2)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        items(items.size) { i ->
+            val dist = kotlin.math.abs(i - center)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(WHEEL_ROW)
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                    ) { scope.launch { listState.animateScrollToItem(i) } },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    items[i],
+                    color = if (dist == 0) Text1 else Text3,
+                    fontSize = if (dist == 0) 20.sp else 17.sp,
+                    fontWeight = if (dist == 0) FontWeight.Bold else FontWeight.Medium,
+                    modifier = Modifier.graphicsLayer {
+                        alpha = when (dist) { 0 -> 1f; 1 -> 0.55f; else -> 0.25f }
+                    },
+                )
+            }
         }
     }
 }

@@ -70,6 +70,11 @@ final class AccountEraser
                 }
                 $purged[$table] = DB::table($table)->where($column, $userId)->delete();
             }
+            // Contacts both ways: whose phone book this player was in, and who was in theirs.
+            if (Schema::hasTable('contact_players')) {
+                $purged['contact_players'] = DB::table('contact_players')
+                    ->where('user_id', $userId)->orWhere('contact_user_id', $userId)->delete();
+            }
 
             $this->deleteAvatarFile($user);
 

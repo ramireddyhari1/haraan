@@ -369,6 +369,13 @@ Route::middleware('auth.jwt')->prefix('players')->group(function (): void {
     // become a way to sweep the phone-number space.
     Route::post('/contacts/match', [\App\Http\Controllers\Api\ContactsController::class, 'match'])
         ->middleware('throttle:10,60');
+    // The contacts ask is answered once per ACCOUNT (not per install).
+    Route::get('/contacts/asked', [\App\Http\Controllers\Api\ContactsController::class, 'asked'])->middleware('throttle:30,1');
+    Route::post('/contacts/asked', [\App\Http\Controllers\Api\ContactsController::class, 'markAsked'])->middleware('throttle:30,1');
+    // The account's contact PLAYERS (player ids only — no numbers, no saved names), so any
+    // phone the player signs in on shows the same "your contacts are playing".
+    Route::get('/contacts/players', [\App\Http\Controllers\Api\ContactsController::class, 'players'])->middleware('throttle:30,1');
+    Route::put('/contacts/players', [\App\Http\Controllers\Api\ContactsController::class, 'savePlayers'])->middleware('throttle:10,60');
 
     // Photo posts (profile grid). Literal '/posts' registered here, before the catch-all
     // {player}/* routes below, so it is never read as a {player} segment.

@@ -75,6 +75,7 @@ final class MemberDevices
             'surface' => MemberDevice::SURFACE_APP,
             'platform' => $platform,
             'install_id' => $this->clean((string) $request->header('X-Device-Id'), 80),
+            'hw_id' => $this->clean((string) $request->header('X-Device-Hw'), 80),
             'name' => $name,
             'app_version' => $this->clean((string) $request->header('X-App-Version'), 32),
             'ip_address' => $request->ip(),
@@ -305,6 +306,46 @@ final class MemberDevices
         return $os === null ? $browser : "{$browser} on {$os}";
     }
 
+    /**
+     * The same phone, reinstalled: its install id is new, but [$hwId] (Android's per-app id,
+     * which survives a reinstall) matches an entry already holding a place. The new entry takes
+     * that place and the old one is closed, so one phone never counts as two.
+     *
+     * Entries from builds before the phone id existed have none: for those, an app entry on
+     * the same model is treated as this phone — the one moment it can't be told apart.
+     */
+    public function claimSamePhone(MemberDevice $device, ?string $hwId): void
+    {
+        $hwId = $this->clean((string) $hwId, 80);
+        if ($hwId === null || $device->isRevoked() || $device->surface !== MemberDevice::SURFACE_APP) {
+            return;
+        }
+        if ($device->hw_id !== $hwId) {
+            $device->forceFill(['hw_id' => $hwId])->save();
+        }
+
+        $twins = MemberDevice::query()
+            ->where('user_id', $device->user_id)
+            ->where('surface', MemberDevice::SURFACE_APP)
+            ->where('platform', $device->platform)
+            ->where('id', '!=', $device->id)
+            ->where('status', '!=', MemberDevice::STATUS_REVOKED)
+            ->where(fn ($q) => $q->where('hw_id', $hwId)
+                ->orWhere(fn ($legacy) => $legacy->whereNull('hw_id')->where('name', $device->name)))
+            ->get();
+        if ($twins->isEmpty()) {
+            return;
+        }
+
+        $heldPlace = $twins->contains(fn (MemberDevice $d) => $d->status === MemberDevice::STATUS_ACTIVE);
+        foreach ($twins as $twin) {
+            $this->revoke($twin, MemberDevice::REASON_REINSTALLED);
+        }
+        if ($heldPlace) {
+            $this->promote($device);
+        }
+    }
+
     /** @param array<string, mixed> $attributes */
     private function enroll(User $user, array $attributes): MemberDevice
     {
@@ -338,6 +379,7 @@ final class MemberDevices
         }
 
         $device->setRelation('user', $user);
+        $this->claimSamePhone($device, $attributes['hw_id'] ?? null);
         $this->evaluate($device);
 
         return $device;

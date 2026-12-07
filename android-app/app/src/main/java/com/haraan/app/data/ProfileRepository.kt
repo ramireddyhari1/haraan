@@ -990,9 +990,10 @@ class ProfileRepository(
       val connection = (URL("${baseUrl.trimEnd('/')}/api/players/player-avatar").openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
         doOutput = true
-        connectTimeout = 20000
-        // The request only checks the face now; the AI runs on the server's queue.
-        readTimeout = 60000
+        connectTimeout = 15000
+        // The request only checks the face (the server gives that 25 s, then lets the photo
+        // through); the AI runs on the server's queue. Never leave a player on a spinner longer.
+        readTimeout = 40000
         setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
         setRequestProperty("Accept", "application/json")
         setRequestProperty("Authorization", "Bearer $token")

@@ -167,7 +167,7 @@ fun FaceAvatarPicker(
             when {
                 done -> "Your Haraan avatar"
                 ui.queued -> "Making your avatar"
-                ui.making -> "Making your avatar…"
+                ui.making -> "Checking your photo…"
                 else -> "Front face photo"
             },
             color = Text1, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
@@ -177,7 +177,7 @@ fun FaceAvatarPicker(
             when {
                 done -> "Made once. Your profile photo can be changed any time."
                 ui.queued -> "Your photo is fine. Haraan is painting your avatar — it lands on your profile in a minute or two, and we'll let you know."
-                ui.making -> "This can take up to a minute."
+                ui.making -> "Just a few seconds."
                 else -> "Like a passport photo: face the camera, no sunglasses or cap. Haraan turns it into your player avatar — this is done once."
             },
             color = Text2, fontSize = 12.5.sp, textAlign = TextAlign.Center,

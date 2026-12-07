@@ -3974,7 +3974,7 @@ private fun MakeAvatarSheet(onMade: (String) -> Unit, onDismiss: () -> Unit) {
                             face = when {
                                 token == null -> FaceAvatarUi(error = "Please sign in again.")
                                 jpeg == null -> FaceAvatarUi(error = "Couldn't read that photo. Try another one.")
-                                else -> when (val r = ProfileRepository().makePlayerAvatar(token, jpeg, "image/jpeg")) {
+                                else -> when (val r = ProfileRepository().makePlayerAvatar(token, jpeg, "image/jpeg", wait = false)) {
                                     is com.haraan.app.data.AvatarResult.Made -> {
                                         onMade(r.playerAvatar)
                                         face.copy(making = false, avatarUrl = r.playerAvatar)
@@ -3987,10 +3987,12 @@ private fun MakeAvatarSheet(onMade: (String) -> Unit, onDismiss: () -> Unit) {
                         }
                     },
                 )
-                if (face.avatarUrl != null) {
+                // Once the photo passes, the AI paints in the background (a push says when it
+                // is ready) — the sheet no longer holds the player on a spinner for minutes.
+                if (face.avatarUrl != null || face.queued) {
                     Spacer(Modifier.height(18.dp))
                     Text(
-                        "Done",
+                        if (face.queued) "OK" else "Done",
                         color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(HaraanColors.EventsBlue)
                             .pressable { onDismiss() }.padding(vertical = 13.dp),

@@ -42,6 +42,9 @@ class PlayerAvatarMaker
     /** A job still "making" after this long has died with its worker: let the player retry. */
     private const STALE_AFTER_SECONDS = 900;
 
+    /** What the player reads when Google will not paint this photo at all. */
+    public const BLOCKED_ERROR = 'Haraan couldn’t turn this photo into an avatar. Try another clear, front-facing photo of yourself.';
+
     public function __construct(private readonly GeminiText $gemini) {}
 
     public function enabled(): bool
@@ -236,8 +239,13 @@ class PlayerAvatarMaker
     public function finish(User $user, string $bytes, string $mime): array
     {
         $image = $this->generate($bytes, $mime, $user);
-        if ($image === null) {
-            return ['ok' => false, 'status' => 503, 'error' => 'We couldn’t make your avatar just now. Please try again in a minute.'];
+        if (isset($image['blocked'])) {
+            // Google refused this photo itself (safety filter, unreadable image). Trying the
+            // same photo again only makes the player wait minutes for the same answer.
+            return ['ok' => false, 'status' => 422, 'retry' => false, 'error' => self::BLOCKED_ERROR];
+        }
+        if (! isset($image['bytes'])) {
+            return ['ok' => false, 'status' => 503, 'retry' => true, 'error' => 'We couldn’t make your avatar just now. Please try again in a minute.'];
         }
 
         // A random tail: two makes in the same second must never share a file name, or
@@ -491,13 +499,19 @@ class PlayerAvatarMaker
         return (string) ob_get_clean() ?: null;
     }
 
-    /** @return array{bytes: string, mime: string}|null */
-    private function generate(string $bytes, string $mime, User $user): ?array
+    /**
+     * The image call. bytes+mime when it worked; ['blocked' => reason] when Google refused this
+     * photo for good (a retry gets the same answer); [] for anything worth another try —
+     * timeouts, 429 throttling, 5xx.
+     *
+     * @return array{bytes?: string, mime?: string, blocked?: string}
+     */
+    private function generate(string $bytes, string $mime, User $user): array
     {
         $model = trim(PlatformRules::string('player_avatar.model')) ?: self::DEFAULT_MODEL;
         [$url, $headers] = $this->gemini->endpointFor($model);
         if ($url === null) {
-            return null;
+            return [];
         }
 
         $prompt = strtr(PlatformRules::string('player_avatar.prompt'), [
@@ -531,9 +545,11 @@ class PlayerAvatarMaker
             if (! $res->successful()) {
                 Log::warning('avatar image: HTTP ' . $res->status(), ['body' => mb_substr((string) $res->body(), 0, 300)]);
 
-                return null;
+                // 400 = Google can't use this request/photo; 429/5xx/408 are passing trouble.
+                return $res->status() === 400 ? ['blocked' => 'http 400'] : [];
             }
-            foreach ((array) data_get($res->json(), 'candidates.0.content.parts', []) as $part) {
+            $json = $res->json();
+            foreach ((array) data_get($json, 'candidates.0.content.parts', []) as $part) {
                 $data = data_get($part, 'inlineData.data');
                 if (is_string($data) && $data !== '') {
                     $out = base64_decode($data, true);
@@ -542,11 +558,15 @@ class PlayerAvatarMaker
                     }
                 }
             }
-            Log::warning('avatar image: no image in the reply');
+            $why = (string) (data_get($json, 'promptFeedback.blockReason') ?: data_get($json, 'candidates.0.finishReason', ''));
+            Log::warning('avatar image: no image in the reply', ['reason' => $why]);
+            if (preg_match('/SAFETY|PROHIBITED|BLOCKLIST|SPII/i', $why) === 1) {
+                return ['blocked' => $why];
+            }
         } catch (\Throwable $e) {
             Log::warning('avatar image failed: ' . $e->getMessage());
         }
 
-        return null;
+        return [];
     }
 }

@@ -13,6 +13,7 @@ import java.util.UUID
  * new phone, so an id kept there would make the new phone claim the old one's slot (and both
  * would count as one device). A file the OS never backs up dies with this install — a fresh
  * install is honestly a new device. Not [com.haraan.app.data.InstallId], which is backed up.
+ * A reinstall on the SAME phone is recognised by [hwId] instead, so it never takes a second place.
  */
 object DeviceIdentity {
     const val CLIENT_HEADER = "X-Haraan-Client"
@@ -46,6 +47,29 @@ object DeviceIdentity {
         }
     }
 
+    @Volatile private var cachedHw: String? = null
+
+    /**
+     * This phone, across reinstalls: a hash of Android's per-app device id (ANDROID_ID). Unlike
+     * [id] it survives uninstalling the app, so the server can tell a reinstall from a second
+     * phone. It is never restored onto another phone, and only its hash leaves the device.
+     * Null when Android won't give one.
+     */
+    fun hwId(context: Context): String? {
+        cachedHw?.let { return it }
+        val raw = runCatching {
+            android.provider.Settings.Secure.getString(context.applicationContext.contentResolver, android.provider.Settings.Secure.ANDROID_ID)
+        }.getOrNull()?.trim()
+        // An old Android bug handed every phone this one value: worthless as an id.
+        if (raw.isNullOrBlank() || raw == "9774d56d682e549c") return null
+        val hash = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("haraan-device:$raw".toByteArray())
+            .joinToString("") { "%02x".format(it) }
+            .take(40)
+        cachedHw = hash
+        return hash
+    }
+
     /** "Realme RMX3393" — what the member sees in their device list. */
     fun name(): String {
         val maker = Build.MANUFACTURER.orEmpty().replaceFirstChar { it.uppercase() }
@@ -58,12 +82,13 @@ object DeviceIdentity {
     }
 
     /** The headers a sign-in or enroll call carries so the server can record this phone. */
-    fun headers(context: Context): Map<String, String> = mapOf(
-        CLIENT_HEADER to CLIENT,
-        "X-Device-Id" to id(context),
-        "X-Device-Name" to name(),
-        "X-App-Version" to BuildConfig.VERSION_NAME,
-    )
+    fun headers(context: Context): Map<String, String> = buildMap {
+        put(CLIENT_HEADER, CLIENT)
+        put("X-Device-Id", id(context))
+        hwId(context)?.let { put("X-Device-Hw", it) }
+        put("X-Device-Name", name())
+        put("X-App-Version", BuildConfig.VERSION_NAME)
+    }
 
     /** True when [token] was minted for a device (carries `sid`). Older sessions don't. */
     fun tokenHasDevice(token: String?): Boolean {

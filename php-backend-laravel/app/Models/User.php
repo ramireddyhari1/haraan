@@ -787,6 +787,7 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
         return [
             'email_verified_at' => 'datetime',
             'last_seen_at'      => 'datetime',
+            'contacts_asked_at' => 'datetime',
             'is_verified'       => 'boolean',
             'verified_at'       => 'datetime',
             'player_avatar_at'  => 'datetime',

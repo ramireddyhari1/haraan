@@ -60,16 +60,28 @@ final class MakePlayerAvatar implements ShouldQueue
             return;
         }
 
+        // Still "making" on a retry — keeps the stale-job clock from expiring mid-retry.
+        $maker->setStatus($user, 'making');
+        $started = microtime(true);
         $result = $maker->finish($user, (string) $disk->get($this->photoPath), $this->mime);
+        $seconds = (int) round(microtime(true) - $started);
         if (! $result['ok']) {
+            Log::info('player avatar try failed', ['user' => $this->userId, 'try' => $this->attempts(), 'seconds' => $seconds, 'retry' => $result['retry'] ?? true]);
+            if (($result['retry'] ?? true) === false) {
+                // Google refused this photo for good: say so now, not after three tries.
+                $this->fail(new \RuntimeException((string) ($result['error'] ?? PlayerAvatarMaker::BLOCKED_ERROR)));
+
+                return;
+            }
             // Throwing hands it back to the queue for the next try (backoff above); the last
             // failure lands in failed().
             throw new \RuntimeException('avatar not made: ' . ($result['error'] ?? 'unknown'));
         }
 
+        Log::info('player avatar made', ['user' => $this->userId, 'try' => $this->attempts(), 'seconds' => $seconds]);
         $disk->delete($this->photoPath);
         $maker->setStatus($user, null);
-        $this->notify($user, $fcm);
+        $this->push($user, $fcm, 'Your player avatar is ready', 'Open your profile to see it.', 'player_avatar');
     }
 
     public function failed(?\Throwable $e): void
@@ -77,29 +89,34 @@ final class MakePlayerAvatar implements ShouldQueue
         Log::warning('player avatar job gave up: ' . ($e?->getMessage() ?? ''), ['user' => $this->userId]);
         Storage::disk('local')->delete($this->photoPath);
         $user = User::find($this->userId);
-        if ($user instanceof User) {
-            app(PlayerAvatarMaker::class)->setStatus(
-                $user,
-                'failed',
-                'We couldn’t make your avatar just now. Please try again in a few minutes.',
-            );
+        if (! $user instanceof User) {
+            return;
         }
+        $blocked = $e !== null && $e->getMessage() === PlayerAvatarMaker::BLOCKED_ERROR;
+        app(PlayerAvatarMaker::class)->setStatus(
+            $user,
+            'failed',
+            $blocked ? PlayerAvatarMaker::BLOCKED_ERROR : 'We couldn’t make your avatar just now. Please try again in a few minutes.',
+        );
+        // The app no longer waits on a spinner, so a failure has to reach the player too.
+        $this->push(
+            $user,
+            app(FcmClient::class),
+            'Your avatar wasn’t made',
+            $blocked ? 'Try another clear, front-facing photo from your profile.' : 'Open your profile to try again.',
+            'player_avatar_failed',
+        );
     }
 
-    /** "Your avatar is ready" on the player's phones. Best effort: the profile shows it anyway. */
-    private function notify(User $user, FcmClient $fcm): void
+    /** A push to the player's phones. Best effort: the profile shows the state anyway. */
+    private function push(User $user, FcmClient $fcm, string $title, string $body, string $type): void
     {
         if (! $fcm->isConfigured()) {
             return;
         }
         try {
             DeviceToken::pushable()->where('user_id', $user->id)->get()->each(function (DeviceToken $device) use ($fcm): void {
-                $result = $fcm->send(
-                    $device->token,
-                    'Your player avatar is ready',
-                    'Open your profile to see it.',
-                    ['type' => 'player_avatar'],
-                );
+                $result = $fcm->send($device->token, $title, $body, ['type' => $type]);
                 if ($result === FcmClient::INVALID) {
                     $device->delete();
                 }

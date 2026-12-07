@@ -183,6 +183,52 @@ class PlayerAiAvatarTest extends TestCase
         $this->assertFalse(app(PlayerAvatarMaker::class)->locked($u));
     }
 
+    public function test_a_photo_google_refuses_fails_at_once_with_a_try_another_photo_message(): void
+    {
+        Http::fake(function (HttpRequest $req) {
+            if (str_contains($req->url(), '-image:')) {
+                return Http::response(['candidates' => [['finishReason' => 'IMAGE_SAFETY', 'content' => ['parts' => []]]]]);
+            }
+
+            return Http::response(['candidates' => [['content' => ['parts' => [['text' => '{"ok":true,"problem":"none"}']]]]]]);
+        });
+        $u = $this->player();
+
+        $this->withHeader('Authorization', 'Bearer ' . $this->token($u))
+            ->post('/api/players/player-avatar', ['photo' => UploadedFile::fake()->image('face.jpg', 600, 800), 'async' => '1'], ['Accept' => 'application/json'])
+            ->assertStatus(202);
+        $job = Queue::pushed(\App\Jobs\MakePlayerAvatar::class)->first();
+
+        // No exception: a refused photo is not handed back for two more pointless tries.
+        app()->call([$job, 'handle']);
+        $job->failed(new \RuntimeException(PlayerAvatarMaker::BLOCKED_ERROR));
+
+        $this->withHeader('Authorization', 'Bearer ' . $this->token($u))
+            ->getJson('/api/players/player-avatar')
+            ->assertJsonPath('status', 'failed')
+            ->assertJsonPath('error', PlayerAvatarMaker::BLOCKED_ERROR);
+        Http::assertSentCount(2); // the face check + one image call
+        $this->assertNull($u->refresh()->player_avatar);
+    }
+
+    public function test_a_throttled_image_call_is_retried(): void
+    {
+        Http::fake(function (HttpRequest $req) {
+            if (str_contains($req->url(), '-image:')) {
+                return Http::response(['error' => ['status' => 'RESOURCE_EXHAUSTED']], 429);
+            }
+
+            return Http::response(['candidates' => [['content' => ['parts' => [['text' => '{"ok":true,"problem":"none"}']]]]]]);
+        });
+        $u = $this->player();
+        $this->withHeader('Authorization', 'Bearer ' . $this->token($u))
+            ->post('/api/players/player-avatar', ['photo' => UploadedFile::fake()->image('face.jpg', 600, 800), 'async' => '1'], ['Accept' => 'application/json'])
+            ->assertStatus(202);
+
+        $this->expectException(\RuntimeException::class);
+        app()->call([Queue::pushed(\App\Jobs\MakePlayerAvatar::class)->first(), 'handle']);
+    }
+
     public function test_the_profile_carries_both_pictures_and_the_setup_rules(): void
     {
         $u = $this->player(['avatar' => '/storage/avatars/mine.jpg']);

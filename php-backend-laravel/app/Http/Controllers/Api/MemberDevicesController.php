@@ -24,8 +24,14 @@ class MemberDevicesController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user = $this->user($request);
+        $current = $this->current($request);
+        // A phone held at the chooser may only be held by its own earlier install.
+        if ($current !== null) {
+            $this->devices->claimSamePhone($current, $request->header('X-Device-Hw'));
+            $this->devices->evaluate($current->refresh());
+        }
 
-        return response()->json($this->devices->state($user, $this->current($request)));
+        return response()->json($this->devices->state($user, $current));
     }
 
     /**

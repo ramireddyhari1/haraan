@@ -5504,25 +5504,29 @@ private fun CrexMatchesScreen(
   com.haraan.app.ui.ads.ActionBoardAdsLifecycle()
 
   // Contacts on Haraan: last answer from disk at once, a fresh match at most daily. The
-  // prompt shows only to signed-in players who haven't answered it either way.
-  var contactsAsk by remember {
-    mutableStateOf(
-      com.haraan.app.data.TokenStore.getSignedInToken(context) != null &&
-        !com.haraan.app.data.ContactFriends.hasPermission(context) &&
-        !com.haraan.app.data.ContactFriends.isDismissed(context)
-    )
-  }
+  // ask is answered ONCE PER ACCOUNT — kept on the server, so an app update, reinstall or
+  // new phone never brings it back. Hidden until the server confirms it's never been asked.
+  var contactsAsk by remember { mutableStateOf(false) }
   val contactsPermission = rememberLauncherForActivityResult(
     androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
   ) { granted ->
     contactsAsk = false
-    if (granted) scope.launch {
-      com.haraan.app.data.ContactFriends.syncIfDue(context, com.haraan.app.data.TokenStore.getSignedInToken(context), force = true)
-    } else com.haraan.app.data.ContactFriends.dismiss(context)
+    scope.launch {
+      val token = com.haraan.app.data.TokenStore.getSignedInToken(context)
+      com.haraan.app.data.ContactFriends.markAnswered(context, token)
+      if (granted) com.haraan.app.data.ContactFriends.syncIfDue(context, token, force = true)
+    }
   }
   LaunchedEffect(Unit) {
+    val token = com.haraan.app.data.TokenStore.getSignedInToken(context)
     com.haraan.app.data.ContactFriends.load(context)
-    com.haraan.app.data.ContactFriends.syncIfDue(context, com.haraan.app.data.TokenStore.getSignedInToken(context))
+    // Already allowed (on this or an older build): that is an answer too.
+    if (com.haraan.app.data.ContactFriends.hasPermission(context)) {
+      com.haraan.app.data.ContactFriends.markAnswered(context, token)
+    } else {
+      contactsAsk = com.haraan.app.data.ContactFriends.shouldAsk(context, token)
+    }
+    com.haraan.app.data.ContactFriends.syncIfDue(context, token)
   }
   // Keep the live feed ticking without a manual pull: refresh on tab re-focus / app
   // foreground and every 20s while visible; paused entirely in the background.
@@ -5958,7 +5962,10 @@ private fun CrexMatchesScreen(
           if (contactsAsk) item {
             ContactsOptInCard(
               onAllow = { contactsPermission.launch(android.Manifest.permission.READ_CONTACTS) },
-              onDismiss = { contactsAsk = false; com.haraan.app.data.ContactFriends.dismiss(context) },
+              onDismiss = {
+                contactsAsk = false
+                scope.launch { com.haraan.app.data.ContactFriends.markAnswered(context, com.haraan.app.data.TokenStore.getSignedInToken(context)) }
+              },
             )
           }
           //
@@ -6168,30 +6175,12 @@ private fun CrexMatchesScreen(
             }
           }
         } else if (selectedTab == 3) {
-          districtSummary?.let { summary ->
-            item {
-              DistrictHomeCard(
-                summary = summary,
-                onLiveClick = { selectedTab = 0 },
-                onLeaderClick = { p, stat ->
-                  selectedLeaderboardPlayer = LeaderboardPlayer(
-                    name = p.name.ifBlank { p.playerId },
-                    team = summary.district,
-                    primaryStat = stat,
-                    secondaryStat = "",
-                    rank = 1,
-                    photoUrl = com.haraan.app.data.ApiConfig.mediaUrl(p.avatar) ?: "",
-                    playerId = p.playerId,
-                  )
-                },
-              )
-            }
-            item { Spacer(modifier = Modifier.height(4.dp)) }
-          }
+          // Just the board: the "Your district" summary card was removed at the user's ask.
           item {
             CrexLeaderboardSection(
               isStateBoard = false,
-              location = districtSummary?.district,
+              // The District tab ranks every district of the viewer's state together.
+              location = districtSummary?.state,
               onPlayerClick = { selectedLeaderboardPlayer = it },
               sport = boardSport,
               refreshKey = boardRefreshKey,
@@ -6201,7 +6190,8 @@ private fun CrexMatchesScreen(
           item {
             CrexLeaderboardSection(
               isStateBoard = true,
-              location = districtSummary?.state,
+              // The State tab ranks every state together: the all-India board.
+              location = null,
               onPlayerClick = { selectedLeaderboardPlayer = it },
               sport = boardSport,
               refreshKey = boardRefreshKey,
@@ -9717,19 +9707,21 @@ private fun CrexLeaderboardSection(
   var showingDemo by remember { mutableStateOf(false) }
   val realPlayers by produceState<List<LeaderboardPlayer>?>(null, location, isStateBoard, boardTick, sport, refreshKey) {
     val demo = com.haraan.app.data.DemoLeaderboard
-    value = if (location.isNullOrBlank() && !demo.enabled) {
+    // District tab = every player in the viewer's STATE (location), each row naming their
+    // district; State tab = every player in India, each row naming their state.
+    val needsLocation = !isStateBoard
+    value = if (needsLocation && location.isNullOrBlank() && !demo.enabled) {
       null
     } else {
-      val real = if (location.isNullOrBlank()) emptyList()
-        else leaderboardRepo.fetchBoard(if (isStateBoard) "state" else "district", location, sport = sport)
+      val real = if (needsLocation && location.isNullOrBlank()) emptyList()
+        else leaderboardRepo.fetchBoard(if (isStateBoard) "india" else "state", location, sport = sport)
       showingDemo = real.isEmpty() && demo.enabled
       (if (showingDemo) demo.board(isStateBoard, location) else real)
         .map { row ->
           LeaderboardPlayer(
             name = row.name,
-            // Each row names the player's district — on the District tab that's this
-            // district (showing the state there read as the State tab's data).
-            team = row.district ?: if (isStateBoard) "" else location.orEmpty(),
+            // District tab: the player's district. State tab: the player's state.
+            team = (if (isStateBoard) row.state else row.district).orEmpty(),
             primaryStat = "${row.xp} XP",
             secondaryStat = if (row.matches > 0) "${row.matches} matches" else "",
             rank = row.rank,
@@ -9810,9 +9802,9 @@ private fun CrexLeaderboardSection(
 
     if (topThree.isNotEmpty()) {
       val title = when {
-        !location.isNullOrBlank() -> if (isStateBoard) location else "$location District"
-        isStateBoard -> "State Board"
-        else -> "District Board"
+        isStateBoard -> "All states"
+        !location.isNullOrBlank() -> "All districts · $location"
+        else -> "All districts"
       }
       val subtitle = "${players.size} ranked ${if (players.size == 1) "player" else "players"}" +
         if (showingDemo) " · demo data" else ""
@@ -9828,10 +9820,10 @@ private fun CrexLeaderboardSection(
       // Naming the sport matters here: "no ranked players in this district" reads as a
       // dead district when it really means nobody has played ranked KABADDI here yet.
       CrexTabEmpty(
-        if (sport.equals("All", ignoreCase = true)) {
-          "No ranked players in this ${if (isStateBoard) "state" else "district"} yet"
-        } else {
-          "No ranked ${sportDisplayName(sport)} players in this ${if (isStateBoard) "state" else "district"} yet"
+        run {
+          val where = if (isStateBoard) "India" else location?.takeIf { it.isNotBlank() } ?: "your state"
+          if (sport.equals("All", ignoreCase = true)) "No ranked players in $where yet"
+          else "No ranked ${sportDisplayName(sport)} players in $where yet"
         }
       )
     }
@@ -12275,8 +12267,9 @@ private fun ContactsOptInCard(onAllow: () -> Unit, onDismiss: () -> Unit) {
       )
       Spacer(Modifier.height(4.dp))
       Text(
-        "Match cards will name the people you know. Numbers are scrambled on your phone " +
-          "before they are checked, and your contact list is never stored by Haraan.",
+        "Match cards will name the people you know, on any phone you sign in on. Numbers are " +
+          "scrambled on your phone before they are checked. Haraan keeps only which players " +
+          "you know — never your phone numbers or contact names.",
         fontSize = 12.5.sp,
         lineHeight = 17.sp,
         color = Color(0xFF64748B),

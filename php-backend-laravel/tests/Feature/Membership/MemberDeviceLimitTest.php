@@ -35,14 +35,15 @@ class MemberDeviceLimitTest extends TestCase
         $this->configureRazorpay();
     }
 
-    private function signIn(User $user, string $installId, string $name = 'Test Phone'): string
+    private function signIn(User $user, string $installId, string $name = 'Test Phone', ?string $hw = null): string
     {
-        $response = $this->withHeaders([
+        $response = $this->withHeaders(array_filter([
             MemberDevices::CLIENT_HEADER => MemberDevices::CLIENT_ANDROID,
             'X-Device-Id' => $installId,
+            'X-Device-Hw' => $hw,
             'X-Device-Name' => $name,
             'X-App-Version' => '9.9.9',
-        ])->postJson('/api/auth/password', ['email' => $user->email, 'password' => 'secret'])->assertOk();
+        ]))->postJson('/api/auth/password', ['email' => $user->email, 'password' => 'secret'])->assertOk();
 
         $this->flushHeaders();
         MemberEntitlements::flush();
@@ -141,6 +142,43 @@ class MemberDeviceLimitTest extends TestCase
         $this->me($first)->assertOk();
         $this->me($again)->assertOk();
         $this->assertSame(1, MemberDevice::query()->where('user_id', $user->id)->count());
+    }
+
+    public function test_reinstalling_on_the_same_phone_takes_its_own_place_back(): void
+    {
+        $user = $this->member();
+        $before = $this->signIn($user, 'install-old', 'motorola edge 70 pro', 'hw-moto');
+        $this->me($before)->assertOk();
+
+        // Uninstall + install: a new install id, the same phone id.
+        $after = $this->signIn($user, 'install-new', 'motorola edge 70 pro', 'hw-moto');
+        $this->me($after)->assertOk();
+        $this->me($before)->assertStatus(401);
+        $this->assertSame(1, MemberDevice::query()->where('user_id', $user->id)->where('status', '!=', MemberDevice::STATUS_REVOKED)->count());
+        $this->assertSame(MemberDevice::REASON_REINSTALLED, MemberDevice::query()->where('install_id', 'install-old')->value('revoked_reason'));
+    }
+
+    public function test_a_different_phone_is_still_held_at_the_limit(): void
+    {
+        $user = $this->member();
+        $this->signIn($user, 'install-a', 'motorola edge 70 pro', 'hw-a');
+        $other = $this->signIn($user, 'install-b', 'motorola edge 70 pro', 'hw-b');
+
+        $this->me($other)->assertStatus(403)->assertJsonPath('error', 'device_limit_reached');
+    }
+
+    public function test_a_phone_held_by_its_own_old_install_is_let_in_from_the_chooser(): void
+    {
+        $user = $this->member();
+        // Signed in on a build from before the phone id: its entry has none.
+        $this->signIn($user, 'install-old', 'motorola edge 70 pro');
+        $held = $this->signIn($user, 'install-new', 'motorola edge 70 pro');
+        $this->me($held)->assertStatus(403);
+
+        // The new build's chooser check carries the phone id: same model, so it is this phone.
+        $this->as($held)->withHeader('X-Device-Hw', 'hw-moto')->getJson('/api/account/devices')
+            ->assertOk()->assertJsonPath('blocked', false)->assertJsonPath('used', 1);
+        $this->me($held)->assertOk();
     }
 
     public function test_downgrade_keeps_the_most_recently_used_device(): void
