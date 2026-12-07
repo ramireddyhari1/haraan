@@ -1312,15 +1312,17 @@ private fun ProfileContent(
                 // Form needs a run to say anything. One or two results drew a big card around a
                 // single grey "L" — the emptiest block on the page — repeating the match right
                 // below it. From three, the W/L strip is a real read on the player.
-                if (p.recentMatches.size >= 3) {
-                    item { Spacer(Modifier.height(6.dp)); SectionTitle("Recent form"); Spacer(Modifier.height(12.dp)); RecentForm(p.recentMatches) }
+                val decided = formResults(p.recentMatches)
+                if (decided.size >= 3) {
+                    item { Spacer(Modifier.height(6.dp)); SectionTitle("Recent form"); Spacer(Modifier.height(12.dp)); RecentForm(decided) }
                 }
                 item {
-                    Spacer(Modifier.height(if (p.recentMatches.size >= 3) 20.dp else 6.dp))
+                    Spacer(Modifier.height(if (decided.size >= 3) 20.dp else 6.dp))
                     SectionTitle("Match history"); Spacer(Modifier.height(12.dp))
                 }
                 items(p.recentMatches.size) { i ->
-                    RecentMatchRow(p.recentMatches[i])
+                    val m = p.recentMatches[i]
+                    RecentMatchRow(m, onOpen = onOpenMatch?.takeIf { m.matchId > 0 }?.let { open -> { open(m.matchId.toString()) } })
                     Spacer(Modifier.height(10.dp))
                 }
             }
@@ -2231,10 +2233,26 @@ private fun avatarModel(raw: String?): String? {
 }
 
 // ─────────────────────────────────────────────────────── Recent form ────────────
+/**
+ * The results that count toward form, newest first: W, L or T. A live match or one with
+ * no readable winner is not a result yet, and must not read as a loss.
+ */
+private fun formResults(matches: List<RecentMatch>): List<Char> = matches.mapNotNull { m ->
+    when (m.outcome) {
+        "won" -> 'W'
+        "lost" -> 'L'
+        "tied" -> 'T'
+        null -> if (m.xpPending) null else if (m.won) 'W' else 'L' // older server: best it can say
+        else -> null
+    }
+}
+
 @Composable
-private fun RecentForm(matches: List<RecentMatch>) {
-    val last = matches.take(5)
-    val wins = last.count { it.won }
+private fun RecentForm(results: List<Char>) {
+    val last = results.take(5)
+    val wins = last.count { it == 'W' }
+    val losses = last.count { it == 'L' }
+    val ties = last.count { it == 'T' }
     Column(
         Modifier
             .fillMaxWidth()
@@ -2256,7 +2274,7 @@ private fun RecentForm(matches: List<RecentMatch>) {
                 modifier = Modifier.weight(1f),
             )
             Text(
-                "$wins W · ${last.size - wins} L",
+                "$wins W · $losses L" + if (ties > 0) " · $ties T" else "",
                 color = Text2,
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.Medium,
@@ -2265,8 +2283,8 @@ private fun RecentForm(matches: List<RecentMatch>) {
         }
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            last.forEach { m ->
-                val won = m.won
+            last.forEach { r ->
+                val won = r == 'W'
                 Box(
                     Modifier
                         .size(32.dp)
@@ -2277,7 +2295,7 @@ private fun RecentForm(matches: List<RecentMatch>) {
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        if (won) "W" else "L",
+                        r.toString(),
                         color = if (won) Color.White else Text2,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -3177,18 +3195,21 @@ private fun AchievementBadge(item: Achievement, index: Int = 0) {
 
 // ─────────────────────────────────────────────────────── Recent match (REAL) ────
 @Composable
-private fun RecentMatchRow(m: RecentMatch) {
+private fun RecentMatchRow(m: RecentMatch, onOpen: (() -> Unit)? = null) {
     val card = m.card
     // A player's own history was the poorest view of a match in the app: one line of
     // text and an XP number, for the same game the feed draws as a scorecard. It is
     // the feed's card now — the actual composable, not a copy of it — with the badges
     // and the XP this screen owns added underneath in the same box.
     if (card == null) {
-        RecentMatchTextRow(m)
+        Box(if (onOpen != null) Modifier.pressable(haptic = Feel.SELECT) { onOpen() } else Modifier) {
+            RecentMatchTextRow(m)
+        }
         return
     }
     com.haraan.app.ui.main.MatchGroup {
-        Column {
+        // The whole card opens the match - the same tap the feed's card answers to.
+        Column(if (onOpen != null) Modifier.pressable(haptic = Feel.SELECT) { onOpen() } else Modifier) {
             com.haraan.app.ui.main.MatchLiveContent(
                 modifier = Modifier.fillMaxWidth(),
                 team1 = card.team1,
@@ -3219,6 +3240,7 @@ private fun RecentMatchRow(m: RecentMatch) {
                 // The star means "man of the match" here, which is the one thing on a
                 // player's own history worth marking before anything else.
                 isFeatured = m.mom,
+                onClick = onOpen,
             )
             MatchBadgeFooter(m)
         }

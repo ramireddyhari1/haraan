@@ -72,6 +72,11 @@ data class RecentMatch(
   val card: MatchCard? = null,
   /** Played, but the result has not settled yet, so its XP is not in. */
   val xpPending: Boolean = false,
+  /**
+   * The player's real result: won | lost | tied | live | unknown. Null from an older
+   * server, which only sent [won], and that was the WIN-BONUS flag, false below medium trust.
+   */
+  val outcome: String? = null,
 )
 
 data class AchievementDto(
@@ -640,6 +645,7 @@ class ProfileRepository(
             mom = o.optBoolean("mom", false),
             awardedAt = o.optString("awarded_at", ""),
             xpPending = o.optBoolean("xp_pending", false),
+            outcome = o.optString("outcome", "").takeIf { it.isNotBlank() && it != "null" },
           )
         )
       }

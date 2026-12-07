@@ -131,7 +131,7 @@ final class PlayersController extends Controller
         // already reads. The profile used to list a match as one line of text and an XP
         // number — the same game the feed draws as a scorecard. There is no reason for
         // a player's own history to be the poorest view of it in the app.
-        $recent = $this->attachMatchCards($recent);
+        $recent = $this->attachMatchCards($recent, $pid);
 
         return [
             'id' => $user->id,
@@ -422,7 +422,16 @@ final class PlayersController extends Controller
         return array_slice($recent, 0, 10);
     }
 
-    private function attachMatchCards(array $recent): array
+    /**
+     * The scoreboard for each match, plus the player's real outcome in it.
+     *
+     * `won` from the ledger is the WIN-BONUS flag: it is false for every match below medium
+     * trust, so a self-scored game the player's side won read as a loss in Recent form. The
+     * outcome is read from the match instead (the same reading rewards and stats use), and
+     * the list is put in the order the matches were PLAYED: a ledger row is stamped when the
+     * result settles, up to 72h later.
+     */
+    private function attachMatchCards(array $recent, ?string $pid = null): array
     {
         $ids = array_values(array_filter(array_map(fn ($r) => (int) ($r['match_id'] ?? 0), $recent)));
         if ($ids === []) {
@@ -437,7 +446,31 @@ final class PlayersController extends Controller
             }
 
             $recent[$i]['card'] = $this->matchCard($m);
+
+            $side = null;
+            foreach (['home' => $m->home_squad, 'away' => $m->away_squad] as $key => $squad) {
+                foreach ((array) $squad as $member) {
+                    if (is_array($member) && $pid !== null && $pid !== '' && (string) ($member['id'] ?? '') === $pid) {
+                        $side = $key;
+                    }
+                }
+            }
+            $outcome = match (true) {
+                strtolower((string) $m->status) === 'live' && ! $m->isFinished() => 'live',
+                $side === null => 'unknown',
+                default => \App\Support\Rewards\RewardContext::outcomeFor($m, $side),
+            };
+            $recent[$i]['outcome'] = $outcome;
+            $recent[$i]['won'] = $outcome === 'won';
+            $recent[$i]['played_at'] = (string) ($m->completed_at ?? $m->updated_at ?? $row['awarded_at'] ?? '');
         }
+
+        // Live first, then newest finished first.
+        usort($recent, function ($a, $b): int {
+            $live = (int) (($b['outcome'] ?? '') === 'live') <=> (int) (($a['outcome'] ?? '') === 'live');
+
+            return $live !== 0 ? $live : strcmp((string) ($b['played_at'] ?? ''), (string) ($a['played_at'] ?? ''));
+        });
 
         return $recent;
     }
