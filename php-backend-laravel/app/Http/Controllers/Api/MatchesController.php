@@ -999,7 +999,8 @@ final class MatchesController extends Controller
         // once the response is flushed, which keeps tapping FOUR instant and needs no
         // queue worker. Everything inside is best-effort — the ball is already saved, and
         // the feed falls back to the scorer's shorthand if no line is ever written.
-        if (app(CricketCommentary::class)->isConfigured()) {
+        // Not when /control says pre-written lines only: no AI call is made at all then.
+        if (\App\Services\TemplateCommentary::aiAllowed() && app(CricketCommentary::class)->isConfigured()) {
             $matchId = (int) $match->id;
             dispatch(function () use ($matchId): void {
                 try {

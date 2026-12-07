@@ -760,6 +760,7 @@ class LiveMatchController extends Controller
             ->get();
 
         $feed = [];
+        $recentSpoken = []; // the last few ball lines, so the phrase bank doesn't repeat itself
         $inningsNo = 0;
         $battingName = '';
         $striker = '';
@@ -875,15 +876,34 @@ class LiveMatchController extends Controller
             $outBatter = $outIsStriker ? $striker : $nonStriker;
             $outBatterId = $outIsStriker ? $strikerId : $nonStrikerId;
 
+            // The commentator's sentence: Gemini's stored line, or a pre-written one from the
+            // /control phrase bank, depending on the mode set there. The shorthand still rides
+            // along below, so a client that wants the terse feed never re-derives it.
+            $fielderName = '';
+            if ($wicket && ! empty($p['fielder_id'])) {
+                $fielderName = $this->resolvePlayerName($match, $p['fielder_id']);
+            }
+            $spoken = \App\Services\TemplateCommentary::choose($written, $shorthand, [
+                'type' => $type,
+                'runs' => $runsOffBat,
+                'extras' => $extras,
+                'how' => $wicket ? \App\Support\CricketRules::dismissal($p) : '',
+                'batter' => $wicket ? $outBatter : $striker,
+                'bowler' => $bowler,
+                'fielder' => $fielderName,
+                'team' => $battingName,
+                'seed' => (int) $act->id,
+            ], $recentSpoken);
+            $recentSpoken[] = $spoken;
+            if (count($recentSpoken) > 4) {
+                array_shift($recentSpoken);
+            }
+
             $feed[] = [
                 'innings'  => $inningsNo,
                 'over'     => $overMark,
                 'kind'     => 'ball',
-                // A written line replaces the scorer's shorthand when this ball has one.
-                // Null is the normal state: older balls, and every ball when Gemini is not
-                // configured. The shorthand rides along regardless, so a client that wants
-                // the terse feed never has to re-derive it.
-                'text'      => $written !== '' ? $written : $shorthand,
+                'text'      => $spoken,
                 'shorthand' => $shorthand,
                 'actionId'  => (int) $act->id,
                 // The parts, separately. The collapsed shorthand is ambiguous when a name

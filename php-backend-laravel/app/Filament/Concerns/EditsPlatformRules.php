@@ -93,7 +93,7 @@ trait EditsPlatformRules
             PlatformRules::TYPE_FLOAT => TextInput::make($name)->numeric()->required()->step('any')
                 ->minValue($def['min'] ?? null)->maxValue($def['max'] ?? null),
             default => ($def['multiline'] ?? false)
-                ? Textarea::make($name)->rows(4)->maxLength($def['max'] ?? 255)
+                ? Textarea::make($name)->rows($def['rows'] ?? 4)->maxLength($def['max'] ?? 255)
                 : TextInput::make($name)->maxLength($def['max'] ?? 255)
                 ->required(! is_array($def['default']) && (string) $def['default'] !== '')
                 ->regex($def['pattern'] ?? null),

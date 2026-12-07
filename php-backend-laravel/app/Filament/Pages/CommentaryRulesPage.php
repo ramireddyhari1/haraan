@@ -31,7 +31,7 @@ class CommentaryRulesPage extends Page implements HasForms
 
     protected static ?string $navigationLabel = 'Commentary rules';
 
-    protected static ?string $title = 'Live commentary rules';
+    protected static ?string $title = 'Commentary rules';
 
     protected static ?string $slug = 'live-commentary-rules';
 
@@ -39,7 +39,7 @@ class CommentaryRulesPage extends Page implements HasForms
 
     protected string $view = 'filament.pages.membership-settings';
 
-    private const SECTIONS = ['commentary'];
+    private const SECTIONS = ['commentary', 'text_commentary'];
 
     public static function canAccess(): bool
     {
