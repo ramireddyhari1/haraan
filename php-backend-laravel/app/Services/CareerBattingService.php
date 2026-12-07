@@ -182,6 +182,10 @@ class CareerBattingService
                 $ensureBowl($bowl, $bowlerId);
                 continue;
             }
+            if ($type === 'swap_strike') {
+                [$strikerId, $nonStrikerId] = [$nonStrikerId, $strikerId];
+                continue;
+            }
             if ($type === 'change_batsman') {
                 $id = self::normalizeId($p['id'] ?? null);
                 if (($p['role'] ?? 'striker') === 'striker') { $strikerId = $id; } else { $nonStrikerId = $id; }

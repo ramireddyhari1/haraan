@@ -1268,6 +1268,18 @@ final class MatchesController extends Controller
             return;
         }
 
+        // The scorer swapped ends by hand (a missed single, a wrong rotation). Figures go
+        // with the batter; nothing else about the innings changes.
+        if ($type === 'swap_strike') {
+            $batters = $match->batters ?? [];
+            if (count($batters) >= 2) {
+                [$batters[0], $batters[1]] = [$batters[1], $batters[0]];
+                $match->batters = $batters;
+            }
+
+            return;
+        }
+
         if ($type === 'change_batsman') {
             $role = $payload['role'] ?? 'striker';
             $batsmanId = $payload['id'] ?? null;

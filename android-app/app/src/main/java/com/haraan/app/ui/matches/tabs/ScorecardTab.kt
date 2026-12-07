@@ -202,16 +202,19 @@ private fun ScorecardBatterRow(b: ScorecardBatter) {
         modifier = Modifier.fillMaxWidth().opensPlayer(b.name).padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // Unbeaten AND still in: a retired batter isn't out, but isn't at the crease either,
+        // and must not read "not out *" like the two who are.
+        val atCrease = !b.out && (b.dismissal.isBlank() || b.dismissal.equals("not out", ignoreCase = true))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                b.name + if (!b.out) " *" else "",
+                b.name + if (atCrease) " *" else "",
                 color = CrexColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold
             )
             Text(
-                if (b.out) b.dismissal else "not out",
-                color = if (b.out) CrexColors.TextMuted else CrexColors.AccentGreen,
+                if (atCrease) "not out" else b.dismissal,
+                color = if (atCrease) CrexColors.AccentGreen else CrexColors.TextMuted,
                 fontSize = 11.sp,
-                fontWeight = if (b.out) FontWeight.Normal else FontWeight.SemiBold
+                fontWeight = if (atCrease) FontWeight.SemiBold else FontWeight.Normal
             )
         }
         // Runs emphasised (bold, green while not out — the striker/holder of the crease)

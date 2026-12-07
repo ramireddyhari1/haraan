@@ -141,6 +141,9 @@ class LiveMatchController extends Controller
                 // Ended = completed_at is stamped. Cricket writes its result into status
                 // ("X won by 3 wickets"), so the app can't tell finished from status alone.
                 'isFinished'  => $m->isFinished(),
+                // When it ended (epoch seconds), so the Finished tab can list the latest
+                // result first — the feed itself is ranked by distance.
+                'completedAt' => $m->completed_at?->getTimestamp(),
                 'visibility'  => (string) ($m->visibility ?? LiveMatch::VIS_LOCAL),
                 'district'    => (string) ($m->district ?? ''),
                 'locality'    => (string) ($m->locality ?? ''),
@@ -820,6 +823,11 @@ class LiveMatchController extends Controller
                 $bowler = $this->resolvePlayerName($match, $p['bowler_id'] ?? null);
                 continue;
             }
+            if ($type === 'swap_strike') {
+                [$striker, $nonStriker] = [$nonStriker, $striker];
+                [$strikerId, $nonStrikerId] = [$nonStrikerId, $strikerId];
+                continue;
+            }
             if ($type === 'change_batsman') {
                 $name = $this->resolvePlayerName($match, $p['id'] ?? null);
                 if (($p['role'] ?? 'striker') === 'striker') {
@@ -1317,7 +1325,10 @@ class LiveMatchController extends Controller
             if (!isset($cur['batters'][$name])) {
                 $cur['batters'][$name] = [
                     'name' => $name, 'runs' => 0, 'balls' => 0, 'fours' => 0,
-                    'sixes' => 0, 'out' => false, 'dismissal' => 'not out', 'order' => count($cur['batters']) + 1,
+                    // After the highest order, not the count: a replaced batter can leave
+                    // the card (below), and the count would then hand out a taken number.
+                    'sixes' => 0, 'out' => false, 'dismissal' => 'not out',
+                    'order' => max([0, ...array_column($cur['batters'], 'order')]) + 1,
                 ];
             }
         };
@@ -1372,8 +1383,27 @@ class LiveMatchController extends Controller
                 $ensureBowler($cur, $cur['bowler']);
                 continue;
             }
+            if ($type === 'swap_strike') {
+                [$cur['striker'], $cur['nonStriker']] = [$cur['nonStriker'], $cur['striker']];
+                continue;
+            }
             if ($type === 'change_batsman') {
                 $name = $this->resolvePlayerName($match, $p['id'] ?? null);
+                // The batter leaving the crease. One who never faced a ball (the wrong
+                // opener picked) never batted: off the card, back to "did not bat" -
+                // not "not out 0 (0)" for someone who was never in. One who had batted
+                // walked off unbeaten: retired, not still at the crease.
+                $role = ($p['role'] ?? 'striker') === 'striker' ? 'striker' : 'nonStriker';
+                $old = (string) ($cur[$role] ?? '');
+                $otherEnd = $role === 'striker' ? ($cur['nonStriker'] ?? '') : ($cur['striker'] ?? '');
+                if ($old !== '' && $old !== $name && $old !== $otherEnd && isset($cur['batters'][$old])
+                    && ! $cur['batters'][$old]['out']) {
+                    if ((int) $cur['batters'][$old]['balls'] === 0 && (int) $cur['batters'][$old]['runs'] === 0) {
+                        unset($cur['batters'][$old]);
+                    } else {
+                        $cur['batters'][$old]['dismissal'] = 'retired';
+                    }
+                }
                 if (($p['role'] ?? 'striker') === 'striker') {
                     $cur['striker'] = $name;
                 } else {

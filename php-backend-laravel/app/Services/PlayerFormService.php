@@ -233,6 +233,10 @@ final class PlayerFormService
                 }
                 continue;
             }
+            if ($type === 'swap_strike') {
+                [$striker, $nonStriker] = [$nonStriker, $striker];
+                continue;
+            }
             if ($type === 'change_batsman') {
                 if (($p['role'] ?? 'striker') === 'striker') {
                     $striker = self::clean($p['id'] ?? null);

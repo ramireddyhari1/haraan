@@ -98,6 +98,8 @@ data class LiveMatchRow(
    * older server that doesn't send it — then [hasFinished] reads the status instead.
    */
   val isFinishedFlag: Boolean? = null,
+  /** When the match ended (epoch seconds); null while it hasn't, or from an older server. */
+  val completedAt: Long? = null,
   /**
    * True when this match sits in the viewer's own district. Everyone sees every
    * public match, so this is a *grouping* hint only — never an access rule.
@@ -644,6 +646,7 @@ class MatchRepository(
           isMine = o.optBoolean("isMine", false),
           pausedReason = o.optJSONObject("paused")?.optString("reason")?.takeIf { it.isNotBlank() && it != "null" },
           isFinishedFlag = if (o.has("isFinished")) o.optBoolean("isFinished", false) else null,
+          completedAt = if (o.isNull("completedAt")) null else o.optLong("completedAt", 0L).takeIf { it > 0 },
           isLocalToViewer = o.optBoolean("isLocalToViewer", false),
           isFeatured = o.optBoolean("isFeatured", false),
           // optDouble yields NaN when absent — map that back to a real null so the

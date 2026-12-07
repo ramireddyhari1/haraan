@@ -6026,6 +6026,10 @@ private fun CrexMatchesScreen(
             rows
               .filter { it.hasFinished }
               .filter { selectedSport == "All" || it.sport.equals(selectedSport, ignoreCase = true) }
+              // Latest result first. The feed is ranked by distance, which put a match
+              // that ended this morning above the one that ended a minute ago.
+              // sortedByDescending is stable: undated rows keep the feed order, last.
+              .sortedByDescending { it.completedAt ?: Long.MIN_VALUE }
           }
           when {
             finishedFeed == null -> item { GameHubFeedSkeleton() }
@@ -6039,8 +6043,22 @@ private fun CrexMatchesScreen(
               )
             }
             else -> {
-              item { CrexLeagueTitle("Recent results") }
-              feedWithAds(finishedFeed, feedHouseAds, "finished") { rows -> LiveFeedGroup(rows = rows, onMatchClick = onMatchClick) }
+              // Distance AND time: results near the viewer first, then the rest - each
+              // part latest-finished first. A measured distance decides "near"; with no
+              // GPS fix on either side, the viewer's own district stands in for it.
+              val (near, far) = finishedFeed.partition { row ->
+                row.distanceKm?.let { it <= FINISHED_NEAR_KM } ?: row.isLocalToViewer
+              }
+              if (near.isNotEmpty() && far.isNotEmpty()) {
+                item { CrexLeagueTitle("Near you") }
+                feedWithAds(near, feedHouseAds, "finished-near") { rows -> LiveFeedGroup(rows = rows, onMatchClick = onMatchClick) }
+                item { Spacer(modifier = Modifier.height(8.dp)) }
+                item { CrexLeagueTitle("Other results") }
+                feedWithAds(far, feedHouseAds, "finished-far") { rows -> LiveFeedGroup(rows = rows, onMatchClick = onMatchClick) }
+              } else {
+                item { CrexLeagueTitle(if (near.isNotEmpty()) "Near you" else "Recent results") }
+                feedWithAds(finishedFeed, feedHouseAds, "finished") { rows -> LiveFeedGroup(rows = rows, onMatchClick = onMatchClick) }
+              }
               item { Spacer(modifier = Modifier.height(8.dp)) }
             }
           }
@@ -10708,6 +10726,9 @@ private fun ProfileShimmer() {
     }
   }
 }
+
+/** Finished results within this many km count as "Near you" on the Finished tab. */
+private const val FINISHED_NEAR_KM = 25.0
 
 @Composable
 private fun CrexLeagueTitle(title: String, trailing: String? = null) {

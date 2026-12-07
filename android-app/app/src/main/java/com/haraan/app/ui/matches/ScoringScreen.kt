@@ -19,6 +19,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -476,6 +477,21 @@ fun ScoringScreen(
                 }
             }
         },
+        onSwapStrike = {
+            // Before the first ball the swap rides in the lazily-sent 'start' (it reads
+            // whoever is on strike by then), so there is nothing to send yet.
+            if (started.value) {
+                scope.launch {
+                    val token = scoringToken() ?: return@launch
+                    persistLock.withLock {
+                        val sent6 = repo.sendScoreAction(token, matchId, JSONObject().put("type", "swap_strike"))
+                        if (!sent6.ok) {
+                            Toast.makeText(ctx, sent6.refusal ?: "Strike swap didn't save.", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+        },
         onChangeBatsman = { role, member ->
             // Only meaningful once the innings has started; before the first ball the swap
             // is carried into the lazily-sent 'start' payload, so nothing to persist yet.
@@ -693,6 +709,8 @@ private fun ScorerLoaded(
     onWicket: (newBatsman: SquadMember?, dismissal: String, fielder: SquadMember?, outRole: String, runs: Int) -> Unit = { _, _, _, _, _ -> },
     onStartSecondInnings: (striker: String, nonStriker: String, bowler: String) -> Unit = { _, _, _ -> },
     onChangeBatsman: (role: String, member: SquadMember) -> Unit = { _, _ -> },
+    /** The scorer swapped ends by hand; one undo step, like the server's swap_strike. */
+    onSwapStrike: () -> Unit = {},
     /** BALL tapped (cancel = false) or the ball in play called off (cancel = true). */
     onDelivery: (after: ScorerState, cancel: Boolean) -> Unit = { _, _ -> },
     /**
@@ -746,6 +764,12 @@ private fun ScorerLoaded(
     // A bowler must be on before any ball: at the over-end the next bowler is forced, and
     // for a fresh innings the opening bowler is forced before the first delivery.
     var pickBowler by remember { mutableStateOf(false) }
+    // The over's last ball is scored: the scorer confirms it (or undoes it) before the
+    // next-bowler picker comes up, so a mis-tapped sixth ball can't roll the over silently.
+    var confirmOverEnd by remember { mutableStateOf(false) }
+    // The six balls of the over just finished, shown in the over strip until CONFIRM -
+    // the state itself has already rolled to the next, empty over.
+    var finishedOver by remember { mutableStateOf<List<String>>(emptyList()) }
     // The scorer chose to change the bowler (tap on the bowling panel), not the over-end
     // prompt: the picker can be cancelled, and nothing about the over rolls.
     var voluntaryChange by remember { mutableStateOf(false) }
@@ -868,6 +892,7 @@ private fun ScorerLoaded(
         var next = if (outAtStrikerEnd) swapped.copy(striker = ScorerBatter(newName, 0, 0))
             else swapped.copy(nonStriker = ScorerBatter(newName, 0, 0))
         if (next.balls > 0 && next.balls % 6 == 0) {
+            finishedOver = afterBall.thisOver
             next = next.copy(striker = next.nonStriker, nonStriker = next.striker, thisOver = emptyList())
         }
         state = next
@@ -877,15 +902,21 @@ private fun ScorerLoaded(
         awaitingBall = true
         val nextOver = next.balls >= next.maxOvers * 6 || next.wickets >= allOutWickets
         if (next.balls > before && next.balls % 6 == 0 && !nextOver) {
-            if (activeBowlingSquad.isNotEmpty()) pickBowler = true else onBowlerChange(null, null, null)
+            confirmOverEnd = true
         }
     }
 
     // Extra + runs built by dragging keys into the box beside the over.
     val combo = remember { ComboDrag() }
 
+    fun confirmOver() {
+        confirmOverEnd = false
+        if (activeBowlingSquad.isNotEmpty()) pickBowler = true else onBowlerChange(null, null, null)
+    }
+
     fun apply(ev: String, shot: ShotPlot? = null, asked: Boolean = false) {
         if (ev == "UNDO") {
+            confirmOverEnd = false
             history.lastOrNull()?.let { state = it; history = history.dropLast(1) }
             onEvent("UNDO", state, null)
             // Straight to the keypad to re-enter the corrected ball. No BALL first: a
@@ -922,6 +953,8 @@ private fun ScorerLoaded(
         }
         history = history + state
         val before = state.balls
+        // The same ball scored as if mid-over, so its token lands in the list un-rolled.
+        if (state.balls % 6 == 5) finishedOver = reduce(state.copy(balls = 1), ev).thisOver
         val next = reduce(state, ev)
         state = next
         onEvent(ev, next, shot)
@@ -931,7 +964,7 @@ private fun ScorerLoaded(
         // over). Skip the prompt when that ball also ended the innings.
         val nextOver = next.balls >= next.maxOvers * 6 || next.wickets >= allOutWickets
         if (next.balls > before && next.balls % 6 == 0 && !nextOver) {
-            if (activeBowlingSquad.isNotEmpty()) pickBowler = true else onBowlerChange(null, null, null)
+            confirmOverEnd = true
         }
     }
 
@@ -1394,6 +1427,14 @@ private fun ScorerLoaded(
             nonStriker = state.nonStriker,
             squad = activeBattingSquad,
             onTap = if (activeBattingSquad.isNotEmpty()) { role -> confirmChangeRole = role } else null,
+            onSwap = if (ballInPlay || inningsOver) null else {
+                {
+                    // An undo step only once the server has an action to pop for it.
+                    if (state.balls > 0 || state.thisOver.isNotEmpty()) history = history + state
+                    state = state.copy(striker = state.nonStriker, nonStriker = state.striker)
+                    onSwapStrike()
+                }
+            },
         )
 
         // Bowler + this over (panel)
@@ -1412,6 +1453,7 @@ private fun ScorerLoaded(
                     .clip(RoundedCornerShape(12.dp))
                     .clickable(enabled = canChangeBowler) {
                         when {
+                            confirmOverEnd -> confirmOver()
                             ballInPlay -> Toast.makeText(ctx, "Score this ball first, then change the bowler.", Toast.LENGTH_SHORT).show()
                             state.thisOver.isEmpty() -> {
                                 changeReason = null
@@ -1466,8 +1508,8 @@ private fun ScorerLoaded(
             }
 
             ThisOver(
-                overNumber = state.balls / 6 + 1,
-                tokens = state.thisOver,
+                overNumber = if (confirmOverEnd) state.balls / 6 else state.balls / 6 + 1,
+                tokens = if (confirmOverEnd) finishedOver else state.thisOver,
                 // Only while the keypad is up — at the BALL gate there is nothing to drag.
                 combo = combo.takeIf { !(awaitingBall && !inningsOver && openingBowlerSet) && !canStartSecondInnings && !inningsOver },
             )
@@ -1506,9 +1548,11 @@ private fun ScorerLoaded(
                 }
                 BottomMode.GATE -> BallGate(
                     nextBall = "${state.balls / 6}.${state.balls % 6 + 1}",
+                    overDone = confirmOverEnd,
+                    onConfirmOver = ::confirmOver,
                     bowler = creaseName(state.bowler.name),
                     striker = creaseName(state.striker.name),
-                    lastBall = state.thisOver.lastOrNull(),
+                    lastBall = (if (confirmOverEnd) finishedOver else state.thisOver).lastOrNull(),
                     canUndo = history.isNotEmpty(),
                     showReview = cameraLive,
                     onReview = { showReview = true },
@@ -1557,6 +1601,9 @@ private enum class BottomMode { GATE, KEYPAD, SECOND_INNINGS }
 @Composable
 private fun BallGate(
     nextBall: String,
+    /** The over's last ball is scored: the big key becomes CONFIRM OVER. */
+    overDone: Boolean = false,
+    onConfirmOver: () -> Unit = {},
     bowler: String,
     striker: String,
     lastBall: String?,
@@ -1583,11 +1630,11 @@ private fun BallGate(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "NEXT DELIVERY", color = ScInk2, fontSize = 10.sp,
+                if (overDone) "OVER ${nextBall.substringBefore('.')} COMPLETE" else "NEXT DELIVERY", color = ScInk2, fontSize = 10.sp,
                 fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp,
             )
             Spacer(Modifier.width(8.dp))
-            Text(
+            if (!overDone) Text(
                 nextBall, color = ScInk, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                 style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
             )
@@ -1596,12 +1643,21 @@ private fun BallGate(
             Modifier.fillMaxWidth().weight(1f),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            BallKey(
-                matchup = if (bowler.isNotBlank() && striker.isNotBlank()) "$bowler to $striker" else "Tap as the bowler runs in",
-                modifier = Modifier.weight(2.2f).fillMaxHeight(),
-            ) {
-                scope.launch { cricketThud(context, Thud.DELIVERY) }
-                onBall()
+            val matchup = if (bowler.isNotBlank() && striker.isNotBlank()) "$bowler to $striker" else "Tap as the bowler runs in"
+            key(overDone) {
+                BallKey(
+                    matchup = if (overDone) "Confirm the last ball, then pick the next bowler" else matchup,
+                    title = if (overDone) "CONFIRM" else "BALL",
+                    modifier = Modifier.weight(2.2f).fillMaxHeight(),
+                ) {
+                    if (overDone) {
+                        scope.launch { cricketThud(context, Thud.TICK) }
+                        onConfirmOver()
+                    } else {
+                        scope.launch { cricketThud(context, Thud.DELIVERY) }
+                        onBall()
+                    }
+                }
             }
             // With a camera paired, REVIEW and UNDO share the right column — both are about
             // the ball just gone, and BALL keeps its full-height target for the next one.
@@ -1668,7 +1724,12 @@ private fun ballWord(token: String): String = comboOf(token)?.let { (k, n) ->
  * keypad rises, which is the delivery leaving the bowler's hand.
  */
 @Composable
-private fun BallKey(matchup: String, modifier: Modifier, onClick: () -> Unit) {
+private fun BallKey(
+    matchup: String,
+    modifier: Modifier,
+    title: String = "BALL",
+    onClick: () -> Unit,
+) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     // One tap per gate. The key is leaving with the transition; a second tap during those
@@ -1740,7 +1801,7 @@ private fun BallKey(matchup: String, modifier: Modifier, onClick: () -> Unit) {
             )
             Spacer(Modifier.height(14.dp))
             Text(
-                "BALL", color = Color.White,
+                title, color = Color.White,
                 fontSize = 30.sp, fontWeight = FontWeight.Normal, letterSpacing = 4.sp,
                 fontFamily = com.haraan.app.theme.ArchivoDisplay,
             )
@@ -2036,6 +2097,8 @@ private fun Crease(
     nonStriker: ScorerBatter,
     squad: List<SquadMember>,
     onTap: ((role: String) -> Unit)?,
+    /** Swap who is on strike: a missed single, a wrong rotation. */
+    onSwap: (() -> Unit)? = null,
 ) {
     // Which name stands on which side. Plain memory, not state: it is a pure function of
     // the names seen so far, recomputed deterministically on every composition.
@@ -2088,6 +2151,28 @@ private fun Crease(
                 onClick = onTap?.let { tap -> { tap(if (strikerLeft) "nonStriker" else "striker") } },
                 modifier = Modifier.weight(1f),
             )
+        }
+        if (onSwap != null) {
+            val context = LocalContext.current
+            val scope = rememberCoroutineScope()
+            Box(
+                Modifier
+                    .align(Alignment.Center)
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .border(1.dp, ScTeal.copy(alpha = 0.35f), CircleShape)
+                    .clickable {
+                        scope.launch { cricketThud(context, Thud.TICK) }
+                        onSwap()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Filled.SwapHoriz, contentDescription = "Swap strike",
+                    tint = ScTeal, modifier = Modifier.size(22.dp),
+                )
+            }
         }
     }
 }

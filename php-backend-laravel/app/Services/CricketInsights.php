@@ -146,6 +146,10 @@ final class CricketInsights
                 $cur['bowler'] = $nameOf($p['bowler_id'] ?? null);
                 continue;
             }
+            if ($type === 'swap_strike') {
+                [$cur['striker'], $cur['nonStriker']] = [$cur['nonStriker'], $cur['striker']];
+                continue;
+            }
             if ($type === 'change_batsman') {
                 if (($p['role'] ?? 'striker') === 'striker') {
                     $cur['striker'] = $nameOf($p['id'] ?? null);
