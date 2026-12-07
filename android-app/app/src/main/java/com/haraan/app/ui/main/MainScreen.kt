@@ -3979,7 +3979,7 @@ private fun ActionBoardTopBanner(modifier: Modifier = Modifier) {
   val googleUnit = if (sponsors.isEmpty()) com.haraan.app.data.RemoteConfigStore.config.ads.actionboardUnitId else null
   if (sponsors.isEmpty() && googleUnit == null) return
 
-  val shape = RoundedCornerShape(22.dp)
+  val shape = RoundedCornerShape(12.dp)
   var googleLoaded by remember(googleUnit) { mutableStateOf(false) }
   val shown = sponsors.isNotEmpty() || googleLoaded
   Box(
@@ -8608,10 +8608,10 @@ private fun CrexHeaderSection(
         .height(38.dp)
         // Soft shadow so the control floats off the page — the physical lift the flat white
         // fields were missing.
-        .shadow(3.dp, RoundedCornerShape(12.dp), clip = false, ambientColor = Color.Black.copy(alpha = 0.05f), spotColor = Color.Black.copy(alpha = 0.10f))
-        .clip(RoundedCornerShape(12.dp))
+        .shadow(3.dp, RoundedCornerShape(8.dp), clip = false, ambientColor = Color.Black.copy(alpha = 0.05f), spotColor = Color.Black.copy(alpha = 0.10f))
+        .clip(RoundedCornerShape(8.dp))
         .background(Color.White)
-        .border(1.dp, HaraanColors.BorderLight, RoundedCornerShape(12.dp))
+        .border(1.dp, HaraanColors.BorderLight, RoundedCornerShape(8.dp))
         .clickable(onClick = onSearch)
         .padding(horizontal = 12.dp),
       verticalAlignment = Alignment.CenterVertically
@@ -8641,7 +8641,7 @@ private fun CrexHeaderSection(
     Button(
       onClick = onCreateMatch,
       modifier = Modifier.height(38.dp),
-      shape = RoundedCornerShape(22.dp),
+      shape = RoundedCornerShape(12.dp),
       contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
       colors = ButtonDefaults.buttonColors(
         containerColor = LightAccentBlue,
@@ -8716,7 +8716,7 @@ private fun CrexTabsSection(
           .width(slot)
           .fillMaxHeight()
           .drawBehind {
-            val r = 14.dp.toPx()
+            val r = 8.dp.toPx()
             val w = size.width
             val h = size.height
             val sheet = androidx.compose.ui.graphics.Path().apply {
@@ -8801,7 +8801,7 @@ private fun CrexTabsSection(
               softWrap = false,
               modifier = Modifier
                 .offset(y = (-17).dp)
-                .clip(RoundedCornerShape(6.dp))
+                .clip(RoundedCornerShape(4.dp))
                 .background(Color(0xFF0F172A))
                 .padding(horizontal = 5.dp, vertical = 2.dp),
             )
@@ -9076,9 +9076,9 @@ private fun LeaderboardListGroup(
   Card(
     modifier = Modifier
       .fillMaxWidth()
-      .shadow(2.dp, RoundedCornerShape(16.dp), ambientColor = Color(0x08000000), spotColor = Color(0x0F000000))
-      .clip(RoundedCornerShape(16.dp)),
-    shape = RoundedCornerShape(16.dp),
+      .shadow(2.dp, RoundedCornerShape(10.dp), ambientColor = Color(0x08000000), spotColor = Color(0x0F000000))
+      .clip(RoundedCornerShape(10.dp)),
+    shape = RoundedCornerShape(10.dp),
     colors = CardDefaults.cardColors(containerColor = T.Surface),
     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
   ) {
@@ -9145,7 +9145,7 @@ private fun PodiumSlot(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(8.dp))
             .clickable { onClick() },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -9217,7 +9217,7 @@ private fun PodiumSlot(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(pedestalH)
-                .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
+                .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
                 .background(
                     Brush.verticalGradient(
                         colors = if (medal != null)
@@ -9264,11 +9264,11 @@ private fun LeaderboardPodium(
       .padding(bottom = 4.dp)
       .shadow(
         elevation = 6.dp,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(10.dp),
         ambientColor = Color(0x0F000000),
         spotColor = Color(0x18000000),
       ),
-    shape = RoundedCornerShape(20.dp),
+    shape = RoundedCornerShape(10.dp),
     colors = CardDefaults.cardColors(containerColor = T.Surface),
     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
   ) {
@@ -9400,8 +9400,8 @@ private fun DistrictHomeCard(
     modifier = Modifier
       .fillMaxWidth()
       .padding(vertical = 8.dp)
-      .premiumCardShadow(radius = 18.dp, ambient = 18.dp, contact = 2.dp),
-    shape = RoundedCornerShape(18.dp),
+      .premiumCardShadow(radius = 10.dp, ambient = 18.dp, contact = 2.dp),
+    shape = RoundedCornerShape(10.dp),
     colors = CardDefaults.cardColors(containerColor = Color.White),
     border = BorderStroke(1.dp, Brush.verticalGradient(listOf(Color(0xFFF3F6FA), Color(0xFFD9DFEA)))),
   ) {
@@ -9516,7 +9516,7 @@ private fun DistrictStateLadder(rank: Int, total: Int, shown: Boolean) {
   Column(
     horizontalAlignment = Alignment.End,
     modifier = Modifier
-      .clip(RoundedCornerShape(12.dp))
+      .clip(RoundedCornerShape(8.dp))
       .pressScale(interaction)
       .clickable(interactionSource = interaction, indication = null) {
         com.haraan.app.ui.matches.hapticTick(view)
@@ -9577,7 +9577,7 @@ private fun DistrictLivePill(live: Int, shown: Boolean, onClick: () -> Unit) {
     modifier = Modifier
       .heightIn(min = 40.dp)
       .pressScale(interaction)
-      .clip(RoundedCornerShape(999.dp))
+      .clip(RoundedCornerShape(14.dp))
       .background(if (isLive) DistrictLive.copy(alpha = 0.08f) else Color(0xFFF2F3F7))
       .clickable(interactionSource = interaction, indication = null, enabled = isLive) {
         com.haraan.app.ui.matches.hapticTick(view)
@@ -9636,7 +9636,7 @@ private fun DistrictLeader(
   Column(
     modifier = modifier
       .pressScale(interaction)
-      .clip(RoundedCornerShape(12.dp))
+      .clip(RoundedCornerShape(8.dp))
       .background(if (pressed) Color(0xFFF4F6FA) else Color.Transparent)
       // No Player ID (demo/seed) = nothing to open, so the half stays inert.
       .clickable(interactionSource = interaction, indication = null, enabled = who.playerId.isNotBlank()) {
@@ -9710,10 +9710,10 @@ private fun BatBallSwitch(selected: String, onSelect: (String) -> Unit, modifier
   val blue = Color(0xFF2563EB)
   Row(
     modifier
-      .premiumCardShadow(radius = 28.dp, ambient = 18.dp, contact = 3.dp)
-      .clip(RoundedCornerShape(28.dp))
+      .premiumCardShadow(radius = 12.dp, ambient = 18.dp, contact = 3.dp)
+      .clip(RoundedCornerShape(12.dp))
       .background(Color.White)
-      .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(28.dp))
+      .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(12.dp))
       .padding(5.dp),
     horizontalArrangement = Arrangement.spacedBy(4.dp),
   ) {
@@ -9835,7 +9835,7 @@ private fun CrexLeaderboardSection(
       modifier = Modifier
         .fillMaxWidth()
         .height(38.dp)
-        .clip(RoundedCornerShape(21.dp))
+        .clip(RoundedCornerShape(12.dp))
         .background(Color(0xFFE2E5EE))
         .padding(3.dp)
     ) {
@@ -9851,8 +9851,8 @@ private fun CrexLeaderboardSection(
             .offset(x = pos)
             .width(slot)
             .fillMaxHeight()
-            .shadow(2.dp, RoundedCornerShape(18.dp), ambientColor = Color(0x14000000), spotColor = Color(0x1A000000))
-            .clip(RoundedCornerShape(18.dp))
+            .shadow(2.dp, RoundedCornerShape(10.dp), ambientColor = Color(0x14000000), spotColor = Color(0x1A000000))
+            .clip(RoundedCornerShape(10.dp))
             .background(T.Surface)
         )
         Row(Modifier.fillMaxSize()) {
@@ -9862,7 +9862,7 @@ private fun CrexLeaderboardSection(
               modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(10.dp))
                 .clickable { selectedCategoryIndex = index },
               contentAlignment = Alignment.Center,
             ) {
@@ -9997,7 +9997,7 @@ private fun CrexProfileTabs(selected: Int, onSelect: (Int) -> Unit) {
       Column(
         modifier = Modifier
           .weight(1f)
-          .clip(RoundedCornerShape(8.dp))
+          .clip(RoundedCornerShape(6.dp))
           .clickable { onSelect(i) }
           .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -10046,8 +10046,8 @@ private fun CrexProfileHero(player: LeaderboardPlayer, stats: CrexPlayerStats, o
   Box(
     Modifier
       .fillMaxWidth()
-      .shadow(16.dp, RoundedCornerShape(22.dp), ambientColor = Color(0x26000000), spotColor = Color(0x591E3A8A))
-      .clip(RoundedCornerShape(22.dp))
+      .shadow(16.dp, RoundedCornerShape(12.dp), ambientColor = Color(0x26000000), spotColor = Color(0x591E3A8A))
+      .clip(RoundedCornerShape(12.dp))
       .background(Brush.linearGradient(listOf(Color(0xFF0B1220), Color(0xFF15265F), Color(0xFF1E40AF))))
   ) {
     // Soft radial glow biased toward the avatar for depth.
@@ -10138,7 +10138,7 @@ private fun CrexProfileHero(player: LeaderboardPlayer, stats: CrexPlayerStats, o
         Spacer(Modifier.height(5.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           Box(
-            Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.16f))
+            Modifier.clip(RoundedCornerShape(6.dp)).background(Color.White.copy(alpha = 0.16f))
               .padding(horizontal = 9.dp, vertical = 3.dp),
           ) { Text(stats.role.label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
           Row(verticalAlignment = Alignment.CenterVertically) {
@@ -10157,10 +10157,10 @@ private fun CrexProfileHero(player: LeaderboardPlayer, stats: CrexPlayerStats, o
       if (medalSkin != null) {
         Box(
           Modifier
-            .shadow(10.dp, RoundedCornerShape(16.dp), ambientColor = Color(0x33000000), spotColor = medalSkin.grad.last().copy(alpha = 0.7f))
-            .clip(RoundedCornerShape(16.dp))
+            .shadow(10.dp, RoundedCornerShape(10.dp), ambientColor = Color(0x33000000), spotColor = medalSkin.grad.last().copy(alpha = 0.7f))
+            .clip(RoundedCornerShape(10.dp))
             .background(Brush.linearGradient(medalSkin.grad, start = Offset(0f, 0f), end = Offset(110f, 220f)))
-            .border(1.2.dp, medalSkin.rim, RoundedCornerShape(16.dp)),
+            .border(1.2.dp, medalSkin.rim, RoundedCornerShape(10.dp)),
         ) {
           // Glossy sheen across the top half.
           Box(
@@ -10185,7 +10185,7 @@ private fun CrexProfileHero(player: LeaderboardPlayer, stats: CrexPlayerStats, o
             Spacer(Modifier.height(6.dp))
             Row(
               modifier = Modifier
-                .clip(RoundedCornerShape(7.dp))
+                .clip(RoundedCornerShape(4.dp))
                 .background(Color(0xFFFFFFFF).copy(alpha = 0.65f))
                 .padding(horizontal = 7.dp, vertical = 2.5.dp),
               verticalAlignment = Alignment.CenterVertically,
@@ -10199,7 +10199,7 @@ private fun CrexProfileHero(player: LeaderboardPlayer, stats: CrexPlayerStats, o
       } else {
         Column(
           Modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(Color.White.copy(alpha = 0.12f))
             .padding(horizontal = 14.dp, vertical = 9.dp),
           horizontalAlignment = Alignment.CenterHorizontally,
@@ -10228,11 +10228,11 @@ private fun CrexProfileHero(player: LeaderboardPlayer, stats: CrexPlayerStats, o
         val valueTint = if (lead) Color(0xFFFDE68A) else Color.White
         Column(
           Modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(8.dp))
             // Borderless translucent fills read as soft glass; only the lead chip keeps a
             // faint gold hairline so the eye lands there first.
             .background(if (lead) Color(0xFFFACC15).copy(alpha = 0.16f) else Color.White.copy(alpha = 0.07f))
-            .then(if (lead) Modifier.border(1.dp, Color(0xFFFACC15).copy(alpha = 0.35f), RoundedCornerShape(12.dp)) else Modifier)
+            .then(if (lead) Modifier.border(1.dp, Color(0xFFFACC15).copy(alpha = 0.35f), RoundedCornerShape(8.dp)) else Modifier)
             .then(if (chip.board != null) Modifier.clickable { onOpenBoard(chip.board) } else Modifier)
             .padding(horizontal = 11.dp, vertical = 7.dp),
         ) {
@@ -10284,7 +10284,7 @@ private fun CrexProfileHero(player: LeaderboardPlayer, stats: CrexPlayerStats, o
               Modifier
                 .fillMaxWidth(0.86f)
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(Color(0xFF1B2436)),
               contentAlignment = Alignment.Center,
             ) {
@@ -10341,12 +10341,12 @@ private fun CrexProfileQuickStats(stats: CrexPlayerStats) {
   val rateIsNumeric = stats.rateValue.toFloatOrNull() != null
 
   Card(
-    shape = RoundedCornerShape(16.dp),
+    shape = RoundedCornerShape(10.dp),
     colors = CardDefaults.cardColors(containerColor = T.Surface),
     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     modifier = Modifier
       .fillMaxWidth()
-      .shadow(6.dp, RoundedCornerShape(16.dp), ambientColor = Color(0x0D000000), spotColor = Color(0x16000000)),
+      .shadow(6.dp, RoundedCornerShape(10.dp), ambientColor = Color(0x0D000000), spotColor = Color(0x16000000)),
   ) {
     Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
       cells.forEachIndexed { i, c ->
@@ -10407,9 +10407,9 @@ private fun CrexProfileForm(stats: CrexPlayerStats) {
         (stats.role == PlayerRoleKind.BOWLER && firstNumber(v) >= 2)
       Box(
         Modifier
-          .clip(RoundedCornerShape(10.dp))
+          .clip(RoundedCornerShape(6.dp))
           .background(if (good) Color(0xFFE7F7EE) else T.Surface)
-          .border(1.dp, if (good) Color(0xFF9FE3BC) else T.Divider, RoundedCornerShape(10.dp))
+          .border(1.dp, if (good) Color(0xFF9FE3BC) else T.Divider, RoundedCornerShape(6.dp))
           .padding(horizontal = 12.dp, vertical = 9.dp),
       ) {
         Text(v, color = if (good) Color(0xFF12824A) else T.Text2, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -10421,7 +10421,7 @@ private fun CrexProfileForm(stats: CrexPlayerStats) {
 @Composable
 private fun CrexAboutSection(rows: List<Pair<String, String>>) {
   Card(
-    shape = RoundedCornerShape(14.dp),
+    shape = RoundedCornerShape(8.dp),
     colors = CardDefaults.cardColors(containerColor = T.Surface),
     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
   ) {
@@ -10458,7 +10458,7 @@ private fun CrexCareerTable(rows: List<CrexCareerRow>, batting: Boolean) {
   val weights = listOf(1.7f, 0.8f, 0.9f, 1.1f, 1.2f, 1f, 1f, 0.7f, 0.8f)
 
   Card(
-    shape = RoundedCornerShape(14.dp),
+    shape = RoundedCornerShape(8.dp),
     colors = CardDefaults.cardColors(containerColor = T.Surface),
     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
   ) {
@@ -10582,8 +10582,8 @@ private fun CrexHighlights(items: List<ProfileHighlight>) {
           Row(
             modifier = Modifier
               .weight(1f)
-              .shadow(5.dp, RoundedCornerShape(14.dp), ambientColor = Color(0x0D000000), spotColor = Color(0x14000000))
-              .clip(RoundedCornerShape(14.dp))
+              .shadow(5.dp, RoundedCornerShape(8.dp), ambientColor = Color(0x0D000000), spotColor = Color(0x14000000))
+              .clip(RoundedCornerShape(8.dp))
               .background(T.Surface)
               .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -10598,7 +10598,7 @@ private fun CrexHighlights(items: List<ProfileHighlight>) {
               }
             } else {
               Box(
-                Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(h.tint.copy(alpha = 0.12f)),
+                Modifier.size(38.dp).clip(RoundedCornerShape(6.dp)).background(h.tint.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center,
               ) { Icon(h.icon, null, tint = h.tint, modifier = Modifier.size(20.dp)) }
               Spacer(Modifier.width(10.dp))
@@ -10635,7 +10635,7 @@ private fun CrexProfileSparkline(stats: CrexPlayerStats) {
   )
 
   Card(
-    shape = RoundedCornerShape(14.dp),
+    shape = RoundedCornerShape(8.dp),
     colors = CardDefaults.cardColors(containerColor = T.Surface),
     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
   ) {
@@ -10720,7 +10720,7 @@ private fun CrexMatchesTab(stats: CrexPlayerStats) {
       Row(
         Modifier
           .fillMaxWidth()
-          .clip(RoundedCornerShape(14.dp))
+          .clip(RoundedCornerShape(8.dp))
           .background(T.Surface)
           .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -10736,7 +10736,7 @@ private fun CrexMatchesTab(stats: CrexPlayerStats) {
             if (m.mom) {
               Spacer(Modifier.width(6.dp))
               Box(
-                Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFFFFF3D6)).padding(horizontal = 6.dp, vertical = 1.dp),
+                Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0xFFFFF3D6)).padding(horizontal = 6.dp, vertical = 1.dp),
               ) { Text("⭐ MoM", color = Color(0xFFB8860B), fontSize = 9.5.sp, fontWeight = FontWeight.Bold) }
             }
           }
@@ -10800,7 +10800,7 @@ private fun ProfileShimmer() {
     bar(120.dp, radius = 20)        // hero
     Spacer(Modifier.height(16.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      repeat(4) { Box(Modifier.weight(1f).height(64.dp).clip(RoundedCornerShape(14.dp)).background(brush)) }
+      repeat(4) { Box(Modifier.weight(1f).height(64.dp).clip(RoundedCornerShape(8.dp)).background(brush)) }
     }
     Spacer(Modifier.height(20.dp))
     bar(16.dp, 0.4f, 8)
@@ -10884,7 +10884,7 @@ private fun ScheduledMatchCard(
     .filter { it.isNotEmpty() }
     .distinct()
     .joinToString(", ")
-  val shape = RoundedCornerShape(20.dp)
+  val shape = RoundedCornerShape(10.dp)
 
   Column(
     modifier = Modifier
@@ -10947,7 +10947,7 @@ private fun ScheduledMatchCard(
           Modifier
             .pressable(onClick = onTeamChat)
             .size(40.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(HaraanColors.EventsBlue.copy(alpha = 0.10f)),
           contentAlignment = Alignment.Center,
         ) {
@@ -11070,7 +11070,7 @@ private fun KickoffBlock(kickoff: Kickoff, modifier: Modifier) {
 @Composable
 private fun ScheduledStartButton(onStart: () -> Unit) {
   val blue = HaraanColors.EventsBlue
-  val shape = RoundedCornerShape(12.dp)
+  val shape = RoundedCornerShape(8.dp)
   Row(
     modifier = Modifier
       .pressable(haptic = com.haraan.app.ui.Feel.COMMIT, onClick = onStart)
@@ -11116,7 +11116,7 @@ private fun ScheduledEmpty(onCreate: () -> Unit) {
       modifier = Modifier
         .pressable(onClick = onCreate)
         .height(42.dp)
-        .clip(RoundedCornerShape(12.dp))
+        .clip(RoundedCornerShape(8.dp))
         .background(blue)
         .padding(horizontal = 18.dp),
       verticalAlignment = Alignment.CenterVertically,
@@ -11164,7 +11164,7 @@ private fun ScheduledCrest(emblem: String, accent: Color, name: String, size: an
 @Composable
 private fun MetaPill(text: String, color: Color, bg: Color, icon: ImageVector? = null) {
   Row(
-    Modifier.clip(RoundedCornerShape(8.dp)).background(bg).padding(horizontal = 8.dp, vertical = 4.dp),
+    Modifier.clip(RoundedCornerShape(6.dp)).background(bg).padding(horizontal = 8.dp, vertical = 4.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     if (icon != null) {
@@ -11182,7 +11182,7 @@ private fun ScheduledSubToggle(selected: Int, requestCount: Int, onSelect: (Int)
   BoxWithConstraints(
     Modifier
       .fillMaxWidth()
-      .clip(RoundedCornerShape(12.dp))
+      .clip(RoundedCornerShape(8.dp))
       .background(Color(0xFFEDF1F6))
       .padding(3.dp),
   ) {
@@ -11199,8 +11199,8 @@ private fun ScheduledSubToggle(selected: Int, requestCount: Int, onSelect: (Int)
         .offset(x = pillX)
         .width(segment)
         .height(40.dp)
-        .shadow(3.dp, RoundedCornerShape(10.dp))
-        .clip(RoundedCornerShape(10.dp))
+        .shadow(3.dp, RoundedCornerShape(6.dp))
+        .clip(RoundedCornerShape(6.dp))
         .background(Color.White),
     )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
@@ -11248,8 +11248,8 @@ private fun JoinRequestCard(
   Column(
     Modifier
       .fillMaxWidth()
-      .shadow(6.dp, RoundedCornerShape(18.dp), spotColor = Color(0x1A1D4ED8))
-      .clip(RoundedCornerShape(18.dp))
+      .shadow(6.dp, RoundedCornerShape(10.dp), spotColor = Color(0x1A1D4ED8))
+      .clip(RoundedCornerShape(10.dp))
       .background(Color.White)
       .padding(15.dp),
   ) {
@@ -11292,7 +11292,7 @@ private fun JoinRequestCard(
         fontSize = 13.sp, color = HaraanColors.TextSecondary, fontWeight = FontWeight.Medium,
         modifier = Modifier
           .fillMaxWidth()
-          .clip(RoundedCornerShape(12.dp))
+          .clip(RoundedCornerShape(8.dp))
           .background(Color(0xFFF3F5F9))
           .padding(horizontal = 12.dp, vertical = 10.dp),
       )
@@ -11300,11 +11300,11 @@ private fun JoinRequestCard(
     Spacer(Modifier.height(14.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
       Box(
-        Modifier.weight(1f).pressable(onClick = onDecline).clip(RoundedCornerShape(13.dp)).background(Color(0xFFF3F5F9)).padding(vertical = 12.dp),
+        Modifier.weight(1f).pressable(onClick = onDecline).clip(RoundedCornerShape(8.dp)).background(Color(0xFFF3F5F9)).padding(vertical = 12.dp),
         contentAlignment = Alignment.Center,
       ) { Text("Decline", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = HaraanColors.TextSecondary) }
       Row(
-        Modifier.weight(1f).pressable(onClick = onAccept).clip(RoundedCornerShape(13.dp)).background(HaraanColors.EventsBlue).padding(vertical = 12.dp),
+        Modifier.weight(1f).pressable(onClick = onAccept).clip(RoundedCornerShape(8.dp)).background(HaraanColors.EventsBlue).padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
       ) {
         Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(17.dp))
@@ -11328,8 +11328,8 @@ private fun OpenMatchCard(
   Column(
     Modifier
       .fillMaxWidth()
-      .shadow(6.dp, RoundedCornerShape(18.dp), spotColor = Color(0x141D4ED8))
-      .clip(RoundedCornerShape(18.dp))
+      .shadow(6.dp, RoundedCornerShape(10.dp), spotColor = Color(0x141D4ED8))
+      .clip(RoundedCornerShape(10.dp))
       .background(Color.White)
       .clickable(onClick = onOpen)
       .padding(15.dp),
@@ -11400,7 +11400,7 @@ private fun OpenMatchCard(
       Spacer(Modifier.weight(1f))
       when (match.myStatus) {
         "pending" -> Box(
-          Modifier.pressable(onClick = onCancel).clip(RoundedCornerShape(12.dp)).border(1.dp, HaraanColors.BorderLight, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 9.dp),
+          Modifier.pressable(onClick = onCancel).clip(RoundedCornerShape(8.dp)).border(1.dp, HaraanColors.BorderLight, RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 9.dp),
         ) { Text("Requested · Cancel", color = HaraanColors.TextSecondary, fontSize = 12.5.sp, fontWeight = FontWeight.Bold) }
         "accepted" -> Row(verticalAlignment = Alignment.CenterVertically) {
           Icon(Icons.Filled.Check, null, tint = green, modifier = Modifier.size(15.dp))
@@ -11409,7 +11409,7 @@ private fun OpenMatchCard(
         }
         "declined" -> Text("Not accepted", color = HaraanColors.TextMuted, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
         else -> Row(
-          Modifier.pressable(onClick = onRequest).clip(RoundedCornerShape(12.dp)).background(blue).padding(horizontal = 15.dp, vertical = 9.dp),
+          Modifier.pressable(onClick = onRequest).clip(RoundedCornerShape(8.dp)).background(blue).padding(horizontal = 15.dp, vertical = 9.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Icon(Icons.Filled.PersonAddAlt1, null, tint = Color.White, modifier = Modifier.size(15.dp))
@@ -11442,10 +11442,10 @@ private fun BoardEmpty(
     Modifier
       .fillMaxWidth()
       .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp)
-      .shadow(10.dp, RoundedCornerShape(22.dp), ambientColor = Color(0x220F172A), spotColor = Color(0x330F172A))
-      .clip(RoundedCornerShape(22.dp))
+      .shadow(10.dp, RoundedCornerShape(12.dp), ambientColor = Color(0x220F172A), spotColor = Color(0x330F172A))
+      .clip(RoundedCornerShape(12.dp))
       .background(Color.White)
-      .border(1.dp, Color(0xFFE6ECF4), RoundedCornerShape(22.dp))
+      .border(1.dp, Color(0xFFE6ECF4), RoundedCornerShape(12.dp))
       .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 18.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
@@ -11460,9 +11460,9 @@ private fun BoardEmpty(
       Row(
         Modifier
           .fillMaxWidth()
-          .clip(RoundedCornerShape(14.dp))
+          .clip(RoundedCornerShape(8.dp))
           .background(Color(0xFFF5F8FF))
-          .border(1.dp, Color(0xFFDCE6F8), RoundedCornerShape(14.dp))
+          .border(1.dp, Color(0xFFDCE6F8), RoundedCornerShape(8.dp))
           .pressable(onClick = onNext)
           .padding(start = 12.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -11494,8 +11494,8 @@ private fun BoardEmpty(
       Row(
         Modifier
           .offset(y = sink)
-          .shadow(if (down) 1.dp else 6.dp, RoundedCornerShape(50), spotColor = blue)
-          .clip(RoundedCornerShape(50))
+          .shadow(if (down) 1.dp else 6.dp, RoundedCornerShape(10.dp), spotColor = blue)
+          .clip(RoundedCornerShape(10.dp))
           .background(blue)
           .clickable(interactionSource = press, indication = null, onClick = onCreate)
           .height(42.dp)
@@ -11511,7 +11511,7 @@ private fun BoardEmpty(
       if (altLabel != null && onAlt != null) {
         Text(
           altLabel, color = Color(0xFF1E40AF), fontSize = 13.5.sp, fontWeight = FontWeight.Bold,
-          modifier = Modifier.clip(RoundedCornerShape(8.dp)).pressable(onClick = onAlt).padding(horizontal = 4.dp, vertical = 8.dp),
+          modifier = Modifier.clip(RoundedCornerShape(6.dp)).pressable(onClick = onAlt).padding(horizontal = 4.dp, vertical = 8.dp),
         )
       }
     }
@@ -11536,7 +11536,7 @@ private fun BoardEmptyArt(finished: Boolean) {
       .fillMaxWidth()
       .widthIn(max = 360.dp)
       .aspectRatio(280f / 150f)
-      .clip(RoundedCornerShape(16.dp)),
+      .clip(RoundedCornerShape(10.dp)),
   ) {
     val s = size.width / 280f
     fun o(x: Float, y: Float) = Offset(x * s, y * s)
@@ -11666,12 +11666,12 @@ private fun CrexMatchResultCard(
       .fillMaxWidth()
       .shadow(
         elevation = 3.dp,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(8.dp),
         ambientColor = Color(0x14000000),
         spotColor   = Color(0x1A000000),
       )
       .clickable { onClick() },
-    shape = RoundedCornerShape(14.dp),
+    shape = RoundedCornerShape(8.dp),
     colors = CardDefaults.cardColors(containerColor = Color.White),
     border = BorderStroke(1.dp, Color(0xFFCFDEFF)),
   ) {
@@ -11685,7 +11685,7 @@ private fun CrexMatchResultCard(
             Brush.verticalGradient(
               colors = listOf(Color(0xFF2563EB), Color(0xFF60A5FA))
             ),
-            RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp)
+            RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp)
           )
       )
       MatchResultContent(
@@ -11949,7 +11949,7 @@ internal fun MatchLiveContent(
         Row(
           verticalAlignment = Alignment.CenterVertically,
           modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(4.dp))
             .background(Color(0xFF2563EB))
             .padding(horizontal = 6.dp, vertical = 2.dp),
         ) {
@@ -12077,14 +12077,14 @@ private fun SportBadge(sport: String) {
       // sitting on the card rather than text printed onto it.
       .shadow(
         elevation = 2.dp,
-        shape = RoundedCornerShape(50),
+        shape = RoundedCornerShape(10.dp),
         clip = false,
         ambientColor = Color.Black.copy(alpha = 0.05f),
         spotColor = Color.Black.copy(alpha = 0.10f),
       )
-      .clip(RoundedCornerShape(50))
+      .clip(RoundedCornerShape(10.dp))
       .background(Color.White)
-      .border(1.dp, HaraanColors.BorderLight, RoundedCornerShape(50))
+      .border(1.dp, HaraanColors.BorderLight, RoundedCornerShape(10.dp))
       .padding(horizontal = 8.dp, vertical = 4.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
@@ -12372,7 +12372,7 @@ private fun ContactsOptInCard(onAllow: () -> Unit, onDismiss: () -> Unit) {
         Button(
           onClick = onAllow,
           colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB)),
-          shape = RoundedCornerShape(10.dp),
+          shape = RoundedCornerShape(6.dp),
           contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         ) {
           Text("Allow contacts", fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -12401,8 +12401,8 @@ internal fun MatchGroup(content: @Composable () -> Unit) {
       .fillMaxWidth()
       // Layered "floating glass" depth — wide soft ambient + tight contact. Live groups
       // sit highest in the GameHub depth hierarchy.
-      .premiumCardShadow(radius = 14.dp, ambient = 16.dp, contact = 2.dp),
-    shape = RoundedCornerShape(14.dp),
+      .premiumCardShadow(radius = 8.dp, ambient = 16.dp, contact = 2.dp),
+    shape = RoundedCornerShape(8.dp),
     colors = CardDefaults.cardColors(containerColor = Color.White),
     // Lit bevel — a sub-1px two-tone edge (lighter top, darker bottom) reads as a
     // physical lip catching light, instead of a flat uniform stroke.
@@ -12422,8 +12422,8 @@ private fun GameHubFeedSkeleton() {
   Card(
     modifier = Modifier
       .fillMaxWidth()
-      .premiumCardShadow(radius = 14.dp, ambient = 16.dp, contact = 2.dp),
-    shape = RoundedCornerShape(14.dp),
+      .premiumCardShadow(radius = 8.dp, ambient = 16.dp, contact = 2.dp),
+    shape = RoundedCornerShape(8.dp),
     colors = CardDefaults.cardColors(containerColor = Color.White),
     border = BorderStroke(1.dp, Color(0xFFE8EBF0)),
   ) {
@@ -12523,9 +12523,9 @@ private fun MatchScoreRow(
 private fun HaraanVenueChip(name: String, modifier: Modifier = Modifier) {
   Row(
     modifier = modifier
-      .clip(RoundedCornerShape(6.dp))
+      .clip(RoundedCornerShape(4.dp))
       .background(Color(0xFF2563EB).copy(alpha = 0.10f))
-      .border(1.dp, Color(0xFF2563EB).copy(alpha = 0.22f), RoundedCornerShape(6.dp))
+      .border(1.dp, Color(0xFF2563EB).copy(alpha = 0.22f), RoundedCornerShape(4.dp))
       .padding(horizontal = 6.dp, vertical = 3.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
@@ -12734,9 +12734,9 @@ private fun CrexUpcomingMatchCard(
     modifier = Modifier
       .fillMaxWidth()
       .graphicsLayer { scaleX = cardScale; scaleY = cardScale }
-      .premiumCardShadow(radius = 14.dp, ambient = 10.dp, contact = 1.dp)
+      .premiumCardShadow(radius = 8.dp, ambient = 10.dp, contact = 1.dp)
       .clickable(interactionSource = cardInteraction, indication = null) { onClick() },
-    shape = RoundedCornerShape(14.dp),
+    shape = RoundedCornerShape(8.dp),
     colors = CardDefaults.cardColors(containerColor = Color.White),
     // Same lit-bevel edge as the live groups for a consistent material.
     border = BorderStroke(
@@ -12828,9 +12828,9 @@ private fun CrexUpcomingMatchCard(
           Box(
             modifier = Modifier
               .graphicsLayer { scaleX = cdScale; scaleY = cdScale }
-              .clip(RoundedCornerShape(8.dp))
+              .clip(RoundedCornerShape(6.dp))
               .background(Color(0xFFFFF3E9))
-              .border(1.dp, Color(0xFFFFE0C8), RoundedCornerShape(8.dp))
+              .border(1.dp, Color(0xFFFFE0C8), RoundedCornerShape(6.dp))
               .padding(horizontal = 10.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center,
           ) {
@@ -12913,17 +12913,17 @@ internal fun SportFilterRow(selected: String, onSelected: (String) -> Unit, show
         modifier = Modifier
           .shadow(
             elevation = if (isSel) 6.dp else 2.dp,
-            shape = RoundedCornerShape(50),
+            shape = RoundedCornerShape(10.dp),
             clip = false,
             ambientColor = if (isSel) HaraanColors.EventsBlue.copy(alpha = 0.45f) else Color.Black.copy(alpha = 0.05f),
             spotColor = if (isSel) HaraanColors.EventsBlue.copy(alpha = 0.55f) else Color.Black.copy(alpha = 0.10f),
           )
-          .clip(RoundedCornerShape(50))
+          .clip(RoundedCornerShape(10.dp))
           .background(chipBg)
           .border(
             1.dp,
             if (isSel) Color.Transparent else HaraanColors.BorderLight,
-            RoundedCornerShape(50),
+            RoundedCornerShape(10.dp),
           )
           .pressable { onSelected(key) }
           .padding(horizontal = 16.dp, vertical = 9.dp),

@@ -53,8 +53,8 @@ import com.haraan.app.ui.membership.SportGlyph
 import com.haraan.app.ui.theme.HaraanColors
 import kotlinx.coroutines.launch
 
-private val CardShape = RoundedCornerShape(26.dp)
-private val PhotoShape = RoundedCornerShape(18.dp)
+private val CardShape = RoundedCornerShape(12.dp)
+private val PhotoShape = RoundedCornerShape(8.dp)
 
 /**
  * "Players to follow" — a sideways row of tall player cards (photo, name, R/W, Follow) on the
@@ -238,7 +238,7 @@ private fun SportBadge(sport: String, modifier: Modifier = Modifier) {
     modifier = modifier
       // Same size as the compact PRO / HERO chip beside it (MemberTierChip compact), so the
       // two tags read as a matched pair rather than one shouting over the other.
-      .clip(CircleShape)
+      .clip(RoundedCornerShape(4.dp))
       .background(Color.White.copy(alpha = 0.94f))
       .padding(start = 4.dp, end = 7.dp, top = 1.dp, bottom = 1.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -275,7 +275,7 @@ private fun FollowPill(isFollowing: Boolean, busy: Boolean, onClick: () -> Unit)
     modifier = Modifier
       .fillMaxWidth()
       .height(40.dp)
-      .clip(CircleShape)
+      .clip(RoundedCornerShape(8.dp))
       .background(if (isFollowing) accent.copy(alpha = 0.10f) else accent)
       .clickable(enabled = !busy, onClick = onClick),
     contentAlignment = Alignment.Center,
