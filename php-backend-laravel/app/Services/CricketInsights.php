@@ -271,7 +271,7 @@ final class CricketInsights
 
             // Strike rotation first, so the wicket below removes the batter at the end
             // `out_role` names (a run-out after completed runs: the batters have crossed).
-            $swap = ($type === 'bye' || $type === 'legbye') ? $extras : $runsOffBat;
+            $swap = \App\Support\CricketRules::runsRun($type, $runsOffBat, $extras);
             if ($swap % 2 === 1) {
                 [$cur['striker'], $cur['nonStriker']] = [$cur['nonStriker'], $cur['striker']];
             }

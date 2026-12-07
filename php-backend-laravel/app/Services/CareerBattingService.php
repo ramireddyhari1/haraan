@@ -258,7 +258,7 @@ class CareerBattingService
             }
 
             // Strike rotation on odd runs (byes/legbyes swap on their run count too).
-            $runsToSwap = ($type === 'bye' || $type === 'legbye') ? $extras : $runsOffBat;
+            $runsToSwap = CricketRules::runsRun($type, $runsOffBat, $extras);
             if ($runsToSwap % 2 === 1) {
                 [$strikerId, $nonStrikerId] = [$nonStrikerId, $strikerId];
             }

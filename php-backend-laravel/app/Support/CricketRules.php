@@ -53,6 +53,23 @@ final class CricketRules
     }
 
     /**
+     * Runs the batters actually ran on a delivery: the count that decides whether they
+     * crossed and the strike changes. A wide's `value` includes the 1-run penalty, so
+     * "WD+1" (value 2) is one run and swaps ends. A wide to the boundary (value 5) is
+     * four, so it doesn't. Byes and leg byes swap on their own count, and everything
+     * else on the runs off the bat. Every replay and the live scorer read this, so they
+     * agree on who is on strike.
+     */
+    public static function runsRun(string $type, int $runsOffBat, int $extras): int
+    {
+        return match ($type) {
+            'wide' => max(0, $extras - 1),
+            'bye', 'legbye' => $extras,
+            default => $runsOffBat,
+        };
+    }
+
+    /**
      * Runs the batters completed before a run-out ("ran one, out going for the second").
      * They are runs off the bat, credited to the striker and charged to the bowler, and the
      * batters have crossed on an odd number — `out_role` names the end AFTER that crossing.

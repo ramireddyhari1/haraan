@@ -1010,7 +1010,7 @@ class LiveMatchController extends Controller
             }
 
             // Strike rotation (so the next line names the right batter).
-            $runsToSwap = ($type === 'bye' || $type === 'legbye') ? $extras : $runsOffBat;
+            $runsToSwap = \App\Support\CricketRules::runsRun($type, $runsOffBat, $extras);
             if ($runsToSwap % 2 === 1) {
                 [$striker, $nonStriker] = [$nonStriker, $striker];
                 [$strikerId, $nonStrikerId] = [$nonStrikerId, $strikerId];
@@ -1486,7 +1486,7 @@ class LiveMatchController extends Controller
             }
 
             // Strike rotation on odd runs (byes/legbyes swap on their run count too).
-            $runsToSwap = ($type === 'bye' || $type === 'legbye') ? $extras : $runsOffBat;
+            $runsToSwap = \App\Support\CricketRules::runsRun($type, $runsOffBat, $extras);
             if ($runsToSwap % 2 === 1) {
                 [$cur['striker'], $cur['nonStriker']] = [$cur['nonStriker'], $cur['striker']];
             }

@@ -294,7 +294,7 @@ final class PlayerFormService
 
             // Strike rotation, then the wicket — the scorecard's order: `out_role` names
             // the end after any crossing on runs completed before a run-out.
-            $swap = ($type === 'bye' || $type === 'legbye') ? $extras : $offBat;
+            $swap = \App\Support\CricketRules::runsRun($type, $offBat, $extras);
             if ($swap % 2 === 1) {
                 [$striker, $nonStriker] = [$nonStriker, $striker];
             }

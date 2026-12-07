@@ -1337,10 +1337,7 @@ final class MatchesController extends Controller
             $match->overs = self::addBallToOvers($match->overs);
         }
 
-        $runsToSwap = $runsOffBat;
-        if ($type === 'bye' || $type === 'legbye') {
-            $runsToSwap = $extras;
-        }
+        $runsToSwap = CricketRules::runsRun($type, $runsOffBat, $extras);
         if ($runsToSwap % 2 !== 0 && ! empty($batters) && count($batters) >= 2) {
             $temp = $batters[0];
             $batters[0] = $batters[1];

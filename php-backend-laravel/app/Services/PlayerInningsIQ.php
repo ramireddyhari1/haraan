@@ -250,7 +250,7 @@ class PlayerInningsIQ
             // bookkeeping decides WHOSE runs these are, so it has to agree with the
             // scorecard ball for ball; an independent implementation that drifts by one
             // swap puts somebody else's innings under a player's name.
-            $swap = ($type === 'bye' || $type === 'legbye') ? $extras : $runsOffBat;
+            $swap = \App\Support\CricketRules::runsRun($type, $runsOffBat, $extras);
             if ($swap % 2 === 1) {
                 [$striker, $nonStriker] = [$nonStriker, $striker];
             }

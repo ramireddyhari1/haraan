@@ -3777,15 +3777,19 @@ private fun reduce(s: ScorerState, ev: String): ScorerState {
             overEnd(ns)
         }
         // An extra with runs, from the combo box. Mirrors the server's scoring of the same
-        // payload (MatchesController): a wide's runs are all extras and do not move the
-        // strike there, so not here either — the two must agree on who is on strike.
+        // payload (CricketRules::runsRun): runs taken on a wide are extras, but the batters
+        // still crossed, so an odd number swaps the strike. The two must agree on who is on strike.
         else -> comboOf(ev)?.let { (kind, n) ->
             when (kind) {
-                "WD" -> s.copy(
-                    runs = s.runs + 1 + n,
-                    bowler = s.bowler.copy(runs = s.bowler.runs + 1 + n),
-                    thisOver = s.thisOver + "Wd+$n"
-                )
+                "WD" -> {
+                    var ns = s.copy(
+                        runs = s.runs + 1 + n,
+                        bowler = s.bowler.copy(runs = s.bowler.runs + 1 + n),
+                        thisOver = s.thisOver + "Wd+$n"
+                    )
+                    if (n % 2 == 1) ns = rotate(ns)
+                    ns
+                }
                 "NB" -> {
                     var ns = s.copy(
                         runs = s.runs + 1 + n,
