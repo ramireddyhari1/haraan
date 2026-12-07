@@ -175,6 +175,8 @@ final class SavedTeamsController extends Controller
             'members.*.isGuest' => ['nullable', 'boolean'],
             'members.*.isCaptain' => ['nullable', 'boolean'],
             'members.*.isViceCaptain' => ['nullable', 'boolean'],
+            // Substitutes kept with the team: loaded onto the bench, not into the playing side.
+            'members.*.isBench' => ['nullable', 'boolean'],
         ], [
             'members.max' => "A saved team can have up to {$maxPlayers} players.",
             'members.min' => 'Add at least one player to save the team.',
@@ -209,9 +211,10 @@ final class SavedTeamsController extends Controller
                     continue;
                 }
             }
-            // One captain and one vice-captain, never the same player.
-            $isC = ! $captain && (bool) ($m['isCaptain'] ?? false);
-            $isVc = ! $vice && ! $isC && (bool) ($m['isViceCaptain'] ?? false);
+            $isBench = (bool) ($m['isBench'] ?? false);
+            // One captain and one vice-captain, never the same player, never off the bench.
+            $isC = ! $isBench && ! $captain && (bool) ($m['isCaptain'] ?? false);
+            $isVc = ! $isBench && ! $vice && ! $isC && (bool) ($m['isViceCaptain'] ?? false);
             $captain = $captain || $isC;
             $vice = $vice || $isVc;
             $members[] = [
@@ -220,6 +223,7 @@ final class SavedTeamsController extends Controller
                 'isGuest' => $id === '',
                 'isCaptain' => $isC,
                 'isViceCaptain' => $isVc,
+                'isBench' => $isBench,
             ];
         }
         if ($members === []) {
@@ -258,9 +262,14 @@ final class SavedTeamsController extends Controller
                     'name' => (string) ($a->name ?? $m['name']),
                     'username' => $a->username ?? null,
                     'avatar' => $a->avatar ?? null,
+                    'playerAvatarCut' => $a ? \App\Services\AvatarCutout::existing($a->player_avatar) : '',
+                    'memberBadge' => $a && app(\App\Services\Membership\MemberEntitlements::class)->allows($a, \App\Support\Membership\MemberFeature::PROFILE_MEMBER_BADGE)
+                        ? app(\App\Services\Membership\MemberEntitlements::class)->for($a)->plan->code
+                        : null,
                     'isGuest' => (bool) ($m['isGuest'] ?? false),
                     'isCaptain' => (bool) ($m['isCaptain'] ?? false),
                     'isViceCaptain' => (bool) ($m['isViceCaptain'] ?? false),
+                    'isBench' => (bool) ($m['isBench'] ?? false),
                 ];
             })->values()->all();
 

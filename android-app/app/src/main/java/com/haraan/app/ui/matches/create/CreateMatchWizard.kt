@@ -87,6 +87,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -102,10 +103,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.haraan.app.ui.membership.memberFrame
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -507,6 +511,17 @@ fun emblemDrawableFor(key: String): Int? =
     teamEmblems.firstOrNull { it.key == key }?.resId
 
 class CreateMatchDraft(sport: String = "cricket") {
+    /** A location fix for the match: stamp it, and seed the place name unless it was typed by hand. */
+    fun applyFix(lat: Double, lng: Double, area: String, district: String) {
+        latitude = lat
+        longitude = lng
+        locationDistrict = district
+        if (locality.isBlank() && area.isNotBlank()) {
+            locality = area
+            venue = area
+        }
+    }
+
     /** Everything that differs by sport — presets, ranges, copy, icon. */
     val spec: SportSpec = SportSpec.forKey(sport)
 
@@ -564,6 +579,9 @@ class CreateMatchDraft(sport: String = "cricket") {
     var teamBPhoto by mutableStateOf<android.net.Uri?>(null)
     val squadA = mutableStateListOf<SquadMember>()
     val squadB = mutableStateListOf<SquadMember>()
+    // Substitutes per side — kept out of the squads so nothing counts them as playing.
+    val benchA = mutableStateListOf<SquadMember>()
+    val benchB = mutableStateListOf<SquadMember>()
     // The saved team each side was loaded from (or saved as), if any. Counted as a use
     // once the match is created, which keeps popular teams at the top of the search.
     var teamASavedId by mutableStateOf<Long?>(null)
@@ -637,6 +655,24 @@ fun CreateMatchWizard(
     val draft = remember(sportKey) { CreateMatchDraft(sportKey) }
     var step by remember { mutableStateOf(0) }
     val lastStep = 4
+
+    // Start the location fix the moment the wizard opens (when permission is already
+    // given), so it is usually done by the time the creator reaches the location step
+    // instead of starting there and making them wait.
+    val wizardContext = LocalContext.current
+    LaunchedEffect(draft) {
+        val repo = com.haraan.app.data.LocationRepository(wizardContext)
+        if (draft.latitude != null || !repo.hasPermission()) return@LaunchedEffect
+        // save = false: the match's pin must not replace a city the user chose for the app.
+        val st = runCatching { repo.detectCurrent(save = false) }.getOrNull() as? com.haraan.app.data.LocationState.Resolved
+            ?: return@LaunchedEffect
+        val lat = st.latitude ?: return@LaunchedEffect
+        val lng = st.longitude ?: return@LaunchedEffect
+        if (draft.latitude == null) {
+            val area = listOf(st.area, st.city).firstOrNull { it.isNotBlank() && !it.equals("Unknown", true) }.orEmpty()
+            draft.applyFix(lat, lng, area, st.district)
+        }
+    }
 
     // System Back must do exactly what the top bar's ← does. Until this existed the
     // press fell through to the Activity and closed the app mid-wizard, discarding
@@ -1221,17 +1257,7 @@ private fun StepRules(
             MatchLocationField(
                 latitude = draft.latitude,
                 longitude = draft.longitude,
-                onResolved = { lat, lng, area, district ->
-                    draft.latitude = lat
-                    draft.longitude = lng
-                    draft.locationDistrict = district
-                    // Seed the name from the fix, but never overwrite a name the
-                    // creator already corrected by hand.
-                    if (draft.locality.isBlank() && area.isNotBlank()) {
-                        draft.locality = area
-                        draft.venue = area
-                    }
-                },
+                onResolved = { lat, lng, area, district -> draft.applyFix(lat, lng, area, district) },
             )
             Spacer(Modifier.height(16.dp))
         }
@@ -1591,16 +1617,20 @@ private fun MatchLocationField(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val repo = remember { com.haraan.app.data.LocationRepository(context) }
-    var loading by remember { mutableStateOf(false) }
+    var tapped by remember { mutableStateOf(false) }
+    val readingElsewhere by repo.reading.collectAsState()
+    // A reading already under way (the wizard starts one as it opens) counts as loading too.
+    val loading = tapped || (readingElsewhere && latitude == null)
     var error by remember { mutableStateOf<String?>(null) }
     var denied by remember { mutableStateOf(false) }
     var detectedLabel by remember { mutableStateOf("") }
 
     fun detect() {
-        loading = true
+        tapped = true
         error = null
         scope.launch {
-            when (val state = repo.detectCurrent()) {
+            // save = false: pinning a match never changes the app's own chosen city.
+            when (val state = repo.detectCurrent(save = false)) {
                 is com.haraan.app.data.LocationState.Resolved -> {
                     val lat = state.latitude
                     val lng = state.longitude
@@ -1625,7 +1655,7 @@ private fun MatchLocationField(
                     error = "No GPS signal yet. Step outside or wait a moment, then try again."
                 else -> error = "Couldn't read your location. Try again."
             }
-            loading = false
+            tapped = false
         }
     }
 
@@ -1884,6 +1914,7 @@ private fun StepTeams(
             photoUri = draft.teamAPhoto,
             onPhoto = { draft.teamAPhoto = it },
             squad = draft.squadA,
+            bench = draft.benchA,
             limit = draft.playersPerSide,
             searchPlayers = searchPlayers,
             saved = if (savedOn) SavedTeamSlot(savedTeams, draft.sport, myTeams, draft.teamASavedId, { draft.teamASavedId = it }, onSaved) else null,
@@ -1899,6 +1930,7 @@ private fun StepTeams(
             photoUri = draft.teamBPhoto,
             onPhoto = { draft.teamBPhoto = it },
             squad = draft.squadB,
+            bench = draft.benchB,
             limit = draft.playersPerSide,
             searchPlayers = searchPlayers,
             saved = if (savedOn) SavedTeamSlot(savedTeams, draft.sport, myTeams, draft.teamBSavedId, { draft.teamBSavedId = it }, onSaved) else null,
@@ -1918,10 +1950,17 @@ private fun StepTeams(
  * never an empty circle or a bare letter.
  */
 @Composable
-private fun SquadFace(avatar: String?, name: String, size: androidx.compose.ui.unit.Dp) {
+private fun SquadFace(
+    avatar: String?,
+    name: String,
+    size: androidx.compose.ui.unit.Dp,
+    /** "pro" / "hero": their member ring and medallion around the photo, as on their profile. */
+    badge: String? = null,
+) {
     val stand = androidx.compose.ui.res.painterResource(com.haraan.app.R.drawable.ic_default_player_avatar)
     val url = com.haraan.app.data.ApiConfig.mediaUrl(avatar)
-    Box(Modifier.size(size).clip(CircleShape).background(Color(0xFFE3EAF6))) {
+    val tier = com.haraan.app.ui.membership.MemberTier.fromBadge(badge)
+    Box(Modifier.size(size).memberFrame(tier).clip(CircleShape).background(Color(0xFFE3EAF6))) {
         if (url == null) {
             androidx.compose.foundation.Image(
                 stand, name,
@@ -2000,6 +2039,7 @@ private fun TeamBlock(
     photoUri: android.net.Uri?,
     onPhoto: (android.net.Uri?) -> Unit,
     squad: androidx.compose.runtime.snapshots.SnapshotStateList<SquadMember>,
+    bench: androidx.compose.runtime.snapshots.SnapshotStateList<SquadMember>,
     limit: Int,
     searchPlayers: suspend (String) -> List<PlayerLite>,
     /** Null when saved teams are off (or not loaded yet): no trace of them shows. */
@@ -2031,6 +2071,27 @@ private fun TeamBlock(
 
     val atLimit = squad.size >= limit
 
+    // Players added before avatars came with search (a restored draft, an older saved team)
+    // have none on file: look each one up once by Player ID and fill in their AI avatar.
+    val avatarLooked = remember { mutableSetOf<String>() }
+    LaunchedEffect(squad.size, bench.size) {
+        for (list in listOf(squad, bench)) {
+            val missing = list.filter {
+                it.id.isNotBlank() && !it.isGuest && (it.playerAvatarCut.isBlank() || it.memberBadge == null) && avatarLooked.add(it.id)
+            }
+            for (m in missing) {
+                val hit = runCatching { searchPlayers(m.id) }.getOrNull()?.firstOrNull { it.playerId == m.id } ?: continue
+                val i = list.indexOfFirst { it.id == m.id }
+                if (i >= 0) {
+                    list[i] = list[i].copy(
+                        playerAvatarCut = list[i].playerAvatarCut.ifBlank { hit.playerAvatarCut },
+                        memberBadge = list[i].memberBadge ?: hit.memberBadge,
+                    )
+                }
+            }
+        }
+    }
+
     Column(
         Modifier
             .fillMaxWidth()
@@ -2039,24 +2100,77 @@ private fun TeamBlock(
             .border(1.dp, Stroke, RoundedCornerShape(16.dp))
             .padding(16.dp)
     ) {
-        Text(heading, color = Text3, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(8.dp))
-        if (saved != null) {
-            SavedTeamFinder(
+        val applySaved: (com.haraan.app.data.SavedTeam) -> Unit = { team ->
+            onName(team.name)
+            onEmblem(team.emblem.coerceIn(0, teamEmblems.lastIndex))
+            onPhoto(null)
+            // A saved team's starters fill the side up to this match's size; its bench,
+            // and any starters past that size, go onto the bench.
+            val starters = team.members.filterNot { it.isBench }
+            squad.clear()
+            squad.addAll(starters.take(limit).map { it.copy(isBench = false) })
+            bench.clear()
+            bench.addAll(
+                (starters.drop(limit).map { it.copy(isCaptain = false, isViceCaptain = false) } +
+                    team.members.filter { it.isBench })
+                    .map { it.copy(isBench = false) }
+                    .take(BENCH_LIMIT),
+            )
+            saved?.onSavedId(team.id)
+        }
+        var myTeamsOpen by remember { mutableStateOf(false) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(heading, color = Text3, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            if (saved != null) {
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(BlueTint)
+                        .pressable { myTeamsOpen = true }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Default.Groups, null, tint = Blue, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("My teams", color = Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        if (saved != null && myTeamsOpen) {
+            MyTeamsSheet(
                 slot = saved,
                 limit = limit,
-                onApply = { team ->
-                    onName(team.name)
-                    onEmblem(team.emblem.coerceIn(0, teamEmblems.lastIndex))
+                onPick = { team ->
+                    applySaved(team)
+                    saved.onSaved(team)
+                    myTeamsOpen = false
+                },
+                onNewTeam = {
+                    onName("")
                     onPhoto(null)
                     squad.clear()
-                    squad.addAll(team.members.take(limit))
-                    saved.onSavedId(team.id)
+                    bench.clear()
+                    saved.onSavedId(null)
+                    myTeamsOpen = false
                 },
+                onDismiss = { myTeamsOpen = false },
             )
-            Spacer(Modifier.height(12.dp))
         }
-        WizardTextField(value = name, onChange = onName, placeholder = "$noun name")
+        Spacer(Modifier.height(8.dp))
+        if (saved != null) {
+            // One field: type a new name to create the side, or pick a saved team that
+            // matches what you typed — its name, icon and whole squad come with it.
+            TeamNameWithSavedTeams(
+                slot = saved,
+                noun = noun,
+                name = name,
+                onName = onName,
+                limit = limit,
+                onApply = applySaved,
+            )
+        } else {
+            WizardTextField(value = name, onChange = onName, placeholder = "$noun name")
+        }
         Spacer(Modifier.height(12.dp))
 
         TeamIconPicker(
@@ -2097,7 +2211,7 @@ private fun TeamBlock(
                 Spacer(Modifier.height(10.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     results.take(6).forEach { player ->
-                        val already = squad.any { it.id == player.playerId }
+                        val already = squad.any { it.id == player.playerId } || bench.any { it.id == player.playerId }
                         PlayerResultRow(
                             player = player,
                             alreadyAdded = already,
@@ -2107,6 +2221,8 @@ private fun TeamBlock(
                                         player.playerId, player.name,
                                         avatar = player.avatar.orEmpty(),
                                         username = player.username,
+                                        playerAvatarCut = player.playerAvatarCut,
+                                        memberBadge = player.memberBadge,
                                     )
                                 )
                                 entry = ""
@@ -2209,7 +2325,7 @@ private fun TeamBlock(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("${i + 1}", color = Text3, fontSize = 13.sp, modifier = Modifier.width(22.dp))
-                SquadFace(player.avatar, player.name, 36.dp)
+                SquadFace(player.avatar, player.name, 36.dp, badge = player.memberBadge)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(player.name, color = Text1, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
@@ -2240,6 +2356,10 @@ private fun TeamBlock(
                     LeaderBadge("VC", active = player.isViceCaptain, activeColor = Green) { setViceCaptain(i) }
                     Spacer(Modifier.width(10.dp))
                 }
+                // Their AI player avatar standing in the row; the default player for anyone
+                // who hasn't made one (guests included).
+                PlayerFigure(player, Modifier.padding(start = 6.dp).size(width = 44.dp, height = 52.dp))
+                Spacer(Modifier.width(10.dp))
                 Icon(
                     Icons.Default.Close, "Remove",
                     tint = Text3,
@@ -2252,9 +2372,364 @@ private fun TeamBlock(
             }
         }
 
+        Spacer(Modifier.height(16.dp))
+        BenchSection(
+            bench = bench,
+            squad = squad,
+            limit = limit,
+            searchPlayers = searchPlayers,
+        )
+
         if (saved != null && squad.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))
-            SaveTeamButton(slot = saved, name = name, emblemIndex = emblemIndex, squad = squad)
+            SaveTeamButton(
+                slot = saved, name = name, emblemIndex = emblemIndex,
+                squad = squad + bench.map { it.copy(isBench = true, isCaptain = false, isViceCaptain = false) },
+            )
+        }
+    }
+}
+
+/** Most substitutes one side can name. */
+private const val BENCH_LIMIT = 5
+
+private val Wood = Color(0xFFC9A27C)
+private val WoodDark = Color(0xFF9C7754)
+
+/**
+ * The side's dugout: a bench with [BENCH_LIMIT] seats. Each substitute sits on it with
+ * their own face; an empty seat is a faint outline you tap to fill. Tap someone sitting
+ * there to bring them on (into the side, while it has room) or send them home.
+ * Players are found the same way as the squad — by @username or name — or added as guests.
+ */
+@Composable
+private fun BenchSection(
+    bench: androidx.compose.runtime.snapshots.SnapshotStateList<SquadMember>,
+    squad: androidx.compose.runtime.snapshots.SnapshotStateList<SquadMember>,
+    limit: Int,
+    searchPlayers: suspend (String) -> List<PlayerLite>,
+) {
+    var open by remember { mutableStateOf(false) }
+    var entry by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<PlayerLite>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+    var searched by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf<Int?>(null) }
+    val full = bench.size >= BENCH_LIMIT
+    if (selected != null && selected!! >= bench.size) selected = null
+
+    LaunchedEffect(entry) {
+        val q = entry.trim()
+        if (q.length < 2) {
+            results = emptyList(); searching = false; searched = false
+            return@LaunchedEffect
+        }
+        searching = true
+        delay(350)
+        results = searchPlayers(q)
+        searching = false
+        searched = true
+    }
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xFFEFF4FF), Color(0xFFF8FAFD))))
+            .border(1.dp, Color(0xFFDCE5F5), RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Bench", color = Text1, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(8.dp))
+            Text("${bench.size} of $BENCH_LIMIT", color = Text3, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.weight(1f))
+            if (!full && !open) {
+                Text(
+                    "+ Add",
+                    color = Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.pressable { open = true; selected = null },
+                )
+            }
+        }
+        Text(
+            if (bench.isEmpty()) "Subs wait here. Tap a seat to add one." else "Tap a sub to bring them on.",
+            color = Text2, fontSize = 12.sp,
+        )
+        Spacer(Modifier.height(10.dp))
+
+        // The dugout. Seats are a row of equal slots laid over one drawn bench.
+        Box(Modifier.fillMaxWidth().height(112.dp)) {
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                val plankTop = 74.dp.toPx()
+                val plankH = 8.dp.toPx()
+                val inset = 4.dp.toPx()
+                val r = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx())
+                // Backrest, behind the players.
+                drawRoundRect(
+                    WoodDark.copy(alpha = 0.55f),
+                    topLeft = androidx.compose.ui.geometry.Offset(inset, 34.dp.toPx()),
+                    size = androidx.compose.ui.geometry.Size(size.width - inset * 2, 7.dp.toPx()),
+                    cornerRadius = r,
+                )
+                // Legs and the ground they stand on.
+                val legW = 5.dp.toPx()
+                val ground = size.height - 2.dp.toPx()
+                listOf(0.06f, 0.94f).forEach { fx ->
+                    drawRect(
+                        WoodDark,
+                        topLeft = androidx.compose.ui.geometry.Offset(size.width * fx - legW / 2, plankTop),
+                        size = androidx.compose.ui.geometry.Size(legW, ground - plankTop),
+                    )
+                }
+                drawLine(
+                    Color(0xFFD5DEEC),
+                    androidx.compose.ui.geometry.Offset(0f, ground),
+                    androidx.compose.ui.geometry.Offset(size.width, ground),
+                    strokeWidth = 1.5.dp.toPx(),
+                )
+                // The seat plank.
+                drawRoundRect(
+                    Wood,
+                    topLeft = androidx.compose.ui.geometry.Offset(0f, plankTop),
+                    size = androidx.compose.ui.geometry.Size(size.width, plankH),
+                    cornerRadius = r,
+                )
+                drawRect(
+                    WoodDark.copy(alpha = 0.35f),
+                    topLeft = androidx.compose.ui.geometry.Offset(0f, plankTop + plankH - 2.dp.toPx()),
+                    size = androidx.compose.ui.geometry.Size(size.width, 2.dp.toPx()),
+                )
+            }
+            Row(Modifier.fillMaxSize()) {
+                repeat(BENCH_LIMIT) { i ->
+                    val player = bench.getOrNull(i)
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                            .pressable(enabled = player != null || !full) {
+                                if (player != null) {
+                                    selected = if (selected == i) null else i
+                                } else {
+                                    open = true; selected = null
+                                }
+                            },
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
+                        if (player != null) SeatedPlayer(player, isSelected = selected == i)
+                        else EmptySeat()
+                    }
+                }
+            }
+        }
+        // First names under the seats, so the bench reads without tapping.
+        Row(Modifier.fillMaxWidth()) {
+            repeat(BENCH_LIMIT) { i ->
+                Text(
+                    bench.getOrNull(i)?.name?.substringBefore(' ').orEmpty(),
+                    color = if (selected == i) Blue else Text2,
+                    fontSize = 11.sp,
+                    fontWeight = if (selected == i) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.weight(1f).padding(horizontal = 2.dp),
+                )
+            }
+        }
+
+        // Actions for the sub you tapped.
+        selected?.let { i ->
+            val player = bench[i]
+            val room = squad.size < limit
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Surface)
+                    .border(1.dp, Stroke, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(player.name, color = Text1, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(
+                        if (player.isGuest) "Guest" else player.username?.let { "@$it" } ?: "Substitute",
+                        color = Text3, fontSize = 11.sp, maxLines = 1,
+                    )
+                }
+                Text(
+                    "Bring on",
+                    color = if (room) Color.White else Text3,
+                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .pressable(enabled = room) { squad.add(bench.removeAt(i)); selected = null }
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (room) Blue else Stroke)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+                Spacer(Modifier.width(12.dp))
+                Icon(
+                    Icons.Default.Close, "Remove from bench",
+                    tint = Text3,
+                    modifier = Modifier.pressable(haptic = Feel.REMOVE) { bench.removeAt(i); selected = null }.size(18.dp),
+                )
+            }
+            if (!room) {
+                Spacer(Modifier.height(4.dp))
+                Text("The side is full — remove a player to bring a sub on.", color = Text3, fontSize = 11.sp)
+            }
+        }
+
+        if (open && !full) {
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    WizardTextField(value = entry, onChange = { entry = it }, placeholder = "Search @username or name")
+                }
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    Icons.Default.Close, "Close bench search",
+                    tint = Text3,
+                    modifier = Modifier.pressable { open = false; entry = "" }.size(22.dp),
+                )
+            }
+            val typed = entry.trim()
+            fun reset() { entry = ""; results = emptyList(); searched = false }
+            when {
+                searching -> {
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Text3)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Searching…", color = Text3, fontSize = 13.sp)
+                    }
+                }
+                results.isNotEmpty() -> {
+                    Spacer(Modifier.height(10.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        results.take(6).forEach { player ->
+                            val taken = bench.any { it.id == player.playerId } || squad.any { it.id == player.playerId }
+                            PlayerResultRow(
+                                player = player,
+                                alreadyAdded = taken,
+                                onAdd = {
+                                    bench.add(
+                                        SquadMember(
+                                            player.playerId, player.name,
+                                            avatar = player.avatar.orEmpty(),
+                                            username = player.username,
+                                            playerAvatarCut = player.playerAvatarCut,
+                                            memberBadge = player.memberBadge,
+                                        )
+                                    )
+                                    reset()
+                                    if (bench.size >= BENCH_LIMIT) open = false
+                                },
+                            )
+                        }
+                    }
+                }
+                searched -> {
+                    Spacer(Modifier.height(10.dp))
+                    Text("No players found for \"$typed\"", color = Text2, fontSize = 13.sp)
+                }
+            }
+            if (typed.length >= 2 && !searching) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "+ Add \"$typed\" as a guest",
+                    color = Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.pressable {
+                        bench.add(SquadMember(id = "", name = typed, isGuest = true))
+                        reset()
+                        if (bench.size >= BENCH_LIMIT) open = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** A sub sitting on the bench: their AI avatar (or the default player), legs over the plank. */
+@Composable
+private fun SeatedPlayer(player: SquadMember, isSelected: Boolean) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(16.dp))
+        Box(contentAlignment = Alignment.BottomCenter) {
+            PlayerFigure(player, Modifier.size(width = 54.dp, height = 58.dp))
+            if (isSelected) {
+                Box(Modifier.size(width = 30.dp, height = 3.dp).clip(RoundedCornerShape(2.dp)).background(Blue))
+            }
+        }
+        Spacer(Modifier.height(8.dp)) // the plank
+        // Shins hanging over the front of the seat.
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            repeat(2) {
+                Box(
+                    Modifier
+                        .size(width = 7.dp, height = 18.dp)
+                        .clip(RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp))
+                        .background(Color(0xFF334155)),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * A player's AI avatar cut-out (no background), or the live tab's face-less figure when they have none.
+ * Bottom-aligned so it stands on whatever is under it.
+ */
+@Composable
+private fun PlayerFigure(player: SquadMember, modifier: Modifier) {
+    // The same face-less figure in the blue polo the live tab uses for anyone without an avatar.
+    val stand = androidx.compose.ui.res.painterResource(com.haraan.app.R.drawable.ic_player_avatar_blank)
+    val url = com.haraan.app.data.ApiConfig.mediaUrl(player.playerAvatarCut.ifBlank { null })
+    if (url == null) {
+        androidx.compose.foundation.Image(
+            stand, player.name,
+            contentScale = ContentScale.Fit,
+            alignment = Alignment.BottomCenter,
+            modifier = modifier,
+        )
+    } else {
+        AsyncImage(
+            model = url,
+            contentDescription = player.name,
+            placeholder = stand,
+            error = stand,
+            fallback = stand,
+            contentScale = ContentScale.Fit,
+            alignment = Alignment.BottomCenter,
+            modifier = modifier,
+        )
+    }
+}
+
+/** An open seat: the same face-less player figure, faded, with a "+" to fill it. */
+@Composable
+private fun EmptySeat() {
+    Box(Modifier.padding(top = 16.dp).size(width = 54.dp, height = 58.dp), contentAlignment = Alignment.BottomCenter) {
+        androidx.compose.foundation.Image(
+            androidx.compose.ui.res.painterResource(com.haraan.app.R.drawable.ic_player_avatar_blank),
+            contentDescription = "Empty seat",
+            contentScale = ContentScale.Fit,
+            alignment = Alignment.BottomCenter,
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.28f },
+        )
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .size(18.dp)
+                .clip(CircleShape)
+                .background(Surface)
+                .border(1.dp, Blue.copy(alpha = 0.5f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Default.Add, null, tint = Blue, modifier = Modifier.size(12.dp))
         }
     }
 }
@@ -2271,25 +2746,30 @@ private class SavedTeamSlot(
 )
 
 /**
- * "Use a saved team": search any team by its name and load its name, icon and whole squad
- * in one tap, instead of typing the same eleven players in every match. With nothing typed
- * it lists the player's own teams.
+ * The side's name field doubles as the saved-team search: as you type, saved teams with
+ * that name show underneath (your own teams live behind the "My teams" button). Tap one to load its
+ * name, icon and whole squad; or keep typing and the name is simply a new team.
  */
 @Composable
-private fun SavedTeamFinder(
+private fun TeamNameWithSavedTeams(
     slot: SavedTeamSlot,
+    noun: String,
+    name: String,
+    onName: (String) -> Unit,
     limit: Int,
     onApply: (com.haraan.app.data.SavedTeam) -> Unit,
 ) {
-    var open by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    var focused by remember { mutableStateOf(false) }
+    // After a pick the list stays shut until the name is edited again.
+    var picked by remember { mutableStateOf(false) }
     var hits by remember { mutableStateOf<List<com.haraan.app.data.SavedTeam>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var searched by remember { mutableStateOf(false) }
+    val q = name.trim()
 
-    LaunchedEffect(query, open) {
-        val q = query.trim()
-        if (!open || q.length < 2) {
+    LaunchedEffect(q, picked) {
+        if (picked || q.length < 2) {
             hits = emptyList(); searching = false; searched = false
             return@LaunchedEffect
         }
@@ -2300,70 +2780,108 @@ private fun SavedTeamFinder(
         searched = true
     }
 
-    if (!open) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(BlueTint)
-                .pressable { open = true }
-                .padding(horizontal = 12.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Default.Groups, null, tint = Blue, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Use a saved team", color = Blue, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                Text("Search a team by name — its players come with it", color = Text2, fontSize = 12.sp)
-            }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Blue, modifier = Modifier.size(20.dp))
-        }
-        return
-    }
+    WizardTextField(
+        value = name,
+        onChange = { picked = false; onName(it) },
+        placeholder = "Search ${noun.lowercase()} by name",
+        modifier = Modifier.onFocusChanged { focused = it.isFocused },
+    )
+    if (picked || !focused) return
 
-    Column(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                WizardTextField(value = query, onChange = { query = it }, placeholder = "Search team name")
-            }
-            Spacer(Modifier.width(8.dp))
-            Icon(
-                Icons.Default.Close, "Close team search",
-                tint = Text3,
-                modifier = Modifier.pressable { open = false; query = "" }.size(22.dp),
-            )
-        }
-        val list = if (query.trim().length < 2) slot.myTeams else hits
-        Spacer(Modifier.height(8.dp))
-        when {
-            searching -> Row(verticalAlignment = Alignment.CenterVertically) {
+    val typed = q.length >= 2
+    // The team already loaded into this side isn't offered back to itself.
+    if (!typed) return
+    val list = hits.filterNot { it.id == slot.savedId && it.name.trim() == q }
+    when {
+        searching && list.isEmpty() -> {
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Text3)
                 Spacer(Modifier.width(8.dp))
-                Text("Searching…", color = Text3, fontSize = 13.sp)
+                Text("Looking for saved teams…", color = Text3, fontSize = 13.sp)
             }
-            query.trim().length < 2 && list.isEmpty() ->
-                Text(
-                    "No saved teams yet. Build this side below and tap Save team — next time it's one tap.",
-                    color = Text3, fontSize = 12.sp,
-                )
-            searched && list.isEmpty() ->
-                Text("No team called \"${query.trim()}\"", color = Text2, fontSize = 13.sp)
-            else -> {
-                if (query.trim().length < 2) {
-                    Text("YOUR TEAMS", color = Text3, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
-                    Spacer(Modifier.height(6.dp))
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    list.take(8).forEach { team ->
-                        SavedTeamRow(team = team, limit = limit) {
-                            onApply(team)
-                            if (team.isMine) slot.onSaved(team)
-                            open = false
-                            query = ""
-                        }
+        }
+        list.isNotEmpty() -> {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "SAVED TEAMS",
+                color = Text3, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp,
+            )
+            Spacer(Modifier.height(6.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                list.take(6).forEach { team ->
+                    SavedTeamRow(team = team, limit = limit) {
+                        onApply(team)
+                        if (team.isMine) slot.onSaved(team)
+                        picked = true
+                        focusManager.clearFocus()
                     }
                 }
             }
+        }
+        searched -> {
+            Spacer(Modifier.height(6.dp))
+            Text("New team — add players below, then Save team to reuse it.", color = Text3, fontSize = 12.sp)
+        }
+    }
+}
+
+/** "My teams": the player's own saved teams, one tap to load; or start this side afresh. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun MyTeamsSheet(
+    slot: SavedTeamSlot,
+    limit: Int,
+    onPick: (com.haraan.app.data.SavedTeam) -> Unit,
+    onNewTeam: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = Surface,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .then(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()))
+                .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+        ) {
+            Text("My teams", color = Text1, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Text("Tap a team to fill this side with its players.", color = Text2, fontSize = 13.sp)
+            Spacer(Modifier.height(16.dp))
+            val mine = slot.myTeams.filter { it.isMine }
+            if (mine.isEmpty()) {
+                Text(
+                    "No saved teams yet. Build a side, then tap Save team — it shows up here.",
+                    color = Text3, fontSize = 13.sp,
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    mine.forEach { team -> SavedTeamRow(team = team, limit = limit) { onPick(team) } }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .border(1.dp, Blue, RoundedCornerShape(12.dp))
+                    .pressable(onClick = onNewTeam)
+                    .padding(vertical = 13.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Default.Add, null, tint = Blue, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Create a new team", color = Blue, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Clears this side. Name it, add players, then Save team.",
+                color = Text3, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
         }
     }
 }
@@ -2376,9 +2894,11 @@ private fun SavedTeamRow(team: com.haraan.app.data.SavedTeam, limit: Int, onPick
         team.madeBy != null -> listOfNotNull("by ${team.madeBy}", team.madeByDistrict).joinToString(", ")
         else -> null
     }
-    val count = team.members.size
+    val count = team.members.count { !it.isBench }
+    val benchCount = team.members.size - count
     val sub = listOfNotNull(
         if (count == 1) "1 player" else "$count players",
+        if (benchCount > 0) "$benchCount bench" else null,
         who,
     ).joinToString(" · ")
     Row(

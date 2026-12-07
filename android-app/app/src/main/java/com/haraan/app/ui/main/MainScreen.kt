@@ -1911,6 +1911,9 @@ private fun GameHubTabScreen(
   // the main effect below so it shares the Reverb collector (refreshes on a "matches" push).
   val gameHubCtx = LocalContext.current
   var liveMatches by remember { mutableStateOf<List<com.haraan.app.data.LiveMatchRow>>(emptyList()) }
+  // Finished matches from the same feed, nearest first (server order) — the ActionBoard card
+  // shows the latest nearby result when nothing is live, instead of an empty card.
+  var finishedMatches by remember { mutableStateOf<List<com.haraan.app.data.LiveMatchRow>>(emptyList()) }
 
   // Live venues from the Filament admin (GET /api/venues). null = still loading (shows a
   // skeleton); an empty list after load means "none / unreachable" — an honest empty state.
@@ -1962,9 +1965,20 @@ private fun GameHubTabScreen(
   val loadLive: suspend () -> Unit = remember {
     {
       val token = com.haraan.app.data.TokenStore.getToken(gameHubCtx)
-      liveMatches = runCatching { matchRepo.getLiveMatches(token) }
-        .getOrDefault(emptyList())
-        .filter { it.isInPlay }
+      // The cached fix only (never a fresh detect), so the server ranks by true distance.
+      val here = com.haraan.app.data.LocationRepository(gameHubCtx).cached()
+        as? com.haraan.app.data.LocationState.Resolved
+      val all = runCatching {
+        matchRepo.getLiveMatches(
+          token = token,
+          latitude = here?.latitude,
+          longitude = here?.longitude,
+          locality = here?.area.orEmpty(),
+          district = here?.district.orEmpty(),
+        )
+      }.getOrDefault(emptyList())
+      liveMatches = all.filter { it.isInPlay }
+      finishedMatches = all.filter { it.hasFinished && it.status.isNotBlank() }
     }
   }
   val loadLayout: suspend () -> Unit = remember {
@@ -2351,11 +2365,44 @@ private fun GameHubTabScreen(
             }
           }
 
-          // Real live score — or an honest empty state (sport-aware when a filter is active).
+          // Real live score; with nothing live, the latest result near the viewer (same
+          // district or within ~60 km); only with neither, the empty line.
           val featuredLive = actionBoardMatches.firstOrNull()
+          val latestNearby = if (featuredLive != null) null else {
+            val pool = if (selectedSport == "All") finishedMatches
+              else finishedMatches.filter { it.sport.equals(selectedSport, ignoreCase = true) }
+            val myDistrict = (locationState as? com.haraan.app.data.LocationState.Resolved)?.district.orEmpty()
+            pool.firstOrNull { m ->
+              (m.distanceKm != null && m.distanceKm <= 60.0) ||
+                (myDistrict.isNotBlank() && m.district.equals(myDistrict, ignoreCase = true))
+            }
+          }
           if (featuredLive != null) {
             Spacer(modifier = Modifier.height(10.dp))
             ActionboardLiveStrip(match = featuredLive, onClick = onActionBoardClick)
+          } else if (latestNearby != null) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+              text = listOfNotNull("LATEST RESULT", latestNearby.locality.ifBlank { latestNearby.district }.takeIf { it.isNotBlank() })
+                .joinToString(" · ").uppercase(),
+              color = HaraanColors.TextSecondary,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.Bold,
+              letterSpacing = 0.6.sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            ActionboardLiveStrip(match = latestNearby, onClick = onActionBoardClick)
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+              text = latestNearby.status,
+              color = Color(0xFF0B6B3C),
+              fontSize = 13.sp,
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
           } else {
             Text(
               text = if (selectedSport == "All") "No live matches right now · tap to open the board"
@@ -6390,6 +6437,8 @@ private fun CrexMatchesScreen(
                     teamB = draft.teamB,
                     squadA = draft.squadA.toList(),
                     squadB = draft.squadB.toList(),
+                    benchA = draft.benchA.toList(),
+                    benchB = draft.benchB.toList(),
                     teamAEmblem = emblems.getOrNull(draft.teamAEmblem)?.key,
                     teamBEmblem = emblems.getOrNull(draft.teamBEmblem)?.key,
                     venueBookingId = draft.venueBookingId,

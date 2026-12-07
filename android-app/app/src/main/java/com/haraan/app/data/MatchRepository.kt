@@ -445,6 +445,9 @@ class MatchRepository(
     teamB: String,
     squadA: List<SquadMember>,
     squadB: List<SquadMember>,
+    /** Substitutes per side. Sent apart from the squads so they never count as playing. */
+    benchA: List<SquadMember> = emptyList(),
+    benchB: List<SquadMember> = emptyList(),
     teamAEmblem: String? = null,
     teamBEmblem: String? = null,
     venueBookingId: Long? = null,
@@ -475,6 +478,8 @@ class MatchRepository(
       .put("teamB", teamB)
       .put("squadA", squadJson(squadA))
       .put("squadB", squadJson(squadB))
+    if (benchA.isNotEmpty()) body.put("benchA", squadJson(benchA))
+    if (benchB.isNotEmpty()) body.put("benchB", squadJson(benchB))
     // Overs and ball are cricket's. Sending them on a football match is what made every
     // non-cricket match carry "20 overs · tennis ball" and title itself "20 Over Match".
     if (overs > 0) {

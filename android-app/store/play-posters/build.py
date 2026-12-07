@@ -134,6 +134,34 @@ def hero():
     return head() + body + '</body></html>'
 
 
+def player():
+    """Second hero: real player cutout (src/nagi-cutout.png) + leaderboard breakout."""
+    x, y, w, h = (42, 765, 1188, 750)      # leaderboard top rows
+    k = 900 / w
+    card = (f'<div class="bo" style="left:90px;top:1190px;width:900px;height:{int(h*k)}px;'
+            f'background-image:url({SCREENS}/keep-leaderboard.png);background-size:{SW*k:.1f}px auto;background-position:{-x*k:.1f}px {-y*k:.1f}px"></div>')
+    src = U(os.path.join(HERE, 'src', 'nagi-cutout.png'))
+    body = f'''
+<style>
+.pl{{position:absolute;left:30px;top:140px;width:820px;-webkit-mask-image:linear-gradient(180deg,#000 46%,transparent 66%)}}
+.top{{position:absolute;left:0;right:0;top:86px;display:flex;justify-content:center;align-items:center;gap:18px;
+ font-family:BCN;font-weight:500;font-size:26px;letter-spacing:.5em;color:rgba(230,236,255,.6)}}
+.top svg{{width:22px;height:26px}}
+.big{{position:absolute;left:0;right:0;top:820px;text-align:center;font-family:BCN;font-weight:900;font-size:168px;line-height:.9;
+ text-transform:uppercase;text-shadow:0 20px 50px rgba(0,0,0,.6)}}
+.big span{{display:block}} .big .b{{color:{BLUE}}}
+.foot{{position:absolute;left:0;right:0;top:1810px;display:flex;justify-content:center;gap:34px;font-family:BCN;font-weight:500;font-size:28px;letter-spacing:.32em;color:rgba(230,236,255,.75)}}
+.foot b{{color:{BLUE};font-weight:500}}
+</style>
+<div class="top">{HMARK}<span>THE GULLY SERIES</span></div>
+<img class="pl" src="{src}">
+<div class="big"><span>PLAY GULLY.</span><span class="b">GET RANKED.</span></div>
+{card}
+<div class="foot"><span>DISTRICT</span><b>·</b><span>STATE</span><b>·</b><span>INDIA</span></div>
+{GRAIN}'''
+    return head() + body + '</body></html>'
+
+
 def render(pid, html):
     tmp = os.path.join(HERE, f'_r-{pid}.html')
     open(tmp, 'w', encoding='utf-8').write(html)
@@ -154,6 +182,8 @@ if __name__ == '__main__':
             os.remove(os.path.join(OUT, old))
     if not want or '01' in want:
         render('01-gully-cricket-live', hero())
+    if not want or '09' in want:
+        render('09-player-ranked', player())
     for f in FRAMES:
         if not want or f[0][:2] in want:
             render(f[0], frame(f))

@@ -64,7 +64,7 @@ class ListedVenueRepository {
 
     suspend fun getDetail(id: String): ListedVenueDetail? = withContext(Dispatchers.IO) {
         runCatching {
-            val body = URL("${ApiConfig.BASE_URL}/api/venues/listed/$id").readText()
+            val body = URL("${ApiConfig.BASE_URL}/api/venues/listed/$id").readTextTimed()
             val d = JSONObject(body).getJSONObject("data")
             val photos = d.optJSONArray("photos") ?: JSONArray()
             ListedVenueDetail(

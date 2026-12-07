@@ -60,6 +60,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.zIndex
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.ColorFilter
@@ -3258,52 +3259,25 @@ private fun FielderPicker(
         "runout" -> "Who ran them out?"
         else -> "Who stumped him?"
     }
-    Dialog(
-        onDismissRequest = onSkip,
-        properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = false),
+    PickerSheet(
+        tag = "FIELDING", tagColor = ScRed, headline = headline,
+        count = squad.size, onDismiss = onSkip, dismissable = true,
+        // Closing means "Not sure" (no fielder credited): a stray tap outside must not say that.
+        dismissOnOutside = false,
     ) {
-        Column(
-            Modifier.clip(RoundedCornerShape(18.dp)).background(ScPanel).padding(20.dp),
+        squad.forEach { member ->
+            PickPlayerRow(member, accent = ScRed, action = "Credit") { onPick(member) }
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onSkip)
+                .padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.Center,
         ) {
-            Text("FIELDING", color = ScRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(4.dp))
-            Text(headline, color = ScInk, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(16.dp))
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
-            ) {
-                squad.forEach { member ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(ScDark)
-                            .clickable { onPick(member) }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            member.name,
-                            color = ScInk,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onSkip)
-                    .padding(vertical = 12.dp),
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                Text("Not sure", color = ScInk.copy(alpha = 0.6f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            }
+            Text("Not sure", color = ScInk.copy(alpha = 0.6f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -3322,54 +3296,19 @@ private fun BatsmanPicker(
     dismissable: Boolean = false,
     onDismiss: () -> Unit = {},
 ) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(dismissOnBackPress = dismissable, dismissOnClickOutside = dismissable)
+    // Drop anyone already at the crease (the not-out batter stays on) and anyone
+    // already dismissed this innings — a batter who is out can't come back in.
+    val options = squad.filter { it.name !in atCrease && it.name !in dismissed }
+    PickerSheet(
+        tag = tag ?: stringResource(R.string.wicket),
+        tagColor = tagColor,
+        headline = headline ?: stringResource(R.string.select_new_batsman),
+        count = options.size,
+        onDismiss = onDismiss,
+        dismissable = dismissable,
     ) {
-        Column(
-            Modifier
-                .clip(RoundedCornerShape(18.dp))
-                .background(ScPanel)
-                .padding(20.dp)
-        ) {
-            Text(tag ?: stringResource(R.string.wicket), color = tagColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(4.dp))
-            Text(headline ?: stringResource(R.string.select_new_batsman), color = ScInk, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(16.dp))
-            // Drop anyone already at the crease (the not-out batter stays on) and anyone
-            // already dismissed this innings — a batter who is out can't come back in.
-            val options = squad.filter { it.name !in atCrease && it.name !in dismissed }
-            Column(
-                Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                options.forEach { member ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(ScDark)
-                            .clickable { onPick(member) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ScorerFace(member.name, member.avatar, ScOlive, tier = com.haraan.app.ui.membership.MemberTier.fromBadge(member.memberBadge))
-                        Spacer(Modifier.width(12.dp))
-                        Text(member.name, color = ScInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        if (member.isVerified) {
-                            Spacer(Modifier.width(5.dp))
-                            VerifiedTick()
-                        }
-                        if (member.isCaptain || member.isViceCaptain) {
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                if (member.isCaptain) "C" else "VC",
-                                color = ScOlive, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold
-                            )
-                        }
-                    }
-                }
-            }
+        options.forEach { member ->
+            PickPlayerRow(member, accent = ScTeal, action = "Send in") { onPick(member) }
         }
     }
 }
@@ -3397,71 +3336,37 @@ private fun BowlerPicker(
     onPick: (SquadMember, String?) -> Unit,
 ) {
     var awaitingType by remember { mutableStateOf<SquadMember?>(null) }
-    Dialog(
-        onDismissRequest = { if (voluntary) onDismiss() },
-        properties = DialogProperties(dismissOnBackPress = voluntary, dismissOnClickOutside = voluntary)
+    // A bowler can't bowl consecutive overs, so drop the one who just finished — but
+    // at the innings start there's no previous bowler, so show the whole squad.
+    // A voluntary change always drops the bowler already on - picking them changes nothing.
+    val options = if (opening) squad else squad.filter { it.name != currentName }.ifEmpty { squad }
+    PickerSheet(
+        tag = if (voluntary) {
+            reason?.let { "CHANGE BOWLER · ${bowlerChangeReasonLabel(it).uppercase()}" } ?: "CHANGE BOWLER"
+        } else {
+            stringResource(if (opening) R.string.innings_start else R.string.over_complete)
+        },
+        tagColor = ScTeal,
+        headline = if (voluntary) {
+            if (reason != null) "Who bowls the rest of this over?" else "Who bowls this over?"
+        } else {
+            stringResource(if (opening) R.string.select_opening_bowler else R.string.select_next_bowler)
+        },
+        count = options.size,
+        onDismiss = onDismiss,
+        dismissable = voluntary,
     ) {
-        Column(
-            Modifier
-                .clip(RoundedCornerShape(18.dp))
-                .background(ScPanel)
-                .padding(20.dp)
-        ) {
-            if (voluntary) {
-                Text(
-                    reason?.let { "CHANGE BOWLER · ${bowlerChangeReasonLabel(it).uppercase()}" } ?: "CHANGE BOWLER",
-                    color = ScTeal, fontSize = 11.sp, fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    if (reason != null) "Who bowls the rest of this over?" else "Who bowls this over?",
-                    color = ScInk, fontSize = 17.sp, fontWeight = FontWeight.Bold
-                )
-            } else {
-                Text(stringResource(if (opening) R.string.innings_start else R.string.over_complete), color = ScTeal, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(4.dp))
-                Text(stringResource(if (opening) R.string.select_opening_bowler else R.string.select_next_bowler), color = ScInk, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.height(16.dp))
-            // A bowler can't bowl consecutive overs, so drop the one who just finished — but
-            // at the innings start there's no previous bowler, so show the whole squad.
-            // A voluntary change always drops the bowler already on - picking them changes nothing.
-            val options = if (opening) squad else squad.filter { it.name != currentName }.ifEmpty { squad }
-            Column(
-                Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+        options.forEach { member ->
+            PickPlayerRow(
+                member,
+                accent = ScTeal,
+                action = "Bowl",
+                note = knownTypes[member.name]?.replaceFirstChar { it.uppercase() },
             ) {
-                options.forEach { member ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(ScDark)
-                            .clickable {
-                                // Already answered for this bowler in this match: do not
-                                // ask a scorer the same question every over.
-                                val known = knownTypes[member.name]
-                                if (known != null) onPick(member, known) else awaitingType = member
-                            }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ScorerFace(member.name, member.avatar, ScTeal, tier = com.haraan.app.ui.membership.MemberTier.fromBadge(member.memberBadge))
-                        Spacer(Modifier.width(12.dp))
-                        Text(member.name, color = ScInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        if (member.isVerified) {
-                            Spacer(Modifier.width(5.dp))
-                            VerifiedTick()
-                        }
-                        if (member.isCaptain || member.isViceCaptain) {
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                if (member.isCaptain) "C" else "VC",
-                                color = ScTeal, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold
-                            )
-                        }
-                    }
-                }
+                // Already answered for this bowler in this match: do not
+                // ask a scorer the same question every over.
+                val known = knownTypes[member.name]
+                if (known != null) onPick(member, known) else awaitingType = member
             }
         }
     }
@@ -3471,6 +3376,168 @@ private fun BowlerPicker(
             awaitingType = null
             onPick(member, chosen)
         }
+    }
+}
+
+/**
+ * The scorer's "who's next" sheet: a wide white card with the moment (tag), the question,
+ * how many can be picked, and a list of player rows. Close shows only when it can be skipped.
+ */
+@Composable
+private fun PickerSheet(
+    tag: String,
+    tagColor: Color,
+    headline: String,
+    count: Int,
+    onDismiss: () -> Unit,
+    dismissable: Boolean,
+    /** A tap outside the card closes it too. Off where closing records an answer. */
+    dismissOnOutside: Boolean = dismissable,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Dialog(
+        onDismissRequest = { if (dismissable) onDismiss() },
+        properties = DialogProperties(
+            dismissOnBackPress = dismissable,
+            dismissOnClickOutside = dismissOnOutside,
+            usePlatformDefaultWidth = false,
+        ),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(ScPanel)
+                .padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(tagColor.copy(alpha = 0.10f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                ) {
+                    Text(tag, color = tagColor, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp)
+                }
+                Spacer(Modifier.weight(1f))
+                if (dismissable) {
+                    Box(
+                        Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(ScDark)
+                            .clickable(onClick = onDismiss),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Default.Close, "Close", tint = ScInk.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(headline, color = ScInk, fontSize = 20.sp, fontWeight = FontWeight.Bold, lineHeight = 25.sp)
+            Text(
+                if (count == 1) "1 player to choose from" else "$count players to choose from",
+                color = ScInk.copy(alpha = 0.5f), fontSize = 12.sp,
+            )
+            Spacer(Modifier.height(14.dp))
+            Column(
+                Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                content = content,
+            )
+        }
+    }
+}
+
+/**
+ * One player to pick: their AI avatar standing at the left of the card (the live tab's
+ * face-less figure when they have none), name with tick / C / VC, a role line, and the action.
+ */
+@Composable
+private fun PickPlayerRow(
+    member: SquadMember,
+    accent: Color,
+    action: String,
+    note: String? = null,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(74.dp)
+            .clip(shape)
+            .background(Brush.horizontalGradient(listOf(accent.copy(alpha = 0.09f), ScDark)))
+            .border(1.dp, ScLine, shape)
+            .clickable(onClick = onClick)
+            .padding(start = 6.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // The figure stands on the card's bottom edge.
+        Box(Modifier.size(width = 62.dp, height = 74.dp), contentAlignment = Alignment.BottomCenter) {
+            PickFigure(member, Modifier.size(width = 60.dp, height = 66.dp))
+        }
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    member.name, color = ScInk, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (member.isVerified) {
+                    Spacer(Modifier.width(5.dp))
+                    VerifiedTick()
+                }
+                if (member.isCaptain || member.isViceCaptain) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(accent)
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    ) {
+                        Text(if (member.isCaptain) "C" else "VC", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+            val role = listOfNotNull(
+                when {
+                    member.isCaptain -> "Captain"
+                    member.isViceCaptain -> "Vice-captain"
+                    member.isGuest -> "Guest player"
+                    else -> "Haraan player"
+                },
+                note,
+            ).joinToString(" · ")
+            Text(role, color = ScInk.copy(alpha = 0.5f), fontSize = 12.sp, maxLines = 1)
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(accent)
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+        ) {
+            Text(action, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+/** Their AI avatar cut-out, or the live tab's face-less figure in the blue polo. */
+@Composable
+private fun PickFigure(member: SquadMember, modifier: Modifier) {
+    val stand = painterResource(R.drawable.ic_player_avatar_blank)
+    val url = com.haraan.app.data.ApiConfig.mediaUrl(member.playerAvatarCut.ifBlank { member.playerAvatar }.ifBlank { null })
+    if (url == null) {
+        Image(stand, member.name, contentScale = ContentScale.Fit, alignment = Alignment.BottomCenter, modifier = modifier)
+    } else {
+        coil.compose.AsyncImage(
+            model = url, contentDescription = member.name,
+            placeholder = stand, error = stand, fallback = stand,
+            contentScale = ContentScale.Fit, alignment = Alignment.BottomCenter, modifier = modifier,
+        )
     }
 }
 

@@ -17,6 +17,10 @@ data class PlayerLite(
   /** The @handle, when they've chosen one. Accounts created before usernames have none. */
   val username: String? = null,
   val avatar: String? = null,
+  /** Their AI player avatar without its background, when they have made one. */
+  val playerAvatarCut: String = "",
+  /** "pro" / "hero" while their plan includes the member badge; null otherwise. */
+  val memberBadge: String? = null,
 )
 
 /**
@@ -235,6 +239,8 @@ data class SquadMember(
   val playerAvatar: String = "",
   /** The same avatar without its background (transparent PNG), for screens on white. */
   val playerAvatarCut: String = "",
+  /** A substitute kept with a saved team: loads onto the bench, not into the playing side. */
+  val isBench: Boolean = false,
 )
 
 /**
@@ -1123,6 +1129,8 @@ class PlayerRepository(
       district = json.optString("district", null).clean(),
       username = json.optString("username", null).clean(),
       avatar = json.optString("avatar", null).clean(),
+      playerAvatarCut = json.optString("player_avatar_cut", null).clean().orEmpty(),
+      memberBadge = json.optString("member_badge", null).clean(),
     )
   }
 

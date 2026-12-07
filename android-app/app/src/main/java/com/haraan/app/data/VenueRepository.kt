@@ -258,7 +258,7 @@ class VenueRepository {
 
     /** Slots for a venue, used by the venue-booking flow. Empty on failure. */
     suspend fun getVenueSlots(venueId: String): List<VenueSlotItem> = withContext(Dispatchers.IO) {
-        val body = URL("${ApiConfig.BASE_URL}/api/venues/$venueId").readText()
+        val body = URL("${ApiConfig.BASE_URL}/api/venues/$venueId").readTextTimed()
         val data = JSONObject(body).optJSONObject("data") ?: return@withContext emptyList()
         val arr = data.optJSONArray("slots") ?: return@withContext emptyList()
         (0 until arr.length()).map { i ->

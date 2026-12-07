@@ -97,6 +97,12 @@ final class MatchesController extends Controller
                 'ball' => $v['ball'] ?? null,
                 'rules_version' => strtolower((string) ($v['sport'] ?? 'cricket')) === 'cricket'
                     ? null : SportRules::CURRENT_VERSION,
+                // Substitutes, per side. Not in home_squad/away_squad on purpose: those are
+                // the players on the field, and everything that counts players reads them.
+                'bench' => (! empty($v['benchA']) || ! empty($v['benchB'])) ? [
+                    'home' => self::normalizeSquad($v['benchA'] ?? []),
+                    'away' => self::normalizeSquad($v['benchB'] ?? []),
+                ] : null,
             ], static fn ($x) => $x !== null) ?: null,
             // Short code for compact displays (hero monogram, live list); full name kept for headers.
             'home' => self::shortName($v['teamA']),
@@ -230,6 +236,8 @@ final class MatchesController extends Controller
                 'teamBEmblem' => (string) ($m->away_emblem ?? ''),
                 'squadA' => $squad($m->home_squad),
                 'squadB' => $squad($m->away_squad),
+                'benchA' => $squad(is_array($m->sport_state) ? ($m->sport_state['bench']['home'] ?? []) : []),
+                'benchB' => $squad(is_array($m->sport_state) ? ($m->sport_state['bench']['away'] ?? []) : []),
                 'isPrivate' => (bool) $m->is_private,
                 'joinCode' => (string) ($m->join_code ?? ''),
                 'venue' => (string) ($m->venue ?? ''),

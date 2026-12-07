@@ -2651,6 +2651,14 @@ final class PlayersController extends Controller
             'district' => $user->district,
             'state' => $user->state,
             'avatar' => $user->avatar,
+            // Their AI player avatar and its transparent cut-out, when they have made one —
+            // the squad picker stands the player in their row with it.
+            'player_avatar' => (string) ($user->player_avatar ?? ''),
+            'player_avatar_cut' => \App\Services\AvatarCutout::existing($user->player_avatar),
+            // Pro / Hero mark, by the same rule as the profile's member_badge.
+            'member_badge' => app(MemberEntitlements::class)->allows($user, MemberFeature::PROFILE_MEMBER_BADGE)
+                ? app(MemberEntitlements::class)->for($user)->plan->code
+                : null,
             // Social signal — a search result with nothing but a name reads dead.
             // These are already on the row, so they cost nothing to include.
             'primary_sport' => $user->primary_sport,

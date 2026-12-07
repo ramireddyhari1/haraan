@@ -54,7 +54,12 @@ object CityCatalog {
         context.getSharedPreferences("city_catalog", Context.MODE_PRIVATE)
 
     /** Load from prefs cache into memory. Cheap; call before reading the list. */
+    @Volatile private var warmed = false
+
+    /** Loads the saved list once per process; every LocationRepository used to re-parse it on the UI thread. */
     fun warm(context: Context) {
+        if (warmed) return
+        warmed = true
         val raw = prefs(context).getString("cities_json", null) ?: return
         parse(raw)?.let { if (it.isNotEmpty()) cache = it }
     }
@@ -62,7 +67,11 @@ object CityCatalog {
     /** Fetch the latest cities.json from the server and cache it. Silent on failure. */
     suspend fun refresh(context: Context) = withContext(Dispatchers.IO) {
         runCatching {
-            val body = URL("${ApiConfig.BASE_URL}/data/cities.json").readText()
+            val conn = (URL("${ApiConfig.BASE_URL}/data/cities.json").openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 8_000
+                readTimeout = 8_000
+            }
+            val body = try { conn.inputStream.bufferedReader().use { it.readText() } } finally { conn.disconnect() }
             parse(body)?.takeIf { it.isNotEmpty() }?.let { list ->
                 cache = list
                 prefs(context).edit().putString("cities_json", body).apply()

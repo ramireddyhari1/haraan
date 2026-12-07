@@ -11,6 +11,10 @@ import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
@@ -56,9 +60,22 @@ class LocationRepository(private val context: Context) {
          * instantly from a mock provider, which is why this only ever bites real users.
          * A wrong answer fast beats a spinner that never resolves.
          */
-        const val QUICK_FIX_MS = 6_000L
-        const val GPS_FIX_MS = 12_000L
-        const val GEOCODE_MS = 5_000L
+        /** The whole fix, wi-fi/cell and GPS asked at once, may take at most this long. */
+        const val FIX_BUDGET_MS = 8_000L
+
+        /** Naming the fix (platform geocoder, then Google) may take at most this long in all. */
+        const val NAME_BUDGET_MS = 4_000L
+        const val GEOCODE_MS = 2_500L
+
+        /**
+         * One reading at a time for the whole app. Create Match starts one as it opens and
+         * the location field can ask again before it lands; both now share the same answer
+         * instead of each waking the GPS.
+         */
+        private val lock = Any()
+        private var inFlight: kotlinx.coroutines.Deferred<LocationState>? = null
+        private val readScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
+        private val _reading = kotlinx.coroutines.flow.MutableStateFlow(false)
 
         /**
          * A fix this tight names the right village. Coarser ones (a cell tower, or the
@@ -80,6 +97,9 @@ class LocationRepository(private val context: Context) {
         // Make the cached city list available synchronously for the picker.
         CityCatalog.warm(context)
     }
+
+    /** True while a location reading is under way anywhere in the app. */
+    val reading: kotlinx.coroutines.flow.StateFlow<Boolean> get() = _reading
 
     fun hasPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
@@ -219,31 +239,82 @@ class LocationRepository(private val context: Context) {
         )
     }
 
-    suspend fun detectCurrent(): LocationState {
+    /**
+     * [save] = false reads where the phone is without making it the app's location —
+     * for a match's own pin, which must not overwrite a city the user picked by hand.
+     */
+    suspend fun detectCurrent(save: Boolean = true): LocationState {
         if (!hasPermission()) return LocationState.Denied
         // Ask BEFORE burning twelve seconds on a fix that cannot arrive.
         if (!servicesEnabled()) return LocationState.ServicesOff
 
+        // Join a reading already under way rather than starting a second one.
+        val reading = synchronized(lock) {
+            inFlight?.takeIf { it.isActive } ?: readScope.async { readHere() }.also { mine ->
+                inFlight = mine
+                _reading.value = true
+                mine.invokeOnCompletion {
+                    synchronized(lock) {
+                        if (inFlight === mine) {
+                            inFlight = null
+                            _reading.value = false
+                        }
+                    }
+                }
+            }
+        }
+        val state = runCatching { reading.await() }.getOrElse {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            LocationState.Unavailable
+        }
+        if (save) save(state)
+        return state
+    }
+
+    private fun save(state: LocationState) {
+        val r = state as? LocationState.Resolved ?: return
+        val lat = r.latitude ?: return
+        val lng = r.longitude ?: return
+        prefs.edit()
+            .putString("city", r.city)
+            .putString("district", r.district)
+            .putString("area", r.area)
+            .putString("plusCode", r.plusCode)
+            .putString("lat", lat.toString())
+            .putString("lng", lng.toString())
+            .putString("source", SOURCE_GPS)
+            .apply()
+        addRecent(r.city)
+    }
+
+    /** One reading: the fix, then its name. Never saves; [detectCurrent] decides that. */
+    private suspend fun readHere(): LocationState {
         val loc = currentFix() ?: return LocationState.Unavailable
 
         // Name the coordinates. The platform geocoder first (free, offline-capable on
         // devices that ship a backend), then the web API, and only "Unknown" if both
         // fail — a real fix labelled "Unknown" reads to the user as no fix at all.
-        val address = withTimeoutOrNull(GEOCODE_MS) { geocode(loc.latitude, loc.longitude) }
-        var rawCity = address?.locality ?: address?.subAdminArea ?: ""
-        var district = address?.subAdminArea ?: ""
-        // featureName is often a Google plus code ("92VG+VVG") — never a place name a person
-        // would say, so skip anything that has a '+' in it.
-        var area = listOfNotNull(address?.subLocality, address?.thoroughfare, address?.featureName)
-            .firstOrNull { it.isNotBlank() && '+' !in it && !it.equals(rawCity, ignoreCase = true) }
-            ?: ""
+        // The whole naming step is time-boxed: the fix is what matters, the name is a label.
+        var rawCity = ""
+        var district = ""
+        var area = ""
+        withTimeoutOrNull(NAME_BUDGET_MS) {
+            val address = withTimeoutOrNull(GEOCODE_MS) { geocode(loc.latitude, loc.longitude) }
+            rawCity = address?.locality ?: address?.subAdminArea ?: ""
+            district = address?.subAdminArea ?: ""
+            // featureName is often a Google plus code ("92VG+VVG") — never a place name a person
+            // would say, so skip anything that has a '+' in it.
+            area = listOfNotNull(address?.subLocality, address?.thoroughfare, address?.featureName)
+                .firstOrNull { it.isNotBlank() && '+' !in it && !it.equals(rawCity, ignoreCase = true) }
+                ?: ""
 
-        if (rawCity.isBlank()) {
-            val web = com.haraan.app.ui.util.VenueMap.reverseGeocode(loc.latitude, loc.longitude)
-            if (web != null) {
-                rawCity = web.city.ifBlank { web.district }
-                if (district.isBlank()) district = web.district
-                if (area.isBlank() && '+' !in web.area && !web.area.equals(rawCity, ignoreCase = true)) area = web.area
+            if (rawCity.isBlank()) {
+                val web = com.haraan.app.ui.util.VenueMap.reverseGeocode(loc.latitude, loc.longitude)
+                if (web != null) {
+                    rawCity = web.city.ifBlank { web.district }
+                    if (district.isBlank()) district = web.district
+                    if (area.isBlank() && '+' !in web.area && !web.area.equals(rawCity, ignoreCase = true)) area = web.area
+                }
             }
         }
 
@@ -251,16 +322,6 @@ class LocationRepository(private val context: Context) {
         val city = CityCatalog.normalize(rawCity).ifBlank { "Unknown" }
         val plusCode = PlusCode.localCode(loc.latitude, loc.longitude)
 
-        prefs.edit()
-            .putString("city", city)
-            .putString("district", district)
-            .putString("area", area)
-            .putString("plusCode", plusCode)
-            .putString("lat", loc.latitude.toString())
-            .putString("lng", loc.longitude.toString())
-            .putString("source", SOURCE_GPS)
-            .apply()
-        addRecent(city)
         return LocationState.Resolved(city, district, area, plusCode, loc.latitude, loc.longitude)
     }
 
@@ -304,16 +365,32 @@ class LocationRepository(private val context: Context) {
      * stale last-knowns used only when there is nothing else at all.
      */
     @Suppress("MissingPermission")
-    private suspend fun currentFix(): Location? {
-        val quick = withTimeoutOrNull(QUICK_FIX_MS) { fusedCurrent(Priority.PRIORITY_BALANCED_POWER_ACCURACY) }
-        if (quick != null && quick.isTight()) return quick
+    private suspend fun currentFix(): Location? = kotlinx.coroutines.coroutineScope {
+        // A tight fix from the last two minutes is where the phone is now: use it at once.
+        val last = withTimeoutOrNull(1_500L) { fusedLast() }
+        if (last != null && last.isTight()) return@coroutineScope last
 
+        // Wi-fi/cell and GPS asked at the SAME time (they used to wait for each other,
+        // up to 6 s + 12 s). The first tight answer wins; otherwise the best we have
+        // when both are done or the budget runs out.
+        val got = java.util.concurrent.CopyOnWriteArrayList<Location>()
+        val tight = kotlinx.coroutines.CompletableDeferred<Location?>()
         // HIGH_ACCURACY needs FINE; under "Approximate" Android still answers, coarsely.
-        val gps = withTimeoutOrNull(GPS_FIX_MS) { fusedCurrent(Priority.PRIORITY_HIGH_ACCURACY) }
-        if (gps != null && gps.isTight()) return gps
+        val asks = listOf(Priority.PRIORITY_BALANCED_POWER_ACCURACY, Priority.PRIORITY_HIGH_ACCURACY).map { priority ->
+            launch {
+                val fix = fusedCurrent(priority) ?: return@launch
+                got += fix
+                if (fix.isTight()) tight.complete(fix)
+            }
+        }
+        val allDone = launch { asks.forEach { it.join() }; tight.complete(null) }
+        val winner = withTimeoutOrNull(FIX_BUDGET_MS) { tight.await() }
+        asks.forEach { it.cancel() }
+        allDone.cancel()
+        if (winner != null) return@coroutineScope winner
 
-        val candidates = listOfNotNull(quick, gps, fusedLast(), legacyLast())
-        return candidates.filter { it.isFresh() }.minByOrNull { it.accuracyOrWorst() }
+        val candidates = got.toList() + listOfNotNull(last, legacyLast())
+        candidates.filter { it.isFresh() }.minByOrNull { it.accuracyOrWorst() }
             ?: candidates.maxByOrNull { it.elapsedRealtimeNanos }
     }
 
@@ -380,8 +457,11 @@ class LocationRepository(private val context: Context) {
                 })
             }
         } else {
-            @Suppress("DEPRECATION")
-            Geocoder(context).getFromLocation(lat, lng, 1)?.firstOrNull()
+            // Blocking network I/O: never on the caller's (often the UI) thread.
+            withContext(Dispatchers.IO) {
+                @Suppress("DEPRECATION")
+                Geocoder(context).getFromLocation(lat, lng, 1)?.firstOrNull()
+            }
         }
     } catch (e: Exception) {
         null

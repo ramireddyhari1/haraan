@@ -99,7 +99,7 @@ object VenueMap {
             .build()
             .toString()
         runCatching {
-            val json = JSONObject(URL(url).readText())
+            val json = JSONObject(readUrl(url))
             if (json.optString("status") != "OK") return@runCatching null
             val loc = json.getJSONArray("results")
                 .getJSONObject(0)
@@ -122,6 +122,22 @@ object VenueMap {
      * user is shown "Unknown" — a fix that looks like no fix. Same key and endpoint as
      * [geocode], just the reverse direction.
      */
+    /**
+     * GET with a time limit. `URL.readText()` has none, so on a weak connection a geocode
+     * could hold "Getting location…" on screen for minutes.
+     */
+    private fun readUrl(url: String): String {
+        val conn = (URL(url).openConnection() as java.net.HttpURLConnection).apply {
+            connectTimeout = 4_000
+            readTimeout = 4_000
+        }
+        return try {
+            conn.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     suspend fun reverseGeocode(lat: Double, lng: Double): Place? = withContext(Dispatchers.IO) {
         if (!hasKey) return@withContext null
         val url = Uri.parse("https://maps.googleapis.com/maps/api/geocode/json").buildUpon()
@@ -130,7 +146,7 @@ object VenueMap {
             .build()
             .toString()
         runCatching {
-            val json = JSONObject(URL(url).readText())
+            val json = JSONObject(readUrl(url))
             if (json.optString("status") != "OK") return@runCatching null
             val results = json.getJSONArray("results")
             if (results.length() == 0) return@runCatching null

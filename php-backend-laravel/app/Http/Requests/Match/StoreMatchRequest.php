@@ -96,6 +96,12 @@ final class StoreMatchRequest extends FormRequest
 
             // Squads: list of names, or {id, name} objects for registered players.
             'squadA'         => ['nullable', 'array'],
+            // Bench / substitutes per side. Kept apart from the squads so nothing that
+            // counts players (Ranked rules, XP, the scorer) treats them as playing.
+            'benchA'         => ['nullable', 'array', 'max:15'],
+            'benchA.*'       => ['nullable'],
+            'benchB'         => ['nullable', 'array', 'max:15'],
+            'benchB.*'       => ['nullable'],
             'squadA.*'       => ['nullable'],
             'squadB'         => ['nullable', 'array'],
             'squadB.*'       => ['nullable'],

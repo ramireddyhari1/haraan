@@ -7,6 +7,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
@@ -19,6 +20,22 @@ import com.haraan.app.ui.main.SupportChatScreen
 import com.haraan.app.ui.main.VenueDetailScreen
 import com.haraan.app.ui.matches.MatchDetailsScreen
 import com.haraan.app.ui.matches.ScoringScreen
+
+/**
+ * Pops [entry] only while it is still the top of the stack, and never the root.
+ *
+ * NavDisplay throws "NavDisplay backstack cannot be empty" if the list ever empties.
+ * A screen stays composed (and its close button stays clickable) while it animates out,
+ * so a double tap on a close/back button — or a screen calling onClose twice — used to
+ * run removeLastOrNull() a second time and pop Main, crashing the app (Play 1.0.92).
+ * Tying the pop to the entry also stops a stale second tap from closing the screen below.
+ * Returns true if it popped.
+ */
+internal fun MutableList<NavKey>.popEntry(entry: NavKey): Boolean {
+  if (size <= 1 || lastOrNull() != entry) return false
+  removeAt(lastIndex)
+  return true
+}
 
 @Composable
 fun MainNavigation() {
@@ -57,7 +74,7 @@ fun MainNavigation() {
 
   NavDisplay(
     backStack = backStack,
-    onBack = { backStack.removeLastOrNull() },
+    onBack = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
     entryProvider =
       entryProvider {
         entry<Main> {
@@ -67,7 +84,7 @@ fun MainNavigation() {
           val ctx = LocalContext.current
           EventDetailScreen(
             event = event,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { backStack.popEntry(event) },
             // Checkout requires a real account. Guests (and "skipped" browsers) are
             // sent through the login wall first, then continue to the same order.
             onCheckout = { order ->
@@ -83,7 +100,7 @@ fun MainNavigation() {
           val ctx = LocalContext.current
           com.haraan.app.ui.LoginRoute(
             // Cancel / "Skip" → abandon checkout, back to the event (no order).
-            onSkipClick = { backStack.removeLastOrNull() },
+            onSkipClick = { backStack.popEntry(gate) },
             // Signed in → persist the session, then drop the login screen and
             // continue to the pending order (OrderSummary reads the saved token).
             onLoginSuccess = { token ->
@@ -93,18 +110,16 @@ fun MainNavigation() {
               // (adoptExistingSessionIfNeeded) rather than here: this is the checkout
               // login wall, and blocking a ticket purchase on a profile fetch that only
               // the account switcher needs would be the wrong trade.
-              backStack.removeLastOrNull()
-              backStack.add(gate.pendingOrder)
+              if (backStack.popEntry(gate)) backStack.add(gate.pendingOrder)
             }
           )
         }
         entry<OrderSummary> { order ->
           OrderSummaryScreen(
             order = order,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { backStack.popEntry(order) },
             onRequireSignIn = {
-              backStack.removeLastOrNull()
-              backStack.add(LoginGate(order))
+              if (backStack.popEntry(order)) backStack.add(LoginGate(order))
             }
           )
         }
@@ -113,59 +128,59 @@ fun MainNavigation() {
             matchId = match.id,
             joinCode = match.code,
             onOpenScorer = { backStack.add(Scoring(match.id, match.code)) },
-            onBack = { backStack.removeLastOrNull() }
+            onBack = { backStack.popEntry(match) }
           )
         }
         entry<TournamentDetails> { t ->
           com.haraan.app.ui.tournaments.TournamentDetailScreen(
             tournamentId = t.id,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { backStack.popEntry(t) },
           )
         }
         entry<Scoring> { s ->
-          ScoringScreen(matchId = s.id, code = s.code, onBack = { backStack.removeLastOrNull() })
+          ScoringScreen(matchId = s.id, code = s.code, onBack = { backStack.popEntry(s) })
         }
         entry<SupportChat> {
           val ctx = LocalContext.current
           SupportChatScreen(
             token = TokenStore.getToken(ctx) ?: "",
-            onClose = { backStack.removeLastOrNull() }
+            onClose = { backStack.popEntry(SupportChat) }
           )
         }
         entry<VenueDetail> { venue ->
           VenueDetailScreen(
             venue = venue,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { backStack.popEntry(venue) },
             onOpenPriceChart = { backStack.add(PriceChart(venue.id)) }
           )
         }
         entry<PriceChart> { pc ->
-          PriceChartScreen(venueId = pc.venueId, onBack = { backStack.removeLastOrNull() })
+          PriceChartScreen(venueId = pc.venueId, onBack = { backStack.popEntry(pc) })
         }
         entry<Membership> {
           com.haraan.app.ui.membership.MembershipScreen(
-            onClose = { backStack.removeLastOrNull() },
+            onClose = { backStack.popEntry(Membership) },
             onSignIn = { backStack.add(MembershipSignIn) },
           )
         }
         entry<MatchRewardsKey> { key ->
           com.haraan.app.ui.rewards.PostMatchRewardsScreen(
             matchId = key.matchId,
-            onClose = { backStack.removeLastOrNull() },
+            onClose = { backStack.popEntry(key) },
           )
         }
         entry<InsightSportsPicker> {
-          com.haraan.app.ui.membership.InsightSportsScreen(onClose = { backStack.removeLastOrNull() })
+          com.haraan.app.ui.membership.InsightSportsScreen(onClose = { backStack.popEntry(InsightSportsPicker) })
         }
         entry<MembershipSignIn> {
           val ctx = LocalContext.current
           com.haraan.app.ui.LoginRoute(
-            onSkipClick = { backStack.removeLastOrNull() },
+            onSkipClick = { backStack.popEntry(MembershipSignIn) },
             onLoginSuccess = { token ->
               TokenStore.saveToken(ctx, token)
               com.haraan.app.push.PushRegistrar.syncToken(ctx)
               // Back to the plans, which reload as the signed-in member.
-              backStack.removeLastOrNull()
+              backStack.popEntry(MembershipSignIn)
             }
           )
         }

@@ -87,7 +87,8 @@ class SavedTeamRepository(
             .put("name", m.name)
             .put("isGuest", m.isGuest)
             .put("isCaptain", m.isCaptain)
-            .put("isViceCaptain", m.isViceCaptain))
+            .put("isViceCaptain", m.isViceCaptain)
+            .put("isBench", m.isBench))
         }
       })
     val c = open(if (id == null) "/api/teams" else "/api/teams/$id", "POST", token)
@@ -160,6 +161,9 @@ class SavedTeamRepository(
             isGuest = guest,
             isCaptain = m.optBoolean("isCaptain", false),
             isViceCaptain = m.optBoolean("isViceCaptain", false),
+            isBench = m.optBoolean("isBench", false),
+            playerAvatarCut = m.optString("playerAvatarCut", "").takeIf { it != "null" }.orEmpty(),
+            memberBadge = m.optString("memberBadge", "").takeIf { it.isNotBlank() && it != "null" },
           ),
         )
       }

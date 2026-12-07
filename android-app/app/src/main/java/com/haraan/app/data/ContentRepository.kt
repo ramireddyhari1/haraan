@@ -119,7 +119,7 @@ class ContentRepository {
 
     /** Curated home feed grouped by section (for_you / trending). Empty on failure. */
     suspend fun getFeed(): Map<String, List<FeedCard>> = withContext(Dispatchers.IO) {
-        val body = URL("${ApiConfig.BASE_URL}/api/home/feed").readText()
+        val body = URL("${ApiConfig.BASE_URL}/api/home/feed").readTextTimed()
         val root = JSONObject(body)
         listOf("for_you", "trending").associateWith { section ->
             val arr = root.optJSONArray(section) ?: JSONArray()
