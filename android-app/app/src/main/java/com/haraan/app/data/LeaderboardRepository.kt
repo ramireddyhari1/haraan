@@ -23,6 +23,11 @@ data class LeaderboardRow(
   val state: String?,
   val xp: Int,
   val matches: Int,
+  /** Cricket bat/ball boards only (`board=batting|bowling`); zero on the XP board. */
+  val runs: Int = 0,
+  val balls: Int = 0,
+  val wickets: Int = 0,
+  val runsConceded: Int = 0,
 )
 
 /**
@@ -47,6 +52,8 @@ class LeaderboardRepository(
     location: String?,
     limit: Int = 50,
     sport: String? = null,
+    /** "batting" | "bowling" for the cricket bat/ball boards; null = the XP board. */
+    board: String? = null,
   ): List<LeaderboardRow> =
     withContext(Dispatchers.IO) {
       try {
@@ -57,6 +64,7 @@ class LeaderboardRepository(
         if (!sport.isNullOrBlank() && !sport.equals("All", ignoreCase = true)) {
           q.append("&sport=").append(URLEncoder.encode(sport.lowercase(), "UTF-8"))
         }
+        if (!board.isNullOrBlank()) q.append("&board=").append(board)
         val connection = (URL("${baseUrl.trimEnd('/')}/api/leaderboards/$scope$q").openConnection() as HttpURLConnection).apply {
           requestMethod = "GET"
           connectTimeout = 15000
@@ -82,6 +90,10 @@ class LeaderboardRepository(
             state = o.optString("state", null)?.takeIf { it.isNotBlank() && it != "null" },
             xp = o.optInt("xp", 0),
             matches = o.optInt("matches", 0),
+            runs = o.optInt("runs", 0),
+            balls = o.optInt("balls", 0),
+            wickets = o.optInt("wickets", 0),
+            runsConceded = o.optInt("runs_conceded", 0),
           )
         }
       } catch (_: Exception) {

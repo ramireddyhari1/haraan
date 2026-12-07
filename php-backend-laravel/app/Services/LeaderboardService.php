@@ -73,6 +73,74 @@ final class LeaderboardService
     }
 
     /**
+     * Monthly CRICKET board by bat or by ball, for the bat/ball switch on the District and
+     * State tabs. Read from player_match_stats (the per-match figures the scorecard
+     * already settles), for public finished matches of the month, registered located
+     * players only, the same as the XP board.
+     *
+     *   batting: most runs, then fewer balls faced
+     *   bowling: most wickets, then fewer runs conceded
+     *
+     * @param  'batting'|'bowling'  $board
+     * @param  'india'|'state'|'district'  $scope
+     * @return list<array<string, mixed>>
+     */
+    public function cricketStat(
+        string $board,
+        string $scope,
+        ?string $month = null,
+        ?string $location = null,
+        int $limit = 100,
+    ): array {
+        $month = $month ?: Carbon::now()->format('Y-m');
+        $from = Carbon::parse($month . '-01')->startOfMonth();
+        $to = $from->copy()->endOfMonth();
+
+        $query = DB::table('player_match_stats as s')
+            ->join('live_matches as m', 'm.id', '=', 's.match_id')
+            ->join('users as u', 'u.player_id', '=', 's.player_id')
+            ->where('s.sport', 'cricket')
+            ->where('s.played', true)
+            ->where('m.is_private', false)
+            ->whereNotNull('m.completed_at')
+            ->whereBetween('m.completed_at', [$from->toDateTimeString(), $to->toDateTimeString()])
+            ->where('u.is_guest', false)
+            ->whereNotNull('u.district')
+            ->whereNotNull('u.state');
+
+        if ($scope === 'state' && $location !== null) {
+            $query->where('u.state', $location);
+        } elseif ($scope === 'district' && $location !== null) {
+            $query->where('u.district', $location);
+        }
+
+        $query->groupBy('s.player_id', 'u.name', 'u.avatar', 'u.player_avatar', 'u.district', 'u.state')
+            ->selectRaw('s.player_id, u.name, u.avatar, u.player_avatar, u.district, u.state, '
+                . 'SUM(s.runs) as runs, SUM(s.balls) as balls, SUM(s.wickets) as wickets, '
+                . 'SUM(s.runs_conceded) as runs_conceded, COUNT(DISTINCT s.match_id) as matches');
+
+        if ($board === 'bowling') {
+            $query->havingRaw('SUM(s.wickets) > 0')
+                ->orderByDesc('wickets')->orderBy('runs_conceded');
+        } else {
+            $query->havingRaw('SUM(s.runs) > 0')
+                ->orderByDesc('runs')->orderBy('balls');
+        }
+        $rows = $query->orderBy('u.name')->limit($limit)->get();
+
+        $out = $this->ranked($rows, $board === 'bowling' ? 'wickets' : 'runs');
+        foreach ($rows->values() as $i => $r) {
+            $out[$i]['board'] = $board;
+            $out[$i]['runs'] = (int) $r->runs;
+            $out[$i]['balls'] = (int) $r->balls;
+            $out[$i]['wickets'] = (int) $r->wickets;
+            $out[$i]['runs_conceded'] = (int) $r->runs_conceded;
+        }
+
+        return $out;
+    }
+
+    /**
      * All-Time Hall of Fame — pre-aggregated ranked XP across all seasons.
      *
      * @return list<array<string, mixed>>

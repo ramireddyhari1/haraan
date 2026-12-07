@@ -5302,6 +5302,10 @@ private fun CrexMatchesScreen(
   var selectedTab by remember { mutableStateOf(0) }
   // District/State rank one sport at a time: with "All" picked on the feeds they show cricket.
   val boardSport = if (selectedSport == "All") "cricket" else selectedSport
+  // Cricket boards only: "xp" (the ranking), "batting" or "bowling" - the bat/ball switch
+  // floating at the bottom right of the District and State tabs.
+  var cricketBoard by remember { mutableStateOf("xp") }
+  val boardKind = if (boardSport.equals("cricket", ignoreCase = true)) cricketBoard else "xp"
   // Alerts open as a sheet over the board, the same one the header bell used.
   var showAlerts by remember { mutableStateOf(false) }
   // Player-to-player DMs. `showChatList` is the destination; `openThread` is the one
@@ -6184,6 +6188,7 @@ private fun CrexMatchesScreen(
               onPlayerClick = { selectedLeaderboardPlayer = it },
               sport = boardSport,
               refreshKey = boardRefreshKey,
+              board = boardKind,
             )
           }
         } else if (selectedTab == 4) {
@@ -6195,6 +6200,7 @@ private fun CrexMatchesScreen(
               onPlayerClick = { selectedLeaderboardPlayer = it },
               sport = boardSport,
               refreshKey = boardRefreshKey,
+              board = boardKind,
             )
           }
         }
@@ -6203,6 +6209,19 @@ private fun CrexMatchesScreen(
         item(key = "made-with-love") { MadeWithLoveMark() }
       }
       }
+      }
+
+      // Bat / ball: switch the cricket boards between the XP ranking, top batters and
+      // top bowlers. Tapping the lit one goes back to XP.
+      if ((selectedTab == 3 || selectedTab == 4) && boardSport.equals("cricket", ignoreCase = true)) {
+        BatBallSwitch(
+          selected = cricketBoard,
+          onSelect = { cricketBoard = if (cricketBoard == it) "xp" else it },
+          modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .navigationBarsPadding()
+            .padding(end = 16.dp, bottom = 92.dp),
+        )
       }
 
       // Chat is a bottom-bar destination, so its list renders INSIDE the scaffold body:
@@ -9681,6 +9700,59 @@ private fun DistrictLeader(
   }
 }
 
+/**
+ * Bat / ball, floating at the bottom right of the cricket boards: the XP ranking becomes
+ * the month's top batters (bat) or top bowlers (ball). The lit one is the board on screen;
+ * tapping it again goes back to XP.
+ */
+@Composable
+private fun BatBallSwitch(selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
+  val blue = Color(0xFF2563EB)
+  Row(
+    modifier
+      .premiumCardShadow(radius = 28.dp, ambient = 18.dp, contact = 3.dp)
+      .clip(RoundedCornerShape(28.dp))
+      .background(Color.White)
+      .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(28.dp))
+      .padding(5.dp),
+    horizontalArrangement = Arrangement.spacedBy(4.dp),
+  ) {
+    listOf("batting", "bowling").forEach { kind ->
+      val on = selected == kind
+      Box(
+        Modifier
+          .size(46.dp)
+          .clip(CircleShape)
+          .background(if (on) blue else Color.Transparent)
+          .clickable { onSelect(kind) }
+          .semantics { contentDescription = if (kind == "batting") "Top batters" else "Top bowlers" },
+        contentAlignment = Alignment.Center,
+      ) {
+        val ink = if (on) Color.White else Color(0xFF0F172A)
+        if (kind == "batting") {
+          Icon(Icons.Filled.SportsCricket, contentDescription = null, tint = ink, modifier = Modifier.size(24.dp))
+        } else {
+          // A drawn ball with its seam - not an emoji.
+          androidx.compose.foundation.Canvas(Modifier.size(22.dp)) {
+            val r = size.minDimension / 2f
+            drawCircle(if (on) Color.White else Color(0xFFDC2626), radius = r)
+            val seam = if (on) blue else Color.White
+            val w = r * 0.13f
+            drawArc(seam, startAngle = -60f, sweepAngle = 120f, useCenter = false,
+              topLeft = androidx.compose.ui.geometry.Offset(center.x - r * 2.15f, center.y - r * 1.1f),
+              size = androidx.compose.ui.geometry.Size(r * 2.2f, r * 2.2f),
+              style = androidx.compose.ui.graphics.drawscope.Stroke(width = w))
+            drawArc(seam, startAngle = 120f, sweepAngle = 120f, useCenter = false,
+              topLeft = androidx.compose.ui.geometry.Offset(center.x - r * 0.05f, center.y - r * 1.1f),
+              size = androidx.compose.ui.geometry.Size(r * 2.2f, r * 2.2f),
+              style = androidx.compose.ui.graphics.drawscope.Stroke(width = w))
+          }
+        }
+      }
+    }
+  }
+}
+
 @Composable
 private fun CrexLeaderboardSection(
   isStateBoard: Boolean,
@@ -9690,6 +9762,8 @@ private fun CrexLeaderboardSection(
   sport: String = "All",
   /** Bumped by the board's pull-to-refresh to re-fetch the ranking. */
   refreshKey: Int = 0,
+  /** "xp" | "batting" | "bowling" (the last two cricket only). */
+  board: String = "xp",
 ) {
   val categories = listOf("Batters", "Bowlers", "All-rounders")
   var selectedCategoryIndex by remember { mutableStateOf(0) }
@@ -9705,7 +9779,7 @@ private fun CrexLeaderboardSection(
   AutoRefresh(intervalMs = 0L) { boardTick++ }
   // True when the board on screen is DemoLeaderboard's (debug builds only).
   var showingDemo by remember { mutableStateOf(false) }
-  val realPlayers by produceState<List<LeaderboardPlayer>?>(null, location, isStateBoard, boardTick, sport, refreshKey) {
+  val realPlayers by produceState<List<LeaderboardPlayer>?>(null, location, isStateBoard, boardTick, sport, refreshKey, board) {
     val demo = com.haraan.app.data.DemoLeaderboard
     // District tab = every player in the viewer's STATE (location), each row naming their
     // district; State tab = every player in India, each row naming their state.
@@ -9714,16 +9788,27 @@ private fun CrexLeaderboardSection(
       null
     } else {
       val real = if (needsLocation && location.isNullOrBlank()) emptyList()
-        else leaderboardRepo.fetchBoard(if (isStateBoard) "india" else "state", location, sport = sport)
-      showingDemo = real.isEmpty() && demo.enabled
+        else leaderboardRepo.fetchBoard(
+          if (isStateBoard) "india" else "state", location, sport = sport,
+          board = board.takeIf { it == "batting" || it == "bowling" },
+        )
+      showingDemo = real.isEmpty() && demo.enabled && board == "xp"
       (if (showingDemo) demo.board(isStateBoard, location) else real)
         .map { row ->
           LeaderboardPlayer(
             name = row.name,
             // District tab: the player's district. State tab: the player's state.
             team = (if (isStateBoard) row.state else row.district).orEmpty(),
-            primaryStat = "${row.xp} XP",
-            secondaryStat = if (row.matches > 0) "${row.matches} matches" else "",
+            primaryStat = when (board) {
+              "batting" -> "${row.runs} runs"
+              "bowling" -> "${row.wickets} ${if (row.wickets == 1) "wkt" else "wkts"}"
+              else -> "${row.xp} XP"
+            },
+            secondaryStat = when (board) {
+              "batting" -> "${row.balls} balls · ${row.matches} ${if (row.matches == 1) "match" else "matches"}"
+              "bowling" -> "${row.runsConceded} runs · ${row.matches} ${if (row.matches == 1) "match" else "matches"}"
+              else -> if (row.matches > 0) "${row.matches} matches" else ""
+            },
             rank = row.rank,
             // The board shows the AI player avatar, never the profile photo; initials until
             // the player has made one.
@@ -9801,10 +9886,15 @@ private fun CrexLeaderboardSection(
     val remainingPlayers = players.filter { it.rank > 3 }.sortedBy { it.rank }
 
     if (topThree.isNotEmpty()) {
-      val title = when {
+      val place = when {
         isStateBoard -> "All states"
         !location.isNullOrBlank() -> "All districts · $location"
         else -> "All districts"
+      }
+      val title = when (board) {
+        "batting" -> "Top batters · $place"
+        "bowling" -> "Top bowlers · $place"
+        else -> place
       }
       val subtitle = "${players.size} ranked ${if (players.size == 1) "player" else "players"}" +
         if (showingDemo) " · demo data" else ""
