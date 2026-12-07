@@ -862,7 +862,6 @@ class LiveMatchController extends Controller
 
             // What the board has always shown, and what a written line is expanded FROM.
             $shorthand = trim(($bowler !== '' ? "$bowler to " : '') . ($striker !== '' ? "$striker, " : '') . $outcome);
-            $written = trim((string) ($act->commentary ?? ''));
 
             $overNo = intdiv($legalBalls, 6);
             $ballInOver = ($legalBalls % 6) + 1;
@@ -876,14 +875,13 @@ class LiveMatchController extends Controller
             $outBatter = $outIsStriker ? $striker : $nonStriker;
             $outBatterId = $outIsStriker ? $strikerId : $nonStrikerId;
 
-            // The commentator's sentence: Gemini's stored line, or a pre-written one from the
-            // /control phrase bank, depending on the mode set there. The shorthand still rides
-            // along below, so a client that wants the terse feed never re-derives it.
+            // The commentator's sentence, from the /control phrase bank (no AI). The shorthand
+            // still rides along below, so a client that wants the terse feed never re-derives it.
             $fielderName = '';
             if ($wicket && ! empty($p['fielder_id'])) {
                 $fielderName = $this->resolvePlayerName($match, $p['fielder_id']);
             }
-            $spoken = \App\Services\TemplateCommentary::choose($written, $shorthand, [
+            $spoken = \App\Services\TemplateCommentary::choose($shorthand, [
                 'type' => $type,
                 'runs' => $runsOffBat,
                 'extras' => $extras,

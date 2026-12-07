@@ -7,74 +7,39 @@ namespace App\Services;
 use App\Support\PlatformRules;
 
 /**
- * Ball-by-ball commentary WITHOUT AI: a commentator's sentence picked from a phrase bank
- * and filled with the names from the delivery.
+ * Ball-by-ball commentary: a commentator's sentence picked from a phrase bank and filled
+ * with the names from the delivery. No AI is involved — it replaced the Gemini writer.
  *
  *   "{bowler} delivers and {batter} launches it over the boundary for a glorious six for {team}."
  *
  * The banks live in /control → GameHub → Commentary rules (one line per row), so the words
  * can be changed without a release. Built-in defaults below are what an empty field means.
  *
- * Why it exists beside the Gemini writer: it is free, instant, works with no key, and can't
- * invent a fact — every word that isn't in the bank comes from the scorer's own taps.
+ * Free, instant, needs no key, and can't invent a fact: every word that isn't in the bank
+ * comes from the scorer's own taps.
  *
  * Picking is deterministic per ball (seeded by the action id), so a refresh never rewrites
  * the line under the reader and two people watching see the same sentence.
  */
 final class TemplateCommentary
 {
-    /** Only the template writer; Gemini is never called. */
-    public const MODE_PHRASES = 'phrases';
-
-    /** Gemini's line when it wrote one, otherwise the template line. */
-    public const MODE_AI_THEN_PHRASES = 'ai_then_phrases';
-
-    /** Gemini's line when it wrote one, otherwise the scorer's terse shorthand (the old way). */
-    public const MODE_AI_ONLY = 'ai_only';
-
-    public const MODES = [
-        self::MODE_PHRASES => 'Pre-written lines only (no AI)',
-        self::MODE_AI_THEN_PHRASES => 'AI, with pre-written lines when AI has none',
-        self::MODE_AI_ONLY => 'AI only (plain scoring text when AI has none)',
-    ];
-
     /** Phrase bank keys, in the order /control shows them. */
     public const BANKS = [
-        'dot', 'single', 'runs', 'four', 'six', 'wide', 'noball', 'byes',
-        'bowled', 'caught', 'lbw', 'runout', 'stumped', 'other_out',
+        'dot', 'single', 'runs', 'four', 'six', 'wide', 'noball', 'noball_runs', 'byes', 'legbyes',
+        'bowled', 'caught', 'caught_bowled', 'lbw', 'runout', 'stumped', 'other_out',
+        'retired_hurt', 'retired_out',
     ];
 
-    public static function mode(): string
-    {
-        $mode = (string) PlatformRules::get('text_commentary.mode');
-
-        return array_key_exists($mode, self::MODES) ? $mode : self::MODE_AI_THEN_PHRASES;
-    }
-
-    /** May the Gemini writer be called for a new ball at all? */
-    public static function aiAllowed(): bool
-    {
-        return self::mode() !== self::MODE_PHRASES;
-    }
-
     /**
-     * The line a ball shows, given what is stored for it.
+     * The line a ball shows: a pre-written sentence, or the scorer's shorthand when no line in
+     * the bank fits (a name the scorer didn't record, or an empty bank).
      *
-     * @param  string  $aiLine  Gemini's stored line ('' when none)
      * @param  string  $shorthand  the scorer's terse line, always available
      * @param  array<string, mixed>  $facts  see {@see self::line()}
      * @param  list<string>  $recent  lines shown on the last few balls, not to be repeated
      */
-    public static function choose(string $aiLine, string $shorthand, array $facts, array $recent = []): string
+    public static function choose(string $shorthand, array $facts, array $recent = []): string
     {
-        $mode = self::mode();
-        if ($mode !== self::MODE_PHRASES && $aiLine !== '') {
-            return $aiLine;
-        }
-        if ($mode === self::MODE_AI_ONLY) {
-            return $shorthand;
-        }
-
         return self::line($facts, $recent) ?? $shorthand;
     }
 
@@ -100,7 +65,10 @@ final class TemplateCommentary
             '{bowler}' => trim((string) ($facts['bowler'] ?? '')),
             '{fielder}' => trim((string) ($facts['fielder'] ?? '')),
             '{team}' => trim((string) ($facts['team'] ?? '')),
-            '{runs}' => (string) max(0, (int) ($facts['runs'] ?? 0) + (int) ($facts['extras'] ?? 0)),
+            // A no ball hit for runs talks about the runs off the bat ("smashes it for six");
+            // everywhere else {runs} is what the ball added to the total.
+            '{runs}' => (string) max(0, (int) ($facts['runs'] ?? 0)
+                + ($bank === 'noball_runs' ? 0 : (int) ($facts['extras'] ?? 0))),
         ];
 
         // Only lines whose every blank can be filled: a sentence with "{fielder}" left in it,
@@ -166,18 +134,32 @@ final class TemplateCommentary
                 default => 'runs',
             },
             'wide' => 'wide',
-            'noball' => 'noball',
-            'bye', 'legbye' => 'byes',
+            'noball' => $runs > 0 ? 'noball_runs' : 'noball',
+            'bye' => 'byes',
+            'legbye' => 'legbyes',
             'wicket' => match ((string) ($facts['how'] ?? '')) {
                 'bowled' => 'bowled',
-                'caught' => 'caught',
+                // The bowler took the catch: "Kumar takes the catch. Kumar gets the wicket!"
+                // reads like a typo, so a caught-and-bowled has lines of its own.
+                'caught' => self::sameName($facts['fielder'] ?? '', $facts['bowler'] ?? '') ? 'caught_bowled' : 'caught',
                 'lbw' => 'lbw',
                 'runout' => 'runout',
                 'stumped' => 'stumped',
+                // Retired hurt is NOT out — the batter can come back — so it never gets an
+                // "OUT!" line; retired out is out but no bowler's wicket.
+                'retiredhurt' => 'retired_hurt',
+                'retired', 'retiredout' => 'retired_out',
                 default => 'other_out',
             },
             default => null,
         };
+    }
+
+    private static function sameName(mixed $a, mixed $b): bool
+    {
+        $a = mb_strtolower(trim((string) $a));
+
+        return $a !== '' && $a === mb_strtolower(trim((string) $b));
     }
 
     /** @return list<string> the bank's lines, from /control or the built-in default */
@@ -250,9 +232,15 @@ final class TemplateCommentary
         'noball' => "No ball! {bowler} oversteps, and {team} get a free hit.\n"
             ."{bowler} has overstepped. No ball, and an extra to {team}.\n"
             ."That's a no ball from {bowler}. Free hit coming up for {batter}!",
-        'byes' => "It beats everyone and they run through for {runs}. Extras to {team}.\n"
-            ."Past the keeper, and the batters steal {runs}.\n"
-            ."Off the pads and away, {team} pick up {runs} more.",
+        'noball_runs' => "No ball from {bowler}, and {batter} cashes in for {runs}! Free hit to come.\n"
+            ."{bowler} oversteps and {batter} makes it count, {runs} off the bat plus the no ball for {team}.\n"
+            ."Called no ball, and {batter} adds {runs} off the bat as well.",
+        'byes' => "It beats everyone, keeper included, and they run through for {runs}. Byes to {team}.\n"
+            ."Past the keeper, and the batters steal {runs} byes.\n"
+            ."Nobody gets a glove on it, {runs} byes to {team}.",
+        'legbyes' => "Off the pads and away, {team} pick up {runs} leg bye.\n"
+            ."{bowler} hits the pad, and they scamper through for {runs} leg bye.\n"
+            ."Deflected off the body, {runs} leg bye added to the total.",
         'bowled' => "BOWLED! {bowler} knocks the stumps over and {batter} has to walk back!\n"
             ."Clean bowled! {batter} misses and {bowler} hits the timber.\n"
             ."Through the gate! {bowler} sneaks one past {batter} and the bails go flying.\n"
@@ -262,6 +250,9 @@ final class TemplateCommentary
             ."{bowler} strikes! {batter} edges it and {fielder} makes no mistake.\n"
             ."In the air... and taken by {fielder}! {batter} has to go, a big wicket for {bowler}.\n"
             ."OUT! {batter} is caught, and {bowler} celebrates the breakthrough.",
+        'caught_bowled' => "Caught and bowled! {bowler} holds on to the return catch, and {batter} is gone.\n"
+            ."{batter} hits it straight back and {bowler} takes a sharp return catch!\n"
+            ."Back to the bowler! {bowler} pouches it, {batter} has to walk.",
         'lbw' => "Plumb in front! {bowler} traps {batter} LBW.\n"
             ."Big appeal... and given! {batter} is out leg before to {bowler}.\n"
             ."{bowler} hits the pads and the finger goes up. {batter} is LBW.",
@@ -272,7 +263,12 @@ final class TemplateCommentary
             ."Lightning quick from {fielder}! {batter} is stumped off {bowler}.\n"
             ."{batter} is out of the crease and {fielder} whips the bails off. Stumped!",
         'other_out' => "OUT! {batter} has to go, and {team} lose a wicket.\n"
-            ."That's a wicket! {batter} walks back, and {bowler} is pumped.\n"
+            ."That's a wicket! {batter} walks back to the pavilion.\n"
             ."{batter} is out. {team} need someone to steady things now.",
+        'retired_hurt' => "{batter} retires hurt and walks off. {team} will hope to see {batter} back later.\n"
+            ."Not out, but {batter} has to leave the field, retired hurt.\n"
+            ."A blow for {team}, {batter} retires hurt.",
+        'retired_out' => "{batter} retires out, and {team} send in a new batter.\n"
+            ."{batter} walks off, retired out.",
     ];
 }

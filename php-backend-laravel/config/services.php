@@ -218,9 +218,8 @@ return [
 
     // Google Cloud Translation API (server-side key — never shipped to the app; the
     // app calls /api/translate which proxies to Google with this key).
-    // Gemini, used to write the ball-by-ball commentary line (App\Services\CricketCommentary).
-    // Server-side only — never shipped in the APK. With no key the board keeps the
-    // template commentary it has always had, so this is safe to leave unset.
+    // Gemini, for the Insights tab's written reads and other AI features. Server-side only —
+    // never shipped in the APK. Ball-by-ball commentary does not use it.
     // Vertex AI ("Agent Platform API"). Preferred over the AI Studio key: it bills to
     // Cloud, which is where this project's credits are, and Vertex does not use prompts
     // to train Google's models. Path may be relative to the app root.
