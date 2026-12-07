@@ -121,6 +121,12 @@ fun LoginRoute(
     onSkipClick: () -> Unit = {},
     onLoginSuccess: (String) -> Unit = {},
     modifier: Modifier = Modifier,
+    // "Add account" reuses this screen over a running session: the corner button cancels
+    // rather than entering guest mode, and Google must offer EVERY account on the phone —
+    // the quiet first pass only lists accounts already signed in here, i.e. the one the
+    // user is trying to add a second account beside.
+    skipLabel: String = "Skip",
+    pickAnyGoogleAccount: Boolean = false,
     viewModel: LoginViewModel = viewModel()
 ) {
     // Every visit to this screen starts clean. The ViewModel is retained by the host and
@@ -171,13 +177,14 @@ fun LoginRoute(
             }
         },
         onSkipClick = onSkipClick,
+        skipLabel = skipLabel,
         // "Continue with Google": drive Credential Manager here (needs an Activity context),
         // then hand the ID token to the VM. Only offered when a Web client ID is configured.
         googleEnabled = com.haraan.app.data.GoogleSignInHelper.isConfigured,
         onGoogleClick = {
             viewModel.setLoading(true)
             scope.launch {
-                when (val r = com.haraan.app.data.GoogleSignInHelper.signIn(context)) {
+                when (val r = com.haraan.app.data.GoogleSignInHelper.signIn(context, alwaysShowPicker = pickAnyGoogleAccount)) {
                     is com.haraan.app.data.GoogleSignInResult.Success ->
                         viewModel.signInWithGoogle(r.idToken, onLoginSuccess)
                     is com.haraan.app.data.GoogleSignInResult.Cancelled ->
@@ -250,6 +257,7 @@ fun LoginScreen(
     onExitForm: () -> Unit = {},
     onForgotPasswordClick: () -> Unit = {},
     onSkipClick: () -> Unit = {},
+    skipLabel: String = "Skip",
     googleEnabled: Boolean = false,
     onGoogleClick: () -> Unit = {},
     onPhoneChange: (String) -> Unit = {},
@@ -272,6 +280,7 @@ fun LoginScreen(
             onExitForm = onExitForm,
             onForgotPasswordClick = onForgotPasswordClick,
             onSkipClick = onSkipClick,
+            skipLabel = skipLabel,
             googleEnabled = googleEnabled,
             onGoogleClick = onGoogleClick,
             onPhoneChange = onPhoneChange,
@@ -296,6 +305,7 @@ private fun LoginScreenBody(
     onExitForm: () -> Unit,
     onForgotPasswordClick: () -> Unit,
     onSkipClick: () -> Unit,
+    skipLabel: String,
     googleEnabled: Boolean,
     onGoogleClick: () -> Unit,
     onPhoneChange: (String) -> Unit,
@@ -530,13 +540,15 @@ private fun LoginScreenBody(
                 .statusBarsPadding()
                 .padding(16.dp)
                 .clip(RoundedCornerShape(20.dp))
-                .background(FrostFill)
+                // Dark glass, not white: the poster behind is admin-uploaded and can be near
+                // white, where a white-tinted pill with white text all but disappeared.
+                .background(Ink.copy(alpha = 0.42f))
                 .border(1.dp, FrostBorder, RoundedCornerShape(20.dp))
                 .clickable(onClick = onSkipClick)
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Skip", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text(skipLabel, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         }
 
         // 4. Page dots on the image + the white content card, anchored to the bottom.

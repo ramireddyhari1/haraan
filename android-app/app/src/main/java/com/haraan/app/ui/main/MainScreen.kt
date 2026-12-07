@@ -6982,6 +6982,8 @@ private fun CrexMatchesScreen(
     if (addingAccount) {
       com.haraan.app.ui.LoginRoute(
         onSkipClick = { addingAccount = false },
+        skipLabel = "Cancel",
+        pickAnyGoogleAccount = true,
         onLoginSuccess = { newToken ->
           scope.launch {
             val profile = runCatching { profileRepository.fetchMe(newToken) }.getOrNull()
@@ -6992,6 +6994,23 @@ private fun CrexMatchesScreen(
               Toast.makeText(context, "Couldn't finish adding that account.", Toast.LENGTH_LONG).show()
               return@launch
             }
+            val handle = profile.username?.let { "@$it" } ?: profile.playerId
+            val activeNow = com.haraan.app.data.AccountStore.active(context)
+            if (activeNow?.playerId == profile.playerId) {
+              // Signed in as the account already in use (Google or the phone number picked
+              // the same person). Keep the fresh token so the row stays valid, but there is
+              // nothing to switch to — rebuilding the app here used to look like the add
+              // silently did nothing and dumped the user on the home tab.
+              com.haraan.app.data.AccountStore.replaceActiveToken(context, newToken)
+              addingAccount = false
+              Toast.makeText(
+                context,
+                "You're already signed in as $handle. Pick a different account to add one.",
+                Toast.LENGTH_LONG,
+              ).show()
+              return@launch
+            }
+            val alreadyStored = accounts.any { it.playerId == profile.playerId }
             val added = com.haraan.app.data.AccountStore.upsertAndActivate(
               context,
               com.haraan.app.data.StoredAccount(
@@ -7018,10 +7037,18 @@ private fun CrexMatchesScreen(
             accounts = com.haraan.app.data.AccountStore.accounts(context)
             com.haraan.app.push.PushRegistrar.syncToken(context)
             addingAccount = false
+            Toast.makeText(
+              context,
+              if (alreadyStored) "Switched to $handle." else "Added $handle. You're now signed in as $handle.",
+              Toast.LENGTH_SHORT,
+            ).show()
             onSessionChanged()
           }
         },
-        modifier = Modifier.statusBarsPadding(),
+        // No status-bar inset here: the login screen draws its own poster under the status
+        // bar and pads its controls itself. The extra inset left a strip of the profile
+        // header showing above the login.
+        modifier = Modifier.fillMaxSize(),
       )
     }
 

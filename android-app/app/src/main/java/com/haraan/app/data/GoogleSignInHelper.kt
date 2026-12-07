@@ -34,7 +34,13 @@ object GoogleSignInHelper {
   /** True once a Web client ID has been provided at build time. */
   val isConfigured: Boolean get() = BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()
 
-  suspend fun signIn(context: Context): GoogleSignInResult {
+  /**
+   * [alwaysShowPicker] skips the quiet first pass and goes straight to the full account
+   * picker. "Add account" needs that: the first pass lists only Google accounts already
+   * signed in here — the one the user is already using — and backing out of it cancels the
+   * whole sign-in, so a second Google account could never be chosen.
+   */
+  suspend fun signIn(context: Context, alwaysShowPicker: Boolean = false): GoogleSignInResult {
     if (!isConfigured) return GoogleSignInResult.Error("Google sign-in isn't configured.")
     val clientId = BuildConfig.GOOGLE_WEB_CLIENT_ID
 
@@ -46,9 +52,11 @@ object GoogleSignInHelper {
       .setFilterByAuthorizedAccounts(true)
       .setAutoSelectEnabled(false)
       .build()
-    when (val first = attempt(context, returning)) {
-      is Attempt.Done -> return first.result
-      Attempt.NoCredential -> Unit
+    if (!alwaysShowPicker) {
+      when (val first = attempt(context, returning)) {
+        is Attempt.Done -> return first.result
+        Attempt.NoCredential -> Unit
+      }
     }
 
     // Pass 2 — the explicit button flow, and the one that has to work for a first-time user.
@@ -65,8 +73,11 @@ object GoogleSignInHelper {
       // closes with no credential, and Credential Manager hands that back as a cancellation.
       // Reporting it as one leaves the user staring at the login screen having tapped their
       // own account and been told nothing at all, which is the exact bug this fixes.
+      // When the picker was opened directly (alwaysShowPicker), no quiet pass ran first, so a
+      // cancellation is far more likely the user backing out than a token Google failed to
+      // mint — report it as a cancel, not as an error they did nothing to cause.
       is Attempt.Done ->
-        if (second.result is GoogleSignInResult.Cancelled) unavailable() else second.result
+        if (second.result is GoogleSignInResult.Cancelled && !alwaysShowPicker) unavailable() else second.result
       Attempt.NoCredential -> unavailable()
     }
   }

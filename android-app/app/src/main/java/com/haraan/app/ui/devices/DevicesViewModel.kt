@@ -81,7 +81,12 @@ class DevicesViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
             }
-            apply(repo.check(token))
+            val result = repo.check(token)
+            // The account may have been switched while this check was in flight. Its answer
+            // is about the OLD account — applying a "signed out" for it would end the new
+            // one's session — so drop it; the switch re-runs the check for the new token.
+            if (TokenStore.getToken(app) != token) return@launch
+            apply(result)
         }
     }
 
