@@ -2981,12 +2981,21 @@ private fun CameraMode(
                     },
                 ) { tint -> StumpsGlyph(Modifier.size(20.dp), tint) }
             }
-            Row(railModifier, horizontalArrangement = Arrangement.spacedBy(14.dp)) { tools() }
+            /*
+             * ADJUST TAKES THE SCREEN. Its panel sits over the bottom edge and the overlay
+             * eats every touch, so the rails, the shutter and the last ball's big length
+             * underneath are unreachable — and on a field test they read straight through
+             * the panel's glass: "Reset" on top of "Guide", the toast through the body text.
+             * While the rings are being placed the picture and the rings are the screen.
+             */
+            if (!adjusting) {
+                Row(railModifier, horizontalArrangement = Arrangement.spacedBy(14.dp)) { tools() }
+            }
 
             // ── The gallery, in the corner every camera keeps the last shot ──
             // Calibrate sits beside the gallery on the right: on a portrait phone the left
             // rail has room for two tools before it runs under the shutter.
-            Row(
+            if (!adjusting) Row(
                 if (landscape) {
                     Modifier
                         .align(Alignment.BottomEnd)
@@ -3728,7 +3737,8 @@ private fun CameraMode(
                 "Camera on till ${clockLabel(trackingAccess!!.untilMs!!)} · films on BALL"
             else -> "Films on the scorer's BALL · or tap to film"
         }
-        ShutterControl(
+        // Hidden while the rings are being placed: see the rails above.
+        if (!adjusting) ShutterControl(
             modifier = Modifier
                 .align(if (landscape) Alignment.CenterEnd else Alignment.BottomCenter)
                 // The bars and the cutout move with the phone; asking for both lets the
@@ -4817,7 +4827,11 @@ private fun LineRow(
                 fontSize = if (line?.atStumps == null) 17.sp else 12.5.sp,
                 fontFamily = ArchivoDisplay,
                 letterSpacing = (-0.1).sp,
-                maxLines = 1,
+                lineHeight = 14.sp,
+                // "Wide outside off" and "Wide down leg" do not fit the 96 dp panel on one
+                // line: on a field test they read "Wide out…", which names no line at all.
+                // Two short lines beat a cut word.
+                maxLines = 2,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
             val pitchedAt = line?.pitchedOffM?.let { pictureRight(it) }
