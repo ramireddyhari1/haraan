@@ -1199,8 +1199,18 @@ class LiveMatchController extends Controller
         // (a hidden match stays a 404, never a paywall that confirms it exists) and BEFORE
         // anything is built — no replay, no Gemini call, no after-response AI job runs for a
         // viewer who isn't entitled. Throws EntitlementDenied (403).
-        app(\App\Services\Membership\SportInsightsAccess::class)
-            ->authorizeMatch($viewer instanceof User ? $viewer : null, $match);
+        try {
+            app(\App\Services\Membership\SportInsightsAccess::class)
+                ->authorizeMatch($viewer instanceof User ? $viewer : null, $match);
+        } catch (\App\Services\Membership\EntitlementDenied $denied) {
+            // Still a 403 — an older app keeps the plain lock card it knows — but the body
+            // now carries a PREVIEW, so a newer one can show the tab's own figures blurred
+            // behind the lock instead of a card claiming there is something here. The
+            // preview is the ball-log replay only, the same arithmetic as the scorecard:
+            // the written read is what the plan actually pays for, and no model is called
+            // and no after-response job queued for a viewer who is not entitled.
+            return response()->json($denied->toArray() + ['preview' => $this->insightsPreview($match)], 403);
+        }
 
         // Every other sport reads its own event log through its own builder — goals and
         // assists, threes and free throws, raid and tackle points, set points saved.
@@ -1236,6 +1246,38 @@ class LiveMatchController extends Controller
             'analysis' => $analysis,
             'analysisAt' => $match->insights_at?->toIso8601String(),
         ]);
+    }
+
+    /**
+     * The blurred-out teaser behind an insights paywall: the figures, never the prose.
+     *
+     * @return array<string, mixed>
+     */
+    private function insightsPreview(LiveMatch $match): array
+    {
+        try {
+            if (strtolower((string) ($match->sport ?: 'cricket')) !== 'cricket') {
+                return app(\App\Services\Insights\SportInsights::class)->for($match);
+            }
+
+            $facts = app(CricketInsights::class)->facts($match);
+            // `headline` and `analysis` are the model's words — they are the feature, so
+            // they are not in the preview at any blur radius.
+            $innings = array_map(static function (array $inn): array {
+                unset($inn['headline']);
+
+                return $inn;
+            }, $facts['innings'] ?? []);
+
+            return [
+                'matchId' => (string) $match->id,
+                'innings' => $innings,
+                'balls' => $facts['totalBalls'] ?? 0,
+            ];
+        } catch (\Throwable $e) {
+            // A preview is a nicety; never let it turn a paywall into a 500.
+            return [];
+        }
     }
 
     /** "21 Aug 2026, 5:15 PM" for the start of a match, or '' when nothing is recorded. */

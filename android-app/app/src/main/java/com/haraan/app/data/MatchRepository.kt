@@ -1243,10 +1243,25 @@ class MatchRepository(
       val body = (if (code >= 400) connection.errorStream else connection.inputStream)
         ?.let { BufferedReader(InputStreamReader(it)).use { r -> r.readText() } }.orEmpty()
       connection.disconnect()
-      com.haraan.app.data.membership.InsightsLocks.from(code, body)?.let { return@withContext CricketInsightsResult.Locked(it) }
+      com.haraan.app.data.membership.InsightsLocks.from(code, body)?.let { lock ->
+        // The refusal carries the figures to blur behind it; read them with the same
+        // parser as a 200 so the teaser can never drift from the real board.
+        val preview = runCatching { JSONObject(body).optJSONObject("preview") }.getOrNull()
+          ?.let { runCatching { parseInsights(it) }.getOrNull() }
+          ?.takeIf { it.innings.isNotEmpty() }
+        return@withContext CricketInsightsResult.Locked(lock, preview)
+      }
       if (code !in 200..299) return@withContext CricketInsightsResult.Unavailable
 
-      val o = JSONObject(body)
+      parseInsights(JSONObject(body)).let { CricketInsightsResult.Ready(it) }
+    } catch (_: Exception) {
+      CricketInsightsResult.Unavailable
+    }
+  }
+
+  /** One reader for the insights body, used for a full board and for a locked preview. */
+  private fun parseInsights(o: JSONObject): MatchInsights {
+      
       val innings = mutableListOf<InningsInsight>()
       val arr = o.optJSONArray("innings")
       for (i in 0 until (arr?.length() ?: 0)) {
@@ -1371,14 +1386,11 @@ class MatchRepository(
         )
       }
 
-      CricketInsightsResult.Ready(MatchInsights(
+      return MatchInsights(
         innings = innings,
         balls = o.optInt("balls"),
         analysis = o.optString("analysis").takeIf { it.isNotBlank() && it != "null" },
-      ))
-    } catch (_: Exception) {
-      CricketInsightsResult.Unavailable
-    }
+      )
   }
 
   /** The ground this match is at, or null when the match names no venue. */
@@ -1559,7 +1571,15 @@ class MatchRepository(
 /** A cricket match's insights: the figures, a plan refusal from the server, or nothing to show. */
 sealed interface CricketInsightsResult {
   data class Ready(val data: MatchInsights) : CricketInsightsResult
-  data class Locked(val lock: com.haraan.app.data.membership.InsightsLock) : CricketInsightsResult
+  /**
+   * Refused for plan reasons. `preview` is the tab's own figures when the server sent
+   * them — what the Insights tab blurs behind the lock — and null for an older server
+   * or a match with nothing to replay yet.
+   */
+  data class Locked(
+    val lock: com.haraan.app.data.membership.InsightsLock,
+    val preview: MatchInsights? = null,
+  ) : CricketInsightsResult
   data object Unavailable : CricketInsightsResult
 }
 

@@ -49,21 +49,46 @@ fun InsightsTab(matchId: String, state: MatchUiState, modifier: Modifier = Modif
     // Re-fetched when the score moves, so a live match's insights follow the match rather
     // than freezing at whatever the state was when the tab first opened.
     var lock by remember(matchId) { mutableStateOf<com.haraan.app.data.membership.InsightsLock?>(null) }
+    // The figures behind a paywall, to be blurred. Never the written read — the server
+    // does not send that to a viewer who isn't entitled.
+    var preview by remember(matchId) { mutableStateOf<MatchInsights?>(null) }
     LaunchedEffect(matchId, state.score, state.overs) {
         loading = insights == null
         when (val result = MatchRepository().fetchInsights(matchId, com.haraan.app.data.TokenStore.getSignedInToken(ctx))) {
-            is com.haraan.app.data.CricketInsightsResult.Ready -> { insights = result.data; lock = null }
-            is com.haraan.app.data.CricketInsightsResult.Locked -> { insights = null; lock = result.lock }
+            is com.haraan.app.data.CricketInsightsResult.Ready -> { insights = result.data; lock = null; preview = null }
+            is com.haraan.app.data.CricketInsightsResult.Locked -> {
+                insights = null; lock = result.lock; preview = result.preview
+            }
             // A dropped refetch keeps what's on screen.
             com.haraan.app.data.CricketInsightsResult.Unavailable -> Unit
         }
         loading = false
     }
 
-    // Not on the member's plan for cricket: the server's reason and the one way forward.
+    // Not on the member's plan for cricket: the tab's own charts, blurred, with the lock
+    // over them — a card that only SAYS there is something here reads as a placeholder.
+    // With nothing to replay yet (or an older server) it falls back to that plain card.
     lock?.let { l ->
         LazyColumn(modifier = modifier.fillMaxSize().background(CrexColors.Background)) {
-            item(key = "locked") { com.haraan.app.ui.membership.InsightsLockedPanel(l.message, l.code) }
+            item(key = "locked") {
+                val teaser = preview
+                if (teaser != null) {
+                    com.haraan.app.ui.membership.InsightsLockedPreview(l.message, l.code) {
+                        Column(
+                            Modifier.fillMaxWidth().background(BoardPage).padding(horizontal = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(22.dp),
+                        ) {
+                            Spacer(Modifier.height(12.dp))
+                            MatchProgressSection(matchId, teaser.innings, state)
+                            if (teaser.innings.any { it.partnerships.isNotEmpty() }) {
+                                PartnershipsSection(matchId, teaser.innings, state)
+                            }
+                        }
+                    }
+                } else {
+                    com.haraan.app.ui.membership.InsightsLockedPanel(l.message, l.code)
+                }
+            }
             ground?.let { known -> item(key = "ground") { Box(Modifier.padding(horizontal = 16.dp)) { GroundInsightsCard(known) } } }
         }
         return
