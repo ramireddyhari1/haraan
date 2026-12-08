@@ -72,6 +72,20 @@
 @else
     @if($insBlur)
         <div class="ins-lockwrap">
+        <div class="ins-lockover">
+            <span class="ins-lockmark">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+            </span>
+            <span class="ins-locktext">
+                <em>ADVANCED INSIGHTS</em>
+                <b>{{ $insightsLock['signed_in'] ? $insightsLock['message'] : 'Sign in to see insights for this match.' }}</b>
+            </span>
+            @if(! $insightsLock['signed_in'])
+                <a class="ins-btn" href="{{ route('site.login') }}">Sign in</a>
+            @else
+                <a class="ins-btn" href="{{ url('/membership') }}">Get plan</a>
+            @endif
+        </div>
         <div class="ins-blurred" aria-hidden="true" inert>
     @endif
     {{-- ── 1. Match progress ── --}}
@@ -322,19 +336,16 @@
     @endif
     @if($insBlur)
         </div>
-        <div class="ins-lockover">
-            <span class="ins-lockmark">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
-            </span>
-            <em>ADVANCED INSIGHTS</em>
-            <b>{{ $insightsLock['signed_in'] ? $insightsLock['message'] : 'Sign in to see insights for this match.' }}</b>
-            @if(! $insightsLock['signed_in'])
-                <a class="ins-btn" href="{{ route('site.login') }}">Sign in</a>
-            @else
-                <a class="ins-btn" href="{{ url('/membership') }}">Get plan</a>
-            @endif
         </div>
-        </div>
+        {{-- Every blurred card takes you where its chip says. --}}
+        <script>
+        (function () {
+            var to = @json($insightsLock['signed_in'] ? url('/membership') : route('site.login'));
+            document.querySelectorAll('.ins-blurred .ins-card').forEach(function (c) {
+                c.addEventListener('click', function () { window.location = to; });
+            });
+        })();
+        </script>
         @if(! empty($ground))@include('site.partials.insights-ground', ['ground' => $ground, 'thisInnings' => 0])@endif
     @endif
 @endif
@@ -414,26 +425,46 @@
    The board is clipped to a teaser height so the page does not scroll through a wall
    of blur, and `inert` on the blurred layer keeps it out of tab order and off pointers. */
 .ins-lockwrap { position: relative; margin-top: 2px; }
-.ins-blurred {
-    max-height: 520px; overflow: hidden;
-    filter: blur(7px); -webkit-filter: blur(7px);
-    transform: scale(1.01); transform-origin: top center;
-    pointer-events: none; user-select: none;
+/* EVERY section is drawn and blurred — a reader deciding whether to pay should be able
+   to scroll the whole tab and see what is in it — and EVERY section carries its own
+   lock, so wherever they stop, what they are looking at says that it is locked.
+   The blur goes on each card's CONTENTS rather than on the board, because a filter
+   applies to an element's children: putting it one level down leaves the card's own
+   ::after free to draw a sharp lock on top of its own blur. */
+.ins-blurred { user-select: none; }
+.ins-blurred .ins-head,
+.ins-blurred .ins-pills,
+.ins-blurred .ins-card > * {
+    filter: blur(6px); -webkit-filter: blur(6px);
+    pointer-events: none;
 }
+.ins-blurred .ins-card { position: relative; overflow: hidden; }
+.ins-blurred .ins-card::after {
+    content: 'Get plan';
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 14px 6px 40px; border-radius: 22px;
+    background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='11' width='16' height='10' rx='2'/%3E%3Cpath d='M8 11V7a4 4 0 0 1 8 0v4'/%3E%3C/svg%3E") 6px 50% / 18px 18px no-repeat;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, .18), inset 30px 0 0 -6px #0A1322;
+    font-size: 12.5px; font-weight: 900; color: #0A1322; white-space: nowrap;
+}
+/* The lock chip is decoration; the whole card is the tap target. */
+.ins-blurred .ins-card { cursor: pointer; }
 .ins-lockover {
-    position: absolute; inset: 0;
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 7px; text-align: center; padding: 20px 22px;
-    background: linear-gradient(180deg, rgba(255,255,255,.55), rgba(255,255,255,.86) 45%, rgba(255,255,255,.97));
+    display: flex; align-items: center; gap: 12px; margin: 2px 0 14px;
+    padding: 13px 14px; border-radius: 16px;
+    background: #fff; box-shadow: 0 6px 18px rgba(15, 23, 42, .08);
+    text-align: left;
 }
 .ins-lockmark {
-    width: 46px; height: 46px; border-radius: 50%; background: #0A1322;
-    display: flex; align-items: center; justify-content: center; margin-bottom: 4px;
+    width: 38px; height: 38px; border-radius: 50%; background: #0A1322; flex: 0 0 auto;
+    display: flex; align-items: center; justify-content: center;
 }
-.ins-lockmark svg { width: 20px; height: 20px; color: #fff; }
-.ins-lockover em { font-style: normal; font-size: 10.5px; font-weight: 800; letter-spacing: 1px; color: #64748B; }
-.ins-lockover b { font-size: 16px; font-weight: 900; max-width: 22ch; line-height: 1.35; }
-.ins-lockover .ins-btn { margin-top: 8px; }
+.ins-lockmark svg { width: 17px; height: 17px; color: #fff; }
+.ins-locktext { flex: 1; min-width: 0; }
+.ins-lockover em { display: block; font-style: normal; font-size: 9.5px; font-weight: 800; letter-spacing: 1px; color: #64748B; }
+.ins-lockover b { display: block; font-size: 13.5px; font-weight: 900; line-height: 1.35; margin-top: 2px; }
+.ins-lockover .ins-btn { margin: 0; flex: 0 0 auto; }
 
 /* Ground insights */
 .ins-ground { padding: 0; overflow: hidden; }
