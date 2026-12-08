@@ -116,19 +116,46 @@ final class LeaderboardService
                 ->where('m.is_private', false)
                 ->whereNotNull('m.completed_at')
                 ->whereBetween('m.completed_at', [$from->toDateTimeString(), $from->copy()->endOfMonth()->toDateTimeString()])
-                ->groupBy('s.player_id')
-                ->selectRaw('s.player_id, SUM(s.runs) as runs, SUM(s.balls) as balls, '
-                    . 'SUM(s.wickets) as wickets, SUM(s.runs_conceded) as runs_conceded')
-                ->get()
-                ->keyBy('player_id');
+                // Not grouped: overs are cricket's base-6 text ("4.3"), which no database
+                // can sum, so the balls bowled are added up here.
+                ->select('s.player_id', 's.runs', 's.balls', 's.wickets', 's.runs_conceded', 's.overs_bowled')
+                ->get();
+
+            $agg = [];
+            foreach ($figures as $f) {
+                $pid = (string) $f->player_id;
+                $agg[$pid] ??= ['balls' => 0, 'runs_conceded' => 0, 'balls_bowled' => 0];
+                $agg[$pid]['balls'] += (int) $f->balls;
+                $agg[$pid]['runs_conceded'] += (int) $f->runs_conceded;
+                $agg[$pid]['balls_bowled'] += self::oversToBalls((string) ($f->overs_bowled ?? '0.0'));
+            }
+
             foreach ($out as $i => $row) {
-                $f = $figures->get($row['player_id']);
+                $f = $agg[(string) $row['player_id']] ?? ['balls' => 0, 'runs_conceded' => 0, 'balls_bowled' => 0];
                 // Runs and wickets from the ledger - exactly the ones that earned the XP.
                 $out[$i]['runs'] = (int) ($rows[$i]->l_runs ?? 0);
-                $out[$i]['balls'] = (int) ($f->balls ?? 0);
+                $out[$i]['balls'] = $f['balls'];
                 $out[$i]['wickets'] = (int) ($rows[$i]->l_wickets ?? 0);
-                $out[$i]['runs_conceded'] = (int) ($f->runs_conceded ?? 0);
+                $out[$i]['runs_conceded'] = $f['runs_conceded'];
+                $out[$i]['balls_bowled'] = $f['balls_bowled'];
+                // Runs per over, null until they have actually bowled a ball.
+                $out[$i]['economy'] = $f['balls_bowled'] > 0
+                    ? round($f['runs_conceded'] * 6 / $f['balls_bowled'], 2)
+                    : null;
                 $out[$i]['total_xp'] = (int) ($rows[$i]->total_xp ?? 0);
+            }
+
+            // Most wickets first, and among bowlers level on wickets the tighter one — the
+            // user's call, 2026-12-09. A bowler who has not bowled a recorded ball has no
+            // economy to compare, so they sit behind those who have.
+            if ($role === 'bowling') {
+                usort($out, static function (array $a, array $b): int {
+                    return [$b['wickets'], $a['economy'] ?? INF, $b['xp']]
+                        <=> [$a['wickets'], $b['economy'] ?? INF, $a['xp']];
+                });
+                foreach ($out as $i => $row) {
+                    $out[$i]['rank'] = $i + 1;
+                }
             }
         }
 
@@ -183,6 +210,14 @@ final class LeaderboardService
             ];
         }
         return $out;
+    }
+
+    /** "4.3" (4 overs and 3 balls) → 27. Cricket's base-6 notation, never a decimal. */
+    private static function oversToBalls(string $overs): int
+    {
+        $parts = explode('.', trim($overs));
+
+        return ((int) ($parts[0] ?? 0) * 6) + (int) ($parts[1] ?? 0);
     }
 
     /** Valid scopes for the monthly board. */

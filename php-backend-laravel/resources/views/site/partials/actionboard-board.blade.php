@@ -83,9 +83,17 @@
     $abSub = function (array $p) use ($boardKind): string {
         $n = fn (string $k): int => (int) ($p[$k] ?? 0);
 
+        // A bowler is read by what he gave away, so the economy leads — it is also what
+        // separates two bowlers level on wickets.
+        $econ = $p['economy'] ?? null;
+
         return match ($boardKind) {
             'batting' => $n('balls') . ' balls · ' . $n('xp') . ' Bat XP',
-            'bowling' => $n('runs_conceded') . ' runs · ' . $n('xp') . ' Ball XP',
+            // No recorded overs (an older scorecard) leaves nothing to rate him by, so the
+            // line falls back to the XP those wickets earned.
+            'bowling' => $econ !== null
+                ? number_format((float) $econ, 2) . ' econ · ' . $n('runs_conceded') . ' runs'
+                : $n('xp') . ' Ball XP',
             default => $n('matches') > 0 ? $n('matches') . ' matches' : 'XP',
         };
     };
