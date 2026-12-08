@@ -2249,6 +2249,19 @@ final class PublicWebController extends Controller
             $facts = app(\App\Services\CricketInsights::class)->facts($match);
         } catch (EntitlementDenied $denied) {
             $lock = ['message' => $denied->getMessage(), 'code' => $denied->reason, 'signed_in' => $member !== null];
+            // The board is drawn anyway and blurred behind the lock — a card that only says
+            // there is something here reads as a placeholder. Figures only: `analysis` is
+            // the model's words, which is what the plan buys, so it is never built for a
+            // viewer who isn't entitled (the same rule the app's API follows).
+            try {
+                $facts = app(\App\Services\CricketInsights::class)->facts($match);
+                foreach (($facts['innings'] ?? []) as $i => $inn) {
+                    unset($facts['innings'][$i]['headline']);
+                }
+                unset($facts['analysis']);
+            } catch (\Throwable $e) {
+                $facts = null;
+            }
         }
 
         // The ground card is public (GET /api/matches/{id}/ground sits outside the plan

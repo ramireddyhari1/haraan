@@ -41,7 +41,14 @@
     $yAt = fn (float $v, float $max) => $padT + $plotH * (1 - min(1, $v / $max));
 @endphp
 
-@if(! empty($insightsLock))
+@php
+    // Locked, but the figures were built anyway: the board is drawn and blurred, with the
+    // lock over it. Only a lock with nothing behind it falls back to the plain card.
+    $insLocked = ! empty($insightsLock);
+    $insBlur = $insLocked && count($innings) > 0;
+@endphp
+
+@if($insLocked && ! $insBlur)
     <div class="ins-card ins-lock">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
         <b>Advanced insights</b>
@@ -53,7 +60,7 @@
         @endif
     </div>
     @if(! empty($ground))@include('site.partials.insights-ground', ['ground' => $ground, 'thisInnings' => 0])@endif
-@elseif(count($innings) === 0)
+@elseif(! $insLocked && count($innings) === 0)
     @if(! empty($ground))
         @include('site.partials.insights-ground', ['ground' => $ground, 'thisInnings' => 0])
     @else
@@ -63,6 +70,10 @@
         </div>
     @endif
 @else
+    @if($insBlur)
+        <div class="ins-lockwrap">
+        <div class="ins-blurred" aria-hidden="true" inert>
+    @endif
     {{-- ── 1. Match progress ── --}}
     <div class="ins-head">Match progress</div>
     <div class="ins-pills" data-group="prog">
@@ -303,11 +314,28 @@
 
     @include('site.partials.insights-player-form')
 
-    @if(! empty($ground))@include('site.partials.insights-ground', ['ground' => $ground, 'thisInnings' => (int) ($innings[0]['runs'] ?? 0)])@endif
+    @if(! empty($ground) && ! $insBlur)@include('site.partials.insights-ground', ['ground' => $ground, 'thisInnings' => (int) ($innings[0]['runs'] ?? 0)])@endif
 
     @if(! empty($insights['analysis']))
         <div class="ins-head">The read</div>
         <div class="ins-card ins-read">{!! nl2br(e($insights['analysis'])) !!}</div>
+    @endif
+    @if($insBlur)
+        </div>
+        <div class="ins-lockover">
+            <span class="ins-lockmark">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+            </span>
+            <em>ADVANCED INSIGHTS</em>
+            <b>{{ $insightsLock['signed_in'] ? $insightsLock['message'] : 'Sign in to see insights for this match.' }}</b>
+            @if(! $insightsLock['signed_in'])
+                <a class="ins-btn" href="{{ route('site.login') }}">Sign in</a>
+            @else
+                <a class="ins-btn" href="{{ url('/membership') }}">Get plan</a>
+            @endif
+        </div>
+        </div>
+        @if(! empty($ground))@include('site.partials.insights-ground', ['ground' => $ground, 'thisInnings' => 0])@endif
     @endif
 @endif
 
@@ -381,6 +409,32 @@
 .ins-lock svg { width: 26px; height: 26px; color: var(--blue); }
 .ins-lock b { font-size: 16px; font-weight: 900; }
 .ins-lock p { font-size: 13px; color: var(--ink2); margin: 0; line-height: 1.5; }
+/* Locked board: the real charts, blurred, with the lock over them. A card that only
+   SAYS there is something here reads as a placeholder — this shows the thing itself.
+   The board is clipped to a teaser height so the page does not scroll through a wall
+   of blur, and `inert` on the blurred layer keeps it out of tab order and off pointers. */
+.ins-lockwrap { position: relative; margin-top: 2px; }
+.ins-blurred {
+    max-height: 520px; overflow: hidden;
+    filter: blur(7px); -webkit-filter: blur(7px);
+    transform: scale(1.01); transform-origin: top center;
+    pointer-events: none; user-select: none;
+}
+.ins-lockover {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 7px; text-align: center; padding: 20px 22px;
+    background: linear-gradient(180deg, rgba(255,255,255,.55), rgba(255,255,255,.86) 45%, rgba(255,255,255,.97));
+}
+.ins-lockmark {
+    width: 46px; height: 46px; border-radius: 50%; background: #0A1322;
+    display: flex; align-items: center; justify-content: center; margin-bottom: 4px;
+}
+.ins-lockmark svg { width: 20px; height: 20px; color: #fff; }
+.ins-lockover em { font-style: normal; font-size: 10.5px; font-weight: 800; letter-spacing: 1px; color: #64748B; }
+.ins-lockover b { font-size: 16px; font-weight: 900; max-width: 22ch; line-height: 1.35; }
+.ins-lockover .ins-btn { margin-top: 8px; }
+
 /* Ground insights */
 .ins-ground { padding: 0; overflow: hidden; }
 .ins-g-map { height: 96px; background: #DCEFD9; }
