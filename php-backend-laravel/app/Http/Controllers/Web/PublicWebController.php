@@ -1881,20 +1881,33 @@ final class PublicWebController extends Controller
     public function actionBoardBoardJson(Request $request): Response
     {
         $scope = $request->query('scope') === 'state' ? 'state' : 'district';
-        $sport = self::boardSport((string) $request->query('sport', ''));
+        // ?board=batting|bowling — the cricket bat/ball boards, ranked by the month's
+        // batting or bowling XP. They are cricket by definition, so the sport follows
+        // (the same rule Api\LeaderboardsController applies).
+        $kind = self::boardKind((string) $request->query('board', ''));
+        $sport = $kind !== null ? self::BOARD_DEFAULT_SPORT : self::boardSport((string) $request->query('sport', ''));
         // The District tab ranks every district of ONE state (API scope `state`); the
         // State tab is the all-India board and takes no location.
         $location = trim((string) $request->query('location', ''));
         $rows = $scope === 'state'
-            ? app(LeaderboardService::class)->monthly('india', null, null, 50, sport: $sport)
-            : ($location === '' ? [] : app(LeaderboardService::class)->monthly('state', null, $location, 50, sport: $sport));
+            ? app(LeaderboardService::class)->monthly('india', null, null, 50, sport: $sport, role: $kind)
+            : ($location === '' ? [] : app(LeaderboardService::class)->monthly('state', null, $location, 50, sport: $sport, role: $kind));
 
         return response(view('site.partials.actionboard-board', [
             'rows' => collect($rows),
             'scopeKey' => $scope,
             'location' => $location !== '' ? $location : null,
             'sportLabel' => self::boardSportLabel($sport),
+            'boardKind' => $kind ?? 'xp',
         ])->render());
+    }
+
+    /** Which cricket board: the bat or the ball one, or null for the XP ranking. */
+    private static function boardKind(string $raw): ?string
+    {
+        $raw = strtolower(trim($raw));
+
+        return in_array($raw, ['batting', 'bowling'], true) ? $raw : null;
     }
 
     /** The sport a board ranks: one of the chips, defaulting to cricket like the app. */

@@ -441,6 +441,31 @@
         @endforeach
     </div>
 
+    {{-- Bat / ball — the app's BatBallSwitch, floating over the board above the bottom
+         bar. Cricket only (the other sports keep no runs or wickets), and tapping the
+         lit one goes back to the XP ranking. --}}
+    <div class="mab__batball" id="mabBatBall" hidden>
+        <button type="button" class="mab__bb" data-kind="batting" aria-label="Top batters" aria-pressed="false"
+                onclick="mabBoardKind('batting')">
+            {{-- A bat and its ball, the app's SportsCricket in one stroke family. --}}
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="11.6" y="1.9" width="7.4" height="13.2" rx="3.2" transform="rotate(42 15.3 8.5)"></rect>
+                <path d="M9.3 14.2 5.6 18"></path>
+                <circle cx="6.1" cy="7.4" r="2.5" fill="currentColor" stroke="none"></circle>
+            </svg>
+        </button>
+        <button type="button" class="mab__bb" data-kind="bowling" aria-label="Top bowlers" aria-pressed="false"
+                onclick="mabBoardKind('bowling')">
+            {{-- A drawn ball with its seam, not an emoji. --}}
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="10" class="mab__bbball"></circle>
+                <path d="M5.4 4.6A13 13 0 0 1 5.4 19.4M18.6 4.6a13 13 0 0 0 0 14.8" fill="none"
+                      stroke-width="1.6" stroke-linecap="round" class="mab__bbseam"></path>
+            </svg>
+        </button>
+    </div>
+
     @include('site.partials.mab-bottombar', ['active' => 'Matches'])
 </div>
 </div>
@@ -590,6 +615,28 @@ main.container {
     .mab.is-board .mab__sport[data-sport="All"] { display: none; }
     /* Board faces: the AI player avatar when there is one, initials until then. A cut-out
        portrait stands bare, like a team sheet (app: CutoutAvatar). */
+    /* Bat / ball switch — a white pill of two round buttons, lifted off the board. */
+    .mab__batball {
+        position: fixed; right: 16px; bottom: 92px; z-index: 40;
+        display: flex; gap: 4px; padding: 5px;
+        background: #fff; border: 1px solid #E2E8F0; border-radius: 12px;
+        box-shadow: 0 10px 22px rgba(15, 23, 42, .16), 0 2px 4px rgba(15, 23, 42, .10);
+    }
+    .mab__batball[hidden] { display: none; }
+    .mab__bb {
+        width: 46px; height: 46px; border: 0; border-radius: 50%; background: transparent;
+        display: flex; align-items: center; justify-content: center; cursor: pointer;
+        color: #0F172A; transition: background .18s ease, color .18s ease;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .mab__bb svg { width: 24px; height: 24px; }
+    .mab__bbball { fill: #DC2626; }
+    .mab__bbseam { stroke: #fff; }
+    .mab__bb.is-on { background: #2563EB; color: #fff; }
+    .mab__bb.is-on .mab__bbball { fill: #fff; }
+    .mab__bb.is-on .mab__bbseam { stroke: #2563EB; }
+    /* The bat/ball rows carry the cricket behind the XP, so the name column gives way. */
+    .mab__lsub { font-size: 10.5px; color: #6B7280; font-weight: 600; margin-right: 10px; white-space: nowrap; }
     /* A board being re-ranked dims rather than emptying — the old ranking stays
        readable for the moment the fetch takes. */
     .mab__board { transition: opacity .18s ease; }
@@ -1054,7 +1101,12 @@ main.container {
     // The boards have no "All": one ranks a single sport, so "All" reads as cricket —
     // the app's `boardSport`. The first paint is already cricket, server-side.
     var boardSportShown = { 3: 'cricket', 4: 'cricket' };
+    var boardKindShown = { 3: 'xp', 4: 'xp' };
+    // "xp" | "batting" | "bowling" — the app's `cricketBoard`, and like it only the
+    // cricket boards can leave "xp" behind.
+    var boardKindWanted = 'xp';
     function boardSport() { return currentSport === 'All' ? 'cricket' : currentSport; }
+    function boardKind() { return boardSport() === 'cricket' ? boardKindWanted : 'xp'; }
 
     // App bar lifts (frost + elevation) once content scrolls beneath it.
     var bar = document.getElementById('mabBar');
@@ -1121,7 +1173,28 @@ main.container {
             b.classList.toggle('is-on', on);
             b.setAttribute('aria-selected', on ? 'true' : 'false');
         });
+        mabSyncBatBall();
     }
+
+    // The switch belongs to the cricket boards alone — on any other sport, or on a feed
+    // tab, there is nothing for it to rank, so it leaves rather than sitting there dead.
+    function mabSyncBatBall() {
+        var el = document.getElementById('mabBatBall');
+        if (!el) return;
+        el.hidden = !(currentTab >= 3 && boardSport() === 'cricket');
+        el.querySelectorAll('.mab__bb').forEach(function (b) {
+            var on = b.dataset.kind === boardKind();
+            b.classList.toggle('is-on', on);
+            b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+    }
+
+    // Tap the bat or the ball to rank by that; tap the lit one to go back to XP.
+    window.mabBoardKind = function (kind) {
+        boardKindWanted = boardKindWanted === kind ? 'xp' : kind;
+        mabSyncBatBall();
+        mabBoardLoad(currentTab);
+    };
 
     // Re-rank one board for the chosen sport. The server renders the same partial it
     // rendered into the page, so a re-ranked board can never drift from the first paint.
@@ -1129,11 +1202,14 @@ main.container {
         var host = document.getElementById('mabBoard' + tab);
         if (!host) return;
         var sport = boardSport();
-        if (boardSportShown[tab] === sport) return;
+        var kind = boardKind();
+        if (boardSportShown[tab] === sport && boardKindShown[tab] === kind) return;
         boardSportShown[tab] = sport;
+        boardKindShown[tab] = kind;
         host.classList.add('is-loading');
         var q = '?scope=' + encodeURIComponent(host.dataset.scope || 'district')
             + '&sport=' + encodeURIComponent(sport)
+            + '&board=' + encodeURIComponent(kind === 'xp' ? '' : kind)
             + '&location=' + encodeURIComponent(host.dataset.location || '');
         fetch('/gamehub/actionboard/boards/json' + q, { headers: { 'Accept': 'text/html' } })
             .then(function (r) { if (!r.ok) throw 0; return r.text(); })
@@ -1144,8 +1220,9 @@ main.container {
             })
             .catch(function () {
                 host.classList.remove('is-loading');
-                // Let the next chip tap try again rather than leaving a stale sport claimed.
+                // Let the next tap try again rather than leaving a stale board claimed.
                 boardSportShown[tab] = null;
+                boardKindShown[tab] = null;
                 host.innerHTML = '<div class="mab__empty">Could not load this board. Check your connection and try again.</div>';
             });
     }

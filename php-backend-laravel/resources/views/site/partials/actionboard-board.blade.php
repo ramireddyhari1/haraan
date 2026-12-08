@@ -49,10 +49,35 @@
 
     $top3 = $rows->filter(fn ($r) => ($r['rank'] ?? 99) <= 3)->sortBy('rank')->values();
     $rest = $rows->filter(fn ($r) => ($r['rank'] ?? 0) > 3)->sortBy('rank')->values();
-    // Same headings as the app: "All states" / "All districts · <state>".
-    $boardTitle = $scopeKey === 'state'
+    // Same headings as the app: "All states" / "All districts · <state>", with the bat
+    // and ball boards saying what they rank ("Top batters · All states").
+    $boardKind = $boardKind ?? 'xp';
+    $place = $scopeKey === 'state'
         ? 'All states'
         : ($location ? 'All districts · ' . $location : 'All districts');
+    $boardTitle = match ($boardKind) {
+        'batting' => 'Top batters · ' . $place,
+        'bowling' => 'Top bowlers · ' . $place,
+        default => $place,
+    };
+
+    // The headline number is the ranked figure: total XP, or the month's batting /
+    // bowling XP. Under it, the cricket behind it — runs for a batter, wickets for a
+    // bowler (app: CrexLeaderboardSection's primaryStat / secondaryStat).
+    $xpLabel = match ($boardKind) {
+        'batting' => 'Bat XP',
+        'bowling' => 'Ball XP',
+        default => 'XP',
+    };
+    $abSub = function (array $p) use ($boardKind): string {
+        $n = fn (string $k): int => (int) ($p[$k] ?? 0);
+
+        return match ($boardKind) {
+            'batting' => $n('runs') . ' runs · ' . $n('balls') . ' balls',
+            'bowling' => $n('wickets') . ' ' . ($n('wickets') === 1 ? 'wkt' : 'wkts') . ' · ' . $n('runs_conceded') . ' runs',
+            default => $n('matches') > 0 ? $n('matches') . ' matches' : 'XP',
+        };
+    };
 @endphp
 
 @if ($top3->isNotEmpty())
@@ -96,7 +121,7 @@
                         </span>
                         <span class="mab__pname {{ $isFirst ? 'is-first' : '' }}">{{ $p['name'] }}</span>
                         <span class="mab__pxp {{ $isFirst ? 'is-first' : '' }}" data-count="{{ (int) ($p['xp'] ?? 0) }}">{{ $p['xp'] ?? 0 }}</span>
-                        <span class="mab__psub">{{ ($p['matches'] ?? 0) > 0 ? $p['matches'] . ' matches' : 'XP' }}</span>
+                        <span class="mab__psub">{{ $abSub($p) }}</span>
                         <span class="mab__pped {{ $isFirst ? 'is-first' : '' }}" style="background: {{ $medal['grad'] }}"><i style="color: {{ $medal['ink'] }}">{{ $rk }}</i></span>
                     </a>
                 @endif
@@ -125,7 +150,10 @@
                     <b>{{ $p['name'] }}</b>
                     <span>{{ $scopeKey === 'state' ? ($p['state'] ?? '') : ($p['district'] ?? '') }}</span>
                 </span>
-                <span class="mab__lxp"><b>{{ $p['xp'] ?? 0 }}</b><span>XP</span></span>
+                @if ($boardKind !== 'xp')
+                    <span class="mab__lsub">{{ $abSub($p) }}</span>
+                @endif
+                <span class="mab__lxp"><b>{{ $p['xp'] ?? 0 }}</b><span>{{ $xpLabel }}</span></span>
             </a>
         @endforeach
     </div>
@@ -137,8 +165,12 @@
         // "no ranked players in Andhra Pradesh" reads as a dead state when it only
         // means nobody has played ranked KABADDI there yet.
         $emptyWhere = $scopeKey === 'state' ? 'India' : ($location ?: 'your state');
-        $emptyLine = trim(preg_replace('/\s+/', ' ',
-            'No ranked ' . trim((string) ($sportLabel ?? '')) . ' players in ' . $emptyWhere . ' yet'));
+        $emptyWho = match ($boardKind) {
+            'batting' => 'batters',
+            'bowling' => 'bowlers',
+            default => trim((string) ($sportLabel ?? '')) . ' players',
+        };
+        $emptyLine = trim(preg_replace('/\s+/', ' ', 'No ranked ' . $emptyWho . ' in ' . $emptyWhere . ' yet'));
     @endphp
     <div class="mab__empty">{{ $emptyLine }}</div>
 @endif
