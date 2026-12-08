@@ -51,31 +51,54 @@ fun Modifier.blurredForPaywall(): Modifier =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) this.blur(9.dp) else this.alpha(0.3f)
 
 /**
- * The bar that sits over that blurred board: what is locked, and the one way in. It
- * floats at the bottom rather than in the middle, so the whole tab stays visible while
- * the reader scrolls through it and the button is in reach the entire way down.
+ * The lock a single section wears: small, centred on its own blurred card, and tappable
+ * like the header is. One per section, so wherever a reader stops scrolling, what they
+ * are looking at says plainly that it is locked and how to open it.
  */
 @Composable
-fun InsightsLockedBar(message: String, code: String?, modifier: Modifier = Modifier) {
+fun SectionLockChip(code: String?, modifier: Modifier = Modifier) {
     val choose = code == "selection_required"
-    Column(modifier.fillMaxWidth()) {
-        // The blur dissolves into the bar instead of being cut off by a hard edge.
+    Row(
+        modifier
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color.White)
+            .clickable { if (choose) MembershipNav.openInsightSports() else MembershipNav.open() }
+            .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Box(
             Modifier
-                .fillMaxWidth()
-                .height(72.dp)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = 0f), Color.White.copy(alpha = 0.92f)),
-                    ),
-                ),
+                .size(30.dp)
+                .clip(RoundedCornerShape(15.dp))
+                .background(InsightNavy.Ground),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Filled.Lock, null, tint = Color.White, modifier = Modifier.size(14.dp))
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            if (choose) "Choose sports" else "Get plan",
+            color = Color(0xFF0A1322),
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Bold,
         )
+    }
+}
+
+/**
+ * One sharp line at the top of a locked board: what is locked, and the way in. The
+ * sections below say it again, each on its own.
+ */
+@Composable
+fun InsightsLockedHeader(message: String, code: String?, modifier: Modifier = Modifier) {
+    val choose = code == "selection_required"
+    Column(modifier.fillMaxWidth()) {
         Row(
             Modifier
                 .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
                 .background(Color.White)
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 14.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(

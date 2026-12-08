@@ -82,20 +82,14 @@ fun InsightsTab(matchId: String, state: MatchUiState, modifier: Modifier = Modif
         // through the whole tab and see what is in it before deciding to pay for it.
         // The bar sits over the board rather than in it, so it is reachable at any point
         // of that scroll.
-        Box(modifier.fillMaxSize()) {
-            CricketInsightsBoard(
-                matchId = matchId,
-                data = teaser,
-                state = state,
-                ground = ground,
-                modifier = Modifier.blurredForPaywall(),
-            )
-            com.haraan.app.ui.membership.InsightsLockedBar(
-                message = l.message,
-                code = l.code,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
-        }
+        CricketInsightsBoard(
+            matchId = matchId,
+            data = teaser,
+            state = state,
+            ground = ground,
+            modifier = modifier,
+            lock = l,
+        )
         return
     }
 
@@ -135,6 +129,23 @@ fun InsightsTab(matchId: String, state: MatchUiState, modifier: Modifier = Modif
 }
 
 /**
+ * One section of the board when the plan does not cover it: its own figures, blurred,
+ * under its own lock. Each section is locked separately so a reader scrolling the tab
+ * can see what every single part of it holds, and tap through from wherever they are.
+ */
+@Composable
+private fun Locked(lock: com.haraan.app.data.membership.InsightsLock?, content: @Composable () -> Unit) {
+    if (lock == null) {
+        content()
+        return
+    }
+    Box {
+        Box(Modifier.blurredForPaywall()) { content() }
+        com.haraan.app.ui.membership.SectionLockChip(lock.code, Modifier.align(Alignment.Center))
+    }
+}
+
+/**
  * The board itself. One copy, drawn sharp for a member and blurred behind the paywall for
  * everyone else — so what a reader is offered is literally what they would get.
  */
@@ -145,6 +156,8 @@ private fun CricketInsightsBoard(
     state: MatchUiState,
     ground: com.haraan.app.data.GroundInsights?,
     modifier: Modifier = Modifier,
+    /** Non-null when the viewer's plan does not cover this: every section draws locked. */
+    lock: com.haraan.app.data.membership.InsightsLock? = null,
 ) {
     LazyColumn(
         modifier = modifier
@@ -154,40 +167,47 @@ private fun CricketInsightsBoard(
         verticalArrangement = Arrangement.spacedBy(22.dp),
         contentPadding = PaddingValues(top = 12.dp, bottom = 40.dp),
     ) {
+        if (lock != null) {
+            item(key = "lockhead") {
+                com.haraan.app.ui.membership.InsightsLockedHeader(lock.message, lock.code)
+            }
+        }
         item(key = "progress") {
-            Column(Modifier.arrive("progress-$matchId")) { MatchProgressSection(matchId, data.innings, state) }
+            Locked(lock) { Column(Modifier.arrive("progress-$matchId")) { MatchProgressSection(matchId, data.innings, state) } }
         }
         if (data.innings.any { it.partnerships.isNotEmpty() }) {
             item(key = "stands") {
-                Column(Modifier.arrive("stands-$matchId")) { PartnershipsSection(matchId, data.innings, state) }
+                Locked(lock) { Column(Modifier.arrive("stands-$matchId")) { PartnershipsSection(matchId, data.innings, state) } }
             }
         }
         item(key = "wagon") {
-            Column(Modifier.arrive("wagon-$matchId")) { WagonSection(matchId, data.innings, state) }
+            Locked(lock) { Column(Modifier.arrive("wagon-$matchId")) { WagonSection(matchId, data.innings, state) } }
         }
         // Shots: shown when a stroke has been named, or when this match's scorer is asked
         // for them — then an empty card says what will fill it.
         if (data.innings.any { it.shotTypes.isNotEmpty() } || state.shotTypes) {
             item(key = "shots") {
-                Column(Modifier.arrive("shots-$matchId")) { ShotsSection(matchId, data.innings, state) }
+                Locked(lock) { Column(Modifier.arrive("shots-$matchId")) { ShotsSection(matchId, data.innings, state) } }
             }
         }
         if (state.inningsCards.any { c -> c.batters.any { it.out } }) {
             item(key = "wickets") {
-                Column(Modifier.arrive("wickets-$matchId")) { WicketsSection(matchId, state.inningsCards, state) }
+                Locked(lock) { Column(Modifier.arrive("wickets-$matchId")) { WicketsSection(matchId, state.inningsCards, state) } }
             }
         }
         item(key = "scoring") {
-            Column(Modifier.arrive("scoring-$matchId")) { ScoringSection(matchId, data.innings, state) }
+            Locked(lock) { Column(Modifier.arrive("scoring-$matchId")) { ScoringSection(matchId, data.innings, state) } }
         }
         if (state.homeSquad.isNotEmpty() || state.awaySquad.isNotEmpty()) {
             item(key = "form") {
-                AnalyseSection(
-                    team1Name = state.team1FullName.ifBlank { state.team1 },
-                    team2Name = state.team2FullName.ifBlank { state.team2 },
-                    team1Squad = state.homeSquad,
-                    team2Squad = state.awaySquad,
-                )
+                Locked(lock) {
+                    AnalyseSection(
+                        team1Name = state.team1FullName.ifBlank { state.team1 },
+                        team2Name = state.team2FullName.ifBlank { state.team2 },
+                        team1Squad = state.homeSquad,
+                        team2Squad = state.awaySquad,
+                    )
+                }
             }
         }
         ground?.let { known ->
