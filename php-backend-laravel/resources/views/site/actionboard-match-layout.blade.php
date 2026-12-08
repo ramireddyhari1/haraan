@@ -123,6 +123,7 @@
         ['key' => 'scorecard',  'label' => 'Scorecard',  'route' => route('site.gamehub.actionboard.match.scorecard', $id)],
         ['key' => 'mvp',        'label' => 'MVP',        'route' => route('site.gamehub.actionboard.match.mvp', $id)],
         ['key' => 'insights',   'label' => 'Insights',   'route' => route('site.gamehub.actionboard.match.insights', $id)],
+        ['key' => 'squads',     'label' => 'Squads',     'route' => route('site.gamehub.actionboard.match.squads', $id)],
     ];
 @endphp
 
@@ -305,11 +306,22 @@
                             <rect class="g-body g-ink" x="7.8" y="17.6" width="8.4" height="3.6" rx="1"/>
                             <path class="g-star" d="M12 5.2 L12.69 6.85 L14.47 7 L13.12 8.17 L13.53 9.9 L12 8.98 L10.47 9.9 L10.88 8.17 L9.53 7 L11.31 6.85 Z"/>
                             @break
-                        @default
+                        @case('insights')
                             <circle class="g-body g-ink" cx="12" cy="12" r="9.5"/>
                             <path class="g-ink g-shot" d="M12 12 L14.9 6.9 M12 12 L19.3 10.7 M12 12 L16.3 15 M12 12 L8.7 17.8 M12 12 L7.4 13.2 M12 12 L6.9 8.4"/>
                             <line class="g-spark g-wide" x1="12" y1="12" x2="7.54" y2="3.61"/><circle class="g-dot" cx="7.54" cy="3.61" r="1.9"/>
                             <rect class="g-fill" x="11" y="10" width="2" height="4" rx=".5"/>
+                            @break
+                        @default
+                            {{-- Squads — two players, the front one inked, the one behind quieter,
+                                 with the captain's armband as the single red detail. --}}
+                            <circle class="g-ink g-soft" cx="16.2" cy="7.6" r="2.9"/>
+                            <path class="g-ink g-soft" d="M10.95 15.69 A5.8 5 0 0 0 21.85 15.69"/>
+                            <circle class="g-body" cx="9" cy="8" r="3.6"/>
+                            <circle class="g-ink" cx="9" cy="8" r="3.6"/>
+                            <path class="g-body" d="M2.4 20.6 C2.4 15.6 5.4 13.4 9 13.4 C12.6 13.4 15.6 15.6 15.6 20.6 Z"/>
+                            <path class="g-ink" d="M2.4 20.6 C2.4 15.6 5.4 13.4 9 13.4 C12.6 13.4 15.6 15.6 15.6 20.6 Z"/>
+                            <line class="g-spark g-wide" x1="4.6" y1="17.2" x2="6.6" y2="16.4"/>
                     @endswitch
                 </svg>
                 <span>{{ $t['label'] }}</span>
@@ -318,7 +330,7 @@
     </nav>
 
     <script>
-        // Tabs behave like the app's pager rather than six separate pages:
+        // Tabs behave like the app's pager rather than seven separate pages:
         //  · the bar and tab strip stick as one block, lifting off the content once scrolled;
         //  · a tap gives a light tick and keeps the reader at the tab strip (no jump to the
         //    top and back down past the hero) on the next tab's page.
@@ -334,6 +346,17 @@
             window.addEventListener('resize', function () { if ((window.mdxEpoch || 0) === ep) stickTop(); });
             if ('ResizeObserver' in window) new ResizeObserver(stickTop).observe(bar);
             stickTop();
+            // The strip scrolls (seven tabs), so centre the selected one the way the app's
+            // tab bar keeps it in view — instantly, since the site scrolls smoothly.
+            function centreTab() {
+                var on = tabs.querySelector('.mdx-tab.is-on');
+                if (!on || tabs.scrollWidth <= tabs.clientWidth) return;
+                var want = on.offsetLeft - (tabs.clientWidth - on.offsetWidth) / 2;
+                tabs.scrollLeft = Math.max(0, Math.min(want, tabs.scrollWidth - tabs.clientWidth));
+            }
+            document.addEventListener('DOMContentLoaded', centreTab);
+            window.addEventListener('load', centreTab);
+            centreTab();
             function lift() { if ((window.mdxEpoch || 0) !== ep) return; root.classList.toggle('is-scrolled', tabs.getBoundingClientRect().top <= bar.offsetHeight + 0.5 && window.scrollY > 4); }
             window.addEventListener('scroll', lift, { passive: true });
             lift();
@@ -552,8 +575,12 @@ main.container { max-width: 100% !important; width: 100% !important; padding: 0 
     .mdx-delivery .dl-ball, .mdx-delivery .dl-shadow { animation-duration: 2.6s; }
 }
 /* ── Tabs (MatchTabs.kt): six equal slots, glyph over an 11px label, red underline ── */
-.mdx-tabs { display: flex; background: var(--bg); position: sticky; top: 58px; z-index: 20; border-bottom: 1px solid var(--border); }
-.mdx-tab { flex: 1 0 auto; min-width: 0; padding: 7px 2px 6px; white-space: nowrap; font-size: 11.5px; font-weight: 500; color: var(--ink2); text-decoration: none; position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.mdx-tabs { display: flex; background: var(--bg); position: sticky; top: 58px; z-index: 20; border-bottom: 1px solid var(--border);
+    /* Seven tabs no longer fit a phone at a readable width, so the bar scrolls —
+       the same call MatchTabs.kt makes. Each tab keeps room for "Commentary". */
+    overflow-x: auto; scrollbar-width: none; -ms-overflow-style: none; scroll-behavior: auto; overscroll-behavior-x: contain; }
+.mdx-tabs::-webkit-scrollbar { display: none; }
+.mdx-tab { flex: 1 0 auto; min-width: 68px; padding: 7px 2px 6px; white-space: nowrap; font-size: 11.5px; font-weight: 500; color: var(--ink2); text-decoration: none; position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .mdx-tab span { letter-spacing: -.1px; }
 .mdx-tab.is-on { color: var(--ink); font-weight: 600; }
 .mdx-tab.is-on::after { content: ""; position: absolute; bottom: -1px; left: 50%; transform: translateX(-50%); width: 22px; height: 2px; border-radius: 2px; background: var(--red); }

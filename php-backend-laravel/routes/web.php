@@ -124,6 +124,7 @@ Route::controller(PublicWebController::class)->group(function (): void {
     Route::get('/gamehub/actionboard/match/{id}/scorecard', 'actionBoardMatchScorecard')->name('site.gamehub.actionboard.match.scorecard');
     Route::get('/gamehub/actionboard/match/{id}/mvp', 'actionBoardMatchMvp')->name('site.gamehub.actionboard.match.mvp');
     Route::get('/gamehub/actionboard/match/{id}/insights', 'actionBoardMatchInsights')->name('site.gamehub.actionboard.match.insights');
+    Route::get('/gamehub/actionboard/match/{id}/squads', 'actionBoardMatchSquads')->name('site.gamehub.actionboard.match.squads');
     Route::middleware(['auth', 'throttle:20,1'])->post('/gamehub/actionboard/match/{id}/join', 'actionBoardJoin')->whereNumber('id')->name('site.gamehub.actionboard.join');
     Route::middleware(['auth', 'throttle:20,1'])->delete('/gamehub/actionboard/match/{id}/join', 'actionBoardCancelJoin')->whereNumber('id')->name('site.gamehub.actionboard.join.cancel');
     Route::middleware(['auth', 'throttle:30,1'])->post('/gamehub/players/{player}/follow', 'followPlayer')->name('site.player.follow');

@@ -2187,6 +2187,31 @@ final class PublicWebController extends Controller
         ]);
     }
 
+    /**
+     * Squads — the app's SquadsTab: both team sheets side by side, home down the left.
+     * Members come straight out of the detail payload (homeSquad/awaySquad), already
+     * carrying each linked account's photo and blue tick from squadWithPhotos().
+     */
+    public function actionBoardMatchSquads(string $id): View|RedirectResponse
+    {
+        $match = $this->visibleMatch($id);
+        if (! $this->isCricket($match)) {
+            return redirect()->route('site.gamehub.actionboard.match', ['id' => $id, 'tab' => 'lineups']);
+        }
+
+        $detail = $this->matchDetailFor($id);
+        $seo = $this->matchSeo($match, $detail, 'Squads');
+
+        return view('site.actionboard-match-squads', [
+            'title' => $seo['title'],
+            'detail' => $detail,
+            'id' => $id,
+            'activeTab' => 'squads',
+            ...$this->matchSponsor(),
+            'seo' => $seo,
+        ]);
+    }
+
     public function actionBoardMatchScorecard(string $id): View|RedirectResponse
     {
         $match = $this->visibleMatch($id);
