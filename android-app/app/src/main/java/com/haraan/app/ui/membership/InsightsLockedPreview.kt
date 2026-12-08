@@ -63,13 +63,15 @@ fun InsightsLockedPreview(
         modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 14.dp)
-            .heightIn(min = 380.dp, max = 460.dp)
+            .heightIn(min = 420.dp, max = 540.dp)
             .clip(RoundedCornerShape(18.dp)),
     ) {
         Box(
             Modifier
                 .fillMaxSize()
-                .then(if (canBlur) Modifier.blur(18.dp) else Modifier.alpha(0.22f)),
+                // Enough blur that no figure can be read off it, little enough that the
+                // charts are plainly charts — the whole point is that the tab is BUILT.
+                .then(if (canBlur) Modifier.blur(9.dp) else Modifier.alpha(0.28f)),
         ) {
             content()
         }
@@ -82,9 +84,9 @@ fun InsightsLockedPreview(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = 0.55f),
-                            Color.White.copy(alpha = 0.82f),
-                            Color.White.copy(alpha = 0.96f),
+                            Color.White.copy(alpha = 0.18f),
+                            Color.White.copy(alpha = 0.62f),
+                            Color.White.copy(alpha = 0.88f),
                         ),
                     ),
                 )

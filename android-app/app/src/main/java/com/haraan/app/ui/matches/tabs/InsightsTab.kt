@@ -78,7 +78,7 @@ fun InsightsTab(matchId: String, state: MatchUiState, modifier: Modifier = Modif
                             Modifier.fillMaxWidth().background(BoardPage).padding(horizontal = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(22.dp),
                         ) {
-                            Spacer(Modifier.height(12.dp))
+                            Spacer(Modifier.height(6.dp))
                             MatchProgressSection(matchId, teaser.innings, state)
                             if (teaser.innings.any { it.partnerships.isNotEmpty() }) {
                                 PartnershipsSection(matchId, teaser.innings, state)
