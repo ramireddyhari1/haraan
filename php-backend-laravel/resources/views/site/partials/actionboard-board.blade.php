@@ -89,10 +89,12 @@
 
         return match ($boardKind) {
             'batting' => $n('balls') . ' balls · ' . $n('xp') . ' Bat XP',
-            // No recorded overs (an older scorecard) leaves nothing to rate him by, so the
-            // line falls back to the XP those wickets earned.
+            // A bowler is read by his wickets and what they cost per over — the runs
+            // conceded on their own say nothing without the overs, so they are left off
+            // (user, 2026-12-09). No recorded overs leaves nothing to rate him by, so
+            // that line falls back to the XP those wickets earned.
             'bowling' => $econ !== null
-                ? number_format((float) $econ, 2) . ' econ · ' . $n('runs_conceded') . ' runs'
+                ? number_format((float) $econ, 2) . ' econ'
                 : $n('xp') . ' Ball XP',
             default => $n('matches') > 0 ? $n('matches') . ' matches' : 'XP',
         };
