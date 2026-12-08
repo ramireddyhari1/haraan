@@ -426,78 +426,17 @@
                     </div>
                 @endif
 
-                @php
-                    $top3 = $rows->filter(fn ($r) => ($r['rank'] ?? 99) <= 3)->sortBy('rank')->values();
-                    $rest = $rows->filter(fn ($r) => ($r['rank'] ?? 0) > 3)->sortBy('rank')->values();
-                    // Same headings as the app: "All states" / "All districts · <state>".
-                    $boardTitle = $scopeKey === 'state'
-                        ? 'All states'
-                        : ($board['location'] ? 'All districts · ' . $board['location'] : 'All districts');
-                @endphp
-
-                @if ($top3->isNotEmpty())
-                    {{-- Podium — 2nd | 1st | 3rd on metallic pedestals. --}}
-                    <div class="mab__podium">
-                        <div class="mab__phead">
-                            <div>
-                                <b>{{ $boardTitle }}</b>
-                                <span class="mab__pfresh"><i></i>Updated just now</span>
-                            </div>
-                            <span class="mab__pcount">{{ $rows->count() }} ranked {{ $rows->count() === 1 ? 'player' : 'players' }}</span>
-                        </div>
-                        <div class="mab__phair"></div>
-                        <div class="mab__pslots">
-                            @foreach ([2, 1, 3] as $rk)
-                                @php $p = $top3->firstWhere('rank', $rk); @endphp
-                                @if ($p === null)
-                                    <div class="mab__pslot"></div>
-                                @else
-                                    @php $medal = $abMedals[$rk]; $isFirst = $rk === 1; @endphp
-                                    <a class="mab__pslot" href="{{ !empty($p['playerId']) ? '/player/' . $p['playerId'] : '#' }}">
-                                        <span class="mab__pcrown">
-                                            @if ($isFirst)
-                                                <svg viewBox="0 0 28 16" fill="#F3CB57"><path d="M0 16 1.7 6.7 7.6 9.6 14 .6l6.4 9 5.9-2.9L28 16z"></path></svg>
-                                            @endif
-                                        </span>
-                                        <span class="mab__pav {{ $isFirst ? 'is-first' : '' }}" style="background: {{ $abColor($p['name']) }}; border-color: {{ $medal['rim'] }}">
-                                            {{ $abInitials($p['name']) }}
-                                            <span class="mab__pcoin" style="background: {{ $medal['grad'] }}; color: {{ $medal['ink'] }}">{{ $rk }}</span>
-                                        </span>
-                                        <span class="mab__pname {{ $isFirst ? 'is-first' : '' }}">{{ $p['name'] }}</span>
-                                        <span class="mab__pxp {{ $isFirst ? 'is-first' : '' }}" data-count="{{ (int) ($p['xp'] ?? 0) }}">{{ $p['xp'] ?? 0 }}</span>
-                                        <span class="mab__psub">{{ ($p['matches'] ?? 0) > 0 ? $p['matches'] . ' matches' : 'XP' }}</span>
-                                        <span class="mab__pped {{ $isFirst ? 'is-first' : '' }}" style="background: {{ $medal['grad'] }}"><i style="color: {{ $medal['ink'] }}">{{ $rk }}</i></span>
-                                    </a>
-                                @endif
-                            @endforeach
-                        </div>
-                    </div>
-                @endif
-
-                @if ($rest->isNotEmpty())
-                    <div class="mab__list">
-                        @foreach ($rest as $ri => $p)
-                            @if ($ri > 0)<div class="mab__gdiv"></div>@endif
-                            <a class="mab__lrow" href="{{ !empty($p['playerId']) ? '/player/' . $p['playerId'] : '#' }}">
-                                <span class="mab__lrank">{{ $p['rank'] }}</span>
-                                <span class="mab__lav" style="background: {{ $abColor($p['name']) }}">{{ $abInitials($p['name']) }}</span>
-                                <span class="mab__lwho">
-                                    <b>{{ $p['name'] }}</b>
-                                    <span>{{ $scopeKey === 'state' ? ($p['state'] ?? '') : ($p['district'] ?? '') }}</span>
-                                </span>
-                                <span class="mab__lxp"><b>{{ $p['xp'] ?? 0 }}</b><span>XP</span></span>
-                            </a>
-                        @endforeach
-                    </div>
-                @endif
-
-                @if ($rows->isEmpty())
-                    <div class="mab__empty">
-                        No ranked players in
-                        {{ $scopeKey === 'state' ? 'India' : ($board['location'] ?: 'your state') }}
-                        yet
-                    </div>
-                @endif
+                {{-- The board itself, in its own partial so the sport chips can re-rank it
+                     without a page load (actionBoardBoardJson renders exactly this). --}}
+                <div class="mab__board" id="mabBoard{{ $tabIndex }}" data-scope="{{ $scopeKey }}"
+                     data-location="{{ $board['location'] ?? '' }}">
+                    @include('site.partials.actionboard-board', [
+                        'rows' => $rows,
+                        'scopeKey' => $scopeKey,
+                        'location' => $board['location'],
+                        'sportLabel' => $abBoardSportLabel ?? '',
+                    ])
+                </div>
             </div>
         @endforeach
     </div>
@@ -646,7 +585,25 @@ main.container {
     /* Selected chip carries the blue glow the app's chips lift with. */
     .mab__sport.is-on { background: #2563EB; border-color: transparent; color: #fff; box-shadow: 0 4px 12px rgba(37, 99, 235, .38); }
     .mab__sport.is-on svg { color: #fff; }
-    .mab.is-board .mab__sports { display: none; }
+    /* The boards keep the chip row — they rank one sport at a time (app: `boardSport`) —
+       but they get no "All" chip, because a board cannot rank every sport at once. */
+    .mab.is-board .mab__sport[data-sport="All"] { display: none; }
+    /* Board faces: the AI player avatar when there is one, initials until then. A cut-out
+       portrait stands bare, like a team sheet (app: CutoutAvatar). */
+    /* A board being re-ranked dims rather than emptying — the old ranking stays
+       readable for the moment the fetch takes. */
+    .mab__board { transition: opacity .18s ease; }
+    .mab__board.is-loading { opacity: .45; pointer-events: none; }
+    .mab__pav img, .mab__lav img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
+    .mab__pav.is-cut, .mab__lav.is-cut {
+        background: none !important; border-color: transparent !important; box-shadow: none;
+        overflow: visible;
+    }
+    .mab__pav.is-cut img, .mab__lav.is-cut img {
+        border-radius: 0; object-fit: contain; object-position: bottom;
+        width: 128%; height: 128%; margin: -14% 0 0 -14%;
+        filter: drop-shadow(0 3px 6px rgba(0, 0, 0, .22));
+    }
 
     /* `hidden` must actually hide: every one of these carries a `display` of its own,
        which outranks the UA sheet's [hidden] { display: none } and leaves the element
@@ -1094,6 +1051,10 @@ main.container {
     var currentTab = 0;
     var currentSport = 'All';       // wire key of the active chip
     var currentSportLabel = 'All';  // what a human reads, for the empty line
+    // The boards have no "All": one ranks a single sport, so "All" reads as cricket —
+    // the app's `boardSport`. The first paint is already cricket, server-side.
+    var boardSportShown = { 3: 'cricket', 4: 'cricket' };
+    function boardSport() { return currentSport === 'All' ? 'cricket' : currentSport; }
 
     // App bar lifts (frost + elevation) once content scrolls beneath it.
     var bar = document.getElementById('mabBar');
@@ -1127,7 +1088,8 @@ main.container {
         document.getElementById('mabInd').parentNode.style.setProperty('--i', i);
         // District/State sit on the app's cooler board background (T.BgPage).
         mab.classList.toggle('is-board', i >= 3);
-        if (i >= 3) mabCountUp();
+        mabSyncChips();
+        if (i >= 3) { mabBoardLoad(i); mabCountUp(); }
         window.scrollTo({ top: 0 });
     };
 
@@ -1138,18 +1100,55 @@ main.container {
     window.mabSport = function (key, btn) {
         currentSport = key;
         currentSportLabel = (btn && btn.dataset.label) || key;
-        mab.querySelectorAll('.mab__sport').forEach(function (b) {
-            var on = b === btn;
-            b.classList.toggle('is-on', on);
-            b.setAttribute('aria-selected', on ? 'true' : 'false');
-        });
+        mabSyncChips();
         mabFilter();
+        // On a board the chip is not a filter over rows already in hand — the ranking
+        // itself is per sport, so it is re-fetched (the app re-runs its producer).
+        if (currentTab >= 3) mabBoardLoad(currentTab);
         // Keep the chosen chip in view: the strip scrolls, so one picked at its far end
         // would otherwise sit half off-screen once the list underneath redraws.
         if (btn && btn.scrollIntoView) {
             btn.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
         }
     };
+
+    // Which chip reads as selected: the viewer's own choice on the feeds, and on a board
+    // the sport it actually ranks (cricket while the choice is "All").
+    function mabSyncChips() {
+        var active = currentTab >= 3 ? boardSport() : currentSport;
+        mab.querySelectorAll('.mab__sport').forEach(function (b) {
+            var on = b.dataset.sport === active;
+            b.classList.toggle('is-on', on);
+            b.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+    }
+
+    // Re-rank one board for the chosen sport. The server renders the same partial it
+    // rendered into the page, so a re-ranked board can never drift from the first paint.
+    function mabBoardLoad(tab) {
+        var host = document.getElementById('mabBoard' + tab);
+        if (!host) return;
+        var sport = boardSport();
+        if (boardSportShown[tab] === sport) return;
+        boardSportShown[tab] = sport;
+        host.classList.add('is-loading');
+        var q = '?scope=' + encodeURIComponent(host.dataset.scope || 'district')
+            + '&sport=' + encodeURIComponent(sport)
+            + '&location=' + encodeURIComponent(host.dataset.location || '');
+        fetch('/gamehub/actionboard/boards/json' + q, { headers: { 'Accept': 'text/html' } })
+            .then(function (r) { if (!r.ok) throw 0; return r.text(); })
+            .then(function (html) {
+                host.innerHTML = html;
+                host.classList.remove('is-loading');
+                mabCountUp(host);
+            })
+            .catch(function () {
+                host.classList.remove('is-loading');
+                // Let the next chip tap try again rather than leaving a stale sport claimed.
+                boardSportShown[tab] = null;
+                host.innerHTML = '<div class="mab__empty">Could not load this board. Check your connection and try again.</div>';
+            });
+    }
 
     // Show the cards that match the chip, and let each panel's own empty line speak when
     // none do — one filter over the Live and Finished feeds, which share a card partial.
@@ -1196,11 +1195,9 @@ main.container {
     };
 
     // Count-up the podium headline scores so the board feels alive (PodiumSlot).
-    var counted = false;
-    function mabCountUp() {
-        if (counted) return;
-        counted = true;
-        mab.querySelectorAll('.mab__pxp[data-count]').forEach(function (el) {
+    function mabCountUp(root) {
+        (root || mab).querySelectorAll('.mab__pxp[data-count]:not([data-counted])').forEach(function (el) {
+            el.setAttribute('data-counted', '1');
             var target = +el.dataset.count || 0;
             var t0 = null;
             function step(ts) {

@@ -40,6 +40,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Response;
 use Illuminate\Http\Request;
 use App\Support\BusinessClock;
 use Illuminate\Support\Carbon;
@@ -1640,6 +1641,15 @@ final class PublicWebController extends Controller
      * measure true distance even though these rows were created without a GPS fix.
      * Delegates to the shared {@see MatchGeocoder} (same logic the app feed uses).
      */
+    /** Sports the ranked boards can show — the app's SportFilterRow, minus "All". */
+    private const BOARD_SPORTS = [
+        'cricket', 'football', 'basketball', 'volleyball',
+        'kabaddi', 'tennis', 'table_tennis', 'badminton',
+    ];
+
+    /** The boards get no "All" chip, so an unset sport means cricket (app: `boardSport`). */
+    private const BOARD_DEFAULT_SPORT = 'cricket';
+
     private function ensureMatchCoords(LiveMatch $m): void
     {
         (new MatchGeocoder)->ensureCoords($m);
@@ -1802,10 +1812,15 @@ final class PublicWebController extends Controller
         // location at all. Reading them as the viewer's own district/state left both tabs
         // blank for every signed-out visitor, and showed a signed-in one a single district
         // where the app shows their whole state.
+        // The boards rank ONE sport at a time (the XP ledger records it), and the page
+        // opens on the app's default: its sport chip starts on "All", which the board
+        // tabs read as cricket (MainScreen.kt `boardSport`). The chips re-rank from
+        // actionBoardBoardJson() after that, without a page load.
+        $boardSport = self::BOARD_DEFAULT_SPORT;
         if ($boardState !== '') {
-            $districtBoard = $leaderboards->monthly('state', null, $boardState, 50);
+            $districtBoard = $leaderboards->monthly('state', null, $boardState, 50, sport: $boardSport);
         }
-        $stateBoard = $leaderboards->monthly('india', null, null, 50);
+        $stateBoard = $leaderboards->monthly('india', null, null, 50, sport: $boardSport);
 
         // Scheduled tab — the app's two lanes, read through the SAME API controllers the
         // app calls so the web can never disagree with it: "Mine" (the signed-in creator's
@@ -1835,6 +1850,8 @@ final class PublicWebController extends Controller
             'abStateBoard' => $stateBoard,
             // Which state the District board covers ('' when we could not tell).
             'abBoardState' => $boardState,
+            'abBoardSport' => $boardSport,
+            'abBoardSportLabel' => self::boardSportLabel($boardSport),
             // Sponsor spot under the Live and Finished lists: a Haraan sponsor booked into
             // `actionboard_feed` first, else AdSense from /control → Marketing → Ad networks.
             'abFeedAd' => $this->usableAd('actionboard_feed'),
@@ -1850,6 +1867,48 @@ final class PublicWebController extends Controller
                 ],
             ],
         ]);
+    }
+
+    /**
+     * One ranked board, re-rendered for a sport the viewer picked from the chip row —
+     * the web's answer to the app re-running CrexLeaderboardSection's producer when
+     * `boardSport` changes. Returns the board partial's HTML, which the page drops into
+     * the panel, so the markup can never drift from the server-rendered first paint.
+     *
+     * Public and read-only: it ranks the same months and scopes the public
+     * /api/leaderboards endpoints already serve.
+     */
+    public function actionBoardBoardJson(Request $request): Response
+    {
+        $scope = $request->query('scope') === 'state' ? 'state' : 'district';
+        $sport = self::boardSport((string) $request->query('sport', ''));
+        // The District tab ranks every district of ONE state (API scope `state`); the
+        // State tab is the all-India board and takes no location.
+        $location = trim((string) $request->query('location', ''));
+        $rows = $scope === 'state'
+            ? app(LeaderboardService::class)->monthly('india', null, null, 50, sport: $sport)
+            : ($location === '' ? [] : app(LeaderboardService::class)->monthly('state', null, $location, 50, sport: $sport));
+
+        return response(view('site.partials.actionboard-board', [
+            'rows' => collect($rows),
+            'scopeKey' => $scope,
+            'location' => $location !== '' ? $location : null,
+            'sportLabel' => self::boardSportLabel($sport),
+        ])->render());
+    }
+
+    /** The sport a board ranks: one of the chips, defaulting to cricket like the app. */
+    private static function boardSport(string $raw): string
+    {
+        $raw = strtolower(trim($raw));
+
+        return in_array($raw, self::BOARD_SPORTS, true) ? $raw : self::BOARD_DEFAULT_SPORT;
+    }
+
+    /** "table_tennis" → "Table Tennis", for the empty line. */
+    private static function boardSportLabel(string $sport): string
+    {
+        return $sport === self::BOARD_DEFAULT_SPORT ? '' : ucwords(str_replace('_', ' ', $sport));
     }
 
     /**

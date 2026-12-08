@@ -147,6 +147,8 @@ Route::controller(PublicWebController::class)->group(function (): void {
     Route::middleware(['auth', 'throttle:30,1'])->delete('/gamehub/players/{player}/follow', 'unfollowPlayer')->name('site.player.unfollow');
     Route::get('/gamehub/actionboard/match/{id}/json', 'actionBoardMatchJson')->name('site.gamehub.actionboard.match.json');
     Route::get('/gamehub/actionboard/matches/json', 'actionBoardMatchesJson')->name('site.gamehub.actionboard.matches.json');
+    // One ranked board re-rendered for a sport chip (District/State tabs).
+    Route::get('/gamehub/actionboard/boards/json', 'actionBoardBoardJson')->name('site.gamehub.actionboard.boards.json');
     Route::get('/gamehub/leaderboard', 'leaderboard')->name('site.gamehub.leaderboard');
     Route::get('/search', 'search')->name('site.search');
     Route::get('/api/search/suggest', 'searchSuggest')->name('api.search.suggest');
