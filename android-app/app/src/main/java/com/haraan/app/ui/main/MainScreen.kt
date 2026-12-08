@@ -9866,17 +9866,19 @@ private fun CrexLeaderboardSection(
             name = row.name,
             // District tab: the player's district. State tab: the player's state.
             team = (if (isStateBoard) row.state else row.district).orEmpty(),
-            // Main board = total XP; the Bat board ranks by batting XP (runs), the Ball
-            // board by bowling XP (wickets). The server sends the ranked figure as xp.
+            // The big number is whatever the board is ranked BY — the server ranks the Bat
+            // board on runs and the Ball board on wickets (economy separating bowlers level
+            // on wickets), so showing XP here read as a board sorted by nothing visible.
             primaryStat = when (board) {
-              "batting" -> "${row.xp} Bat XP"
-              "bowling" -> "${row.xp} Ball XP"
+              "batting" -> "${row.runs} ${if (row.runs == 1) "Run" else "Runs"}"
+              "bowling" -> "${row.wickets} ${if (row.wickets == 1) "Wkt" else "Wkts"}"
               else -> "${row.xp} XP"
             },
-            // Under the XP, the cricket behind it: runs for a batter, wickets for a bowler.
+            // Under it, what that figure cost or earned. A bowler is read by his economy;
+            // the runs he conceded say nothing without the overs beside them.
             secondaryStat = when (board) {
-              "batting" -> "${row.runs} runs · ${row.balls} balls"
-              "bowling" -> "${row.wickets} ${if (row.wickets == 1) "wkt" else "wkts"} · ${row.runsConceded} runs"
+              "batting" -> "${row.balls} balls · ${row.xp} Bat XP"
+              "bowling" -> row.economy?.let { "%.2f econ".format(it) } ?: "${row.xp} Ball XP"
               else -> if (row.matches > 0) "${row.matches} matches" else ""
             },
             rank = row.rank,

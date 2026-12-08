@@ -28,6 +28,8 @@ data class LeaderboardRow(
   val balls: Int = 0,
   val wickets: Int = 0,
   val runsConceded: Int = 0,
+  /** Runs per over on the ball board; null when no overs were recorded for him. */
+  val economy: Double? = null,
 )
 
 /**
@@ -94,6 +96,7 @@ class LeaderboardRepository(
             balls = o.optInt("balls", 0),
             wickets = o.optInt("wickets", 0),
             runsConceded = o.optInt("runs_conceded", 0),
+            economy = o.optDouble("economy", Double.NaN).takeIf { !it.isNaN() },
           )
         }
       } catch (_: Exception) {
