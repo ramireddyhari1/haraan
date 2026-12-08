@@ -232,16 +232,33 @@ class HomeActivity : ComponentActivity(), PaymentResultWithDataListener {
   }
 
   /**
-   * Pull a deep link off a launch/tap intent. Web URLs open in the browser; app
-   * links are handed to [DeepLinkState] for MainAppContainer to route.
+   * Pull a deep link off a launch/tap intent.
+   *
+   * Two sources, same handling:
+   *  - a tapped push, carrying its target as [PushNotifications.EXTRA_DEEP_LINK];
+   *  - a tapped haraan.app link, which Android delivers as the intent's own data once
+   *    the App Link is verified (manifest `autoVerify` + /.well-known/assetlinks.json).
+   *    The phone without Haraan opens the same URL in a browser instead — nothing here
+   *    runs, and the website is the fallback by construction.
+   *
+   * Anything the app CAN show goes to [DeepLinkState] for MainNavigation /
+   * MainAppContainer to route; a web URL it cannot (a /control page, an outside site
+   * in a push payload) is handed to the browser.
    */
   private fun handleDeepLinkIntent(intent: Intent?) {
-    val link = intent?.getStringExtra(PushNotifications.EXTRA_DEEP_LINK)?.takeIf { it.isNotBlank() }
-      ?: return
-    if (DeepLinks.isWebUrl(link)) {
-      runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) }
-    } else {
-      DeepLinkState.set(link)
+    val pushed = intent?.getStringExtra(PushNotifications.EXTRA_DEEP_LINK)?.takeIf { it.isNotBlank() }
+    val tapped = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data?.toString()?.takeIf { it.isNotBlank() }
+    val link = pushed ?: tapped ?: return
+    when {
+      DeepLinks.parse(link) != null -> DeepLinkState.set(link)
+      // A link Android handed US and we can't place. Opening it with ACTION_VIEW would
+      // come straight back through the same App Link filter, for ever; land on home
+      // instead. (Shouldn't happen: every claimed path has a case in DeepLinks.)
+      tapped != null && DeepLinks.isSiteUrl(link) -> DeepLinkState.set("haraan://home")
+      // A push pointing somewhere only the web can show (/legal, /control, an outside
+      // site). Not claimed in the manifest, so the browser really does get it.
+      DeepLinks.isWebUrl(link) ->
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) }
     }
   }
 

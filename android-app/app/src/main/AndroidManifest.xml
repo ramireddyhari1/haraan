@@ -59,7 +59,80 @@
         <activity
             android:name=".HomeActivity"
             android:launchMode="singleTop"
-            android:exported="true" />
+            android:exported="true">
+            <!--
+              A haraan.app link opens IN THE APP when Haraan is installed, and on the
+              website when it is not. That is the whole deal, and it needs both halves:
+              autoVerify here, and https://haraan.app/.well-known/assetlinks.json listing
+              the signing certificate (served by Web\AssetLinksController). With the file
+              in place Android opens these paths straight in the app - no "Open with"
+              dialog. Without it verification just fails and every link stays on the web,
+              so a stale fingerprint degrades instead of breaking.
+
+              ONLY paths the app can actually show are claimed. /control, /partner, /legal,
+              /login, /t/{code} and the marketing pages are deliberately left out: claiming
+              a URL the app cannot render would strand the user on the home screen with no
+              way back to the page they tapped.
+
+              Prefix pairs ("/events" + "/events/") on purpose: a bare pathPrefix="/events"
+              would also swallow a future /events-something page.
+            -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="haraan.app" />
+                <!-- Events: the list, a city list, and one event's detail. -->
+                <data android:path="/events" />
+                <data android:pathPrefix="/events/" />
+                <!-- Pulse / GameHub: the hub, a venue, the ActionBoard, a match, the leaderboard. -->
+                <data android:path="/gamehub" />
+                <data android:pathPrefix="/gamehub/" />
+                <!-- City venue pages (/venues/kadapa, /venues/kadapa/cricket). -->
+                <data android:pathPrefix="/venues/" />
+                <!-- A player's public profile. -->
+                <data android:pathPrefix="/player/" />
+                <!-- Member plans. -->
+                <data android:path="/membership" />
+            </intent-filter>
+            <!--
+              The app's own scheme. Not browser-facing (nothing verifies it): it is what
+              in-app buttons, push payloads and QR codes use - haraan://gamehub,
+              haraan://chat/12, haraan://rewards/match/88. See push/DeepLinks.kt.
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <!--
+                  Hosts listed one by one, NOT a bare scheme. CameraDeviceActivity owns
+                  haraan://camera; a filter here matching any host would make every camera
+                  QR open Android's "which Haraan screen?" chooser. Keep in step with
+                  DeepLinks.parse.
+                -->
+                <data android:scheme="haraan" android:host="home" />
+                <data android:scheme="haraan" android:host="events" />
+                <data android:scheme="haraan" android:host="event" />
+                <data android:scheme="haraan" android:host="gamehub" />
+                <data android:scheme="haraan" android:host="venue" />
+                <data android:scheme="haraan" android:host="venues" />
+                <data android:scheme="haraan" android:host="matches" />
+                <data android:scheme="haraan" android:host="match" />
+                <data android:scheme="haraan" android:host="play" />
+                <data android:scheme="haraan" android:host="actionboard" />
+                <data android:scheme="haraan" android:host="board" />
+                <data android:scheme="haraan" android:host="chat" />
+                <data android:scheme="haraan" android:host="player" />
+                <data android:scheme="haraan" android:host="players" />
+                <data android:scheme="haraan" android:host="rewards" />
+                <data android:scheme="haraan" android:host="notifications" />
+                <data android:scheme="haraan" android:host="inbox" />
+                <data android:scheme="haraan" android:host="bell" />
+                <data android:scheme="haraan" android:host="membership" />
+                <data android:scheme="haraan" android:host="plans" />
+                <data android:scheme="haraan" android:host="pro" />
+            </intent-filter>
+        </activity>
 
         <!-- Bowling sessions (Hero): named LBW-camera practice sessions, live and history. -->
         <activity

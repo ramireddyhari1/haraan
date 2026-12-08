@@ -313,6 +313,37 @@ class EventRepository(
         return listOfNotNull(datePart, time.takeIf { it.isNotBlank() }).joinToString(", ")
     }
 
+    /**
+     * The browse-card fields for ONE event, read from the same detail endpoint.
+     *
+     * For a shared link (haraan.app/events/31-…): the detail NavKey carries the title,
+     * date, venue and poster that the header draws before the rest of the page loads, and
+     * a deep link has only an id. Null when the event is gone or unpublished — the caller
+     * then falls back to the Events list rather than pushing a blank page.
+     */
+    suspend fun getEventCard(eventId: String): EventApiItem? = withContext(Dispatchers.IO) {
+        val body = ConditionalHttp.getText("${baseUrl}/api/events/$eventId")
+            ?: return@withContext null
+        val o = runCatching { JSONObject(body).optJSONObject("data") }.getOrNull()
+            ?: return@withContext null
+        EventApiItem(
+            id = o.optString("id").ifBlank { eventId },
+            title = o.optString("title"),
+            date = formatWhen(o.optString("date"), o.optString("time")),
+            venue = o.optString("venue").ifBlank { o.optString("location") },
+            price = formatPrice(o.optDouble("price", 0.0)),
+            category = o.optString("category"),
+            imageUrl = resolveImage(firstImage(o)),
+            isFillingFast = false,
+            rating = if (o.isNull("rating")) 0.0 else o.optDouble("rating", 0.0),
+            placements = emptyList(),
+            city = o.optString("city").takeIf { it.isNotBlank() && it != "null" } ?: "",
+            latitude = if (o.isNull("latitude")) null else o.optDouble("latitude").takeIf { !it.isNaN() },
+            longitude = if (o.isNull("longitude")) null else o.optDouble("longitude").takeIf { !it.isNaN() },
+            soldOut = o.optBoolean("soldOut", false),
+        )
+    }
+
     /** Sellable ticket tiers for one event. Empty when the event has none (flat-price event). */
     suspend fun getEventTickets(eventId: String, token: String? = null): List<EventTicketType> =
         getEventDetail(eventId, token).ticketTypes

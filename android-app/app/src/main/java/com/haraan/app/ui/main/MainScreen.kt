@@ -596,7 +596,6 @@ internal fun MainAppContainer(
       com.haraan.app.push.DeepLinkTarget.Inbox -> { selectedTab = 0; showNotifications = true }
       com.haraan.app.push.DeepLinkTarget.Events -> { selectedTab = 0; activeSubTab = "Events" }
       com.haraan.app.push.DeepLinkTarget.GameHub -> { selectedTab = 0; activeSubTab = "GameHub" }
-      is com.haraan.app.push.DeepLinkTarget.MatchRewards -> com.haraan.app.data.rewards.RewardsNav.open(target.matchId)
       is com.haraan.app.push.DeepLinkTarget.Chat -> {
         // A tapped message notification: into the ActionBoard, which opens the thread itself.
         selectedTab = 0
@@ -609,6 +608,25 @@ internal fun MainAppContainer(
         showActionBoardDetail = true
         com.haraan.app.ui.matches.ActionBoardNav.requestCreate()
       }
+      // haraan.app/gamehub/actionboard (and the leaderboard, one tap inside it).
+      com.haraan.app.push.DeepLinkTarget.ActionBoard -> {
+        selectedTab = 0
+        showActionBoardDetail = true
+      }
+      // haraan.app/player/HRN4K2 — the same profile sheet a ranked row opens.
+      is com.haraan.app.push.DeepLinkTarget.Player -> {
+        selectedTab = 0
+        activeSubTab = "GameHub"
+        gameHubPlayerId = target.playerId
+      }
+      // An event, a venue, a match, the plans: pushed screens, so MainNavigation routes
+      // them AND consumes the link. Returning here without consuming is what stops this
+      // effect from swallowing it first.
+      is com.haraan.app.push.DeepLinkTarget.Event,
+      is com.haraan.app.push.DeepLinkTarget.Venue,
+      is com.haraan.app.push.DeepLinkTarget.Match,
+      is com.haraan.app.push.DeepLinkTarget.MatchRewards,
+      com.haraan.app.push.DeepLinkTarget.Membership -> return@LaunchedEffect
       null -> {} // unknown link: just bring the app to the foreground
     }
     com.haraan.app.push.DeepLinkState.consume()

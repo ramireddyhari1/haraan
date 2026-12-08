@@ -54,15 +54,82 @@ fun MainNavigation() {
       if (backStack.lastOrNull() != key) backStack.add(key)
     }
   }
+  /*
+   * Deep links that open a PUSHED screen — a shared haraan.app link to one event, venue
+   * or match, a tapped reward push, a membership link. Handled here because only this
+   * composable owns the back stack; the tab-level targets (Events, GameHub, the inbox, a
+   * chat) are MainAppContainer's, and the two halves deliberately do not overlap:
+   * whoever acts on a link is also the one that consumes it.
+   *
+   * Event and venue detail screens take display data, not just an id, so those two load
+   * the entity first and fall back to the matching tab if it has gone (unpublished event,
+   * deleted venue) rather than pushing a page with a blank header.
+   */
   LaunchedEffect(backStack) {
     com.haraan.app.push.DeepLinkState.pending.collect { link ->
-      if (link != null) {
-        val target = com.haraan.app.push.DeepLinks.parse(link)
-        if (target is com.haraan.app.push.DeepLinkTarget.MatchRewards) {
-          val key = MatchRewardsKey(target.matchId)
-          if (backStack.lastOrNull() != key) backStack.add(key)
-          com.haraan.app.push.DeepLinkState.consume()
+      val target = com.haraan.app.push.DeepLinks.parse(link ?: return@collect) ?: return@collect
+      fun push(key: NavKey) {
+        if (backStack.lastOrNull() != key) backStack.add(key)
+      }
+      // Consume before any network call: a slow load must not leave the link pending,
+      // where a recomposition would act on it twice.
+      fun take() = com.haraan.app.push.DeepLinkState.consume()
+      when (target) {
+        is com.haraan.app.push.DeepLinkTarget.MatchRewards -> {
+          take(); push(MatchRewardsKey(target.matchId))
         }
+        is com.haraan.app.push.DeepLinkTarget.Match -> {
+          take(); push(MatchDetails(id = target.matchId))
+        }
+        com.haraan.app.push.DeepLinkTarget.Membership -> {
+          take(); push(Membership)
+        }
+        is com.haraan.app.push.DeepLinkTarget.Event -> {
+          take()
+          val card = runCatching {
+            com.haraan.app.data.EventRepository().getEventCard(target.eventId)
+          }.getOrNull()
+          if (card == null) {
+            // Gone or unpublished: land on the events list instead of a dead page.
+            com.haraan.app.push.DeepLinkState.set("haraan://events")
+          } else {
+            push(
+              EventDetail(
+                id = card.id,
+                title = card.title,
+                date = card.date,
+                venue = card.venue,
+                price = card.price,
+                category = card.category,
+                imageUrl = card.imageUrl,
+                // The real description, notes and organiser come from the detail call
+                // the screen makes itself; nothing to seed here.
+              )
+            )
+          }
+        }
+        is com.haraan.app.push.DeepLinkTarget.Venue -> {
+          take()
+          val venue = runCatching {
+            com.haraan.app.data.VenueRepository().getVenueDetail(target.venueId)
+          }.getOrNull()
+          if (venue == null) {
+            com.haraan.app.push.DeepLinkState.set("haraan://gamehub")
+          } else {
+            push(
+              VenueDetail(
+                id = venue.id,
+                title = venue.name,
+                location = venue.location,
+                rating = venue.rating,
+                category = venue.category,
+                price = venue.price,
+                imageUrl = venue.images.firstOrNull().orEmpty(),
+              )
+            )
+          }
+        }
+        else -> Unit // tab-level target: MainAppContainer's to route and consume
       }
     }
   }

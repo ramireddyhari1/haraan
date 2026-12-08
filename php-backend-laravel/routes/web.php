@@ -27,6 +27,7 @@ use App\Http\Controllers\Web\AdminPayoutsController;
 use App\Http\Controllers\Web\AdminRolesController;
 use App\Http\Controllers\Web\AdminTeamController;
 use App\Http\Controllers\Web\AdminUsersController;
+use App\Http\Controllers\Web\AssetLinksController;
 use App\Http\Controllers\Web\EventBookingController;
 use App\Http\Controllers\Web\LiveMatchController;
 use App\Http\Controllers\Web\MembershipController;
@@ -89,6 +90,21 @@ foreach (['/ads.txt' => 'web', '/app-ads.txt' => 'app'] as $adsTxtPath => $adsTx
             PreventRequestForgery::class,
         ]);
 }
+
+// Android App Links: the file that lets a haraan.app link open in the installed app.
+// Must be served from the bare domain over https with content-type application/json and
+// no redirect — Android's verifier follows neither. Sessions/CSRF stripped so the
+// response carries no Set-Cookie (the verifier fetches it anonymously, and a
+// cache-busting cookie would only slow it down).
+Route::get('/.well-known/assetlinks.json', AssetLinksController::class)
+    ->name('site.assetlinks')
+    ->withoutMiddleware([
+        StartSession::class,
+        ShareErrorsFromSession::class,
+        AddQueuedCookiesToResponse::class,
+        EncryptCookies::class,
+        PreventRequestForgery::class,
+    ]);
 
 // Haraan ball tracking — public SEO page; copy lives in /control → Platform → Ball tracking page.
 Route::get('/ball-tracking', [\App\Http\Controllers\Web\BallTrackingController::class, 'show'])->name('site.ball-tracking');
