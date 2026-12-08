@@ -114,14 +114,17 @@
     @foreach([[$striker, $strikerRB, true], [$nonStriker, $nonStrikerRB, false]] as [$nm, $rb, $onStrike])
         @if($nm !== '')
             @php $bl = $batLine($nm); $xp = $rb['runs'] + $bl['fours'] + $bl['sixes'] * 2; @endphp
-            <div class="cm-prow">
+            @php
+                $batHref = hrn_player_url($squad, $nm);
+            @endphp
+            <a class="cm-prow" @if($batHref) href="{{ $batHref }}" @endif>
                 <img class="cm-face" src="{{ $faceOf($nm) }}" alt="" loading="lazy">
                 <div class="cm-who">
                     <b>{{ $nm }}{{ $onStrike ? ' *' : '' }}</b>
                     <span><em>SR {{ hrn_sr($rb['runs'], $rb['balls']) }}</em><i class="cm-xp">+{{ $xp }} XP</i></span>
                 </div>
                 <span class="c38 cm-strong">{{ $rb['runs'] }}</span><span class="c34">{{ $rb['balls'] }}</span><span class="c30">{{ $bl['fours'] }}</span><span class="c30">{{ $bl['sixes'] }}</span><i></i>
-            </div>
+            </a>
         @endif
     @endforeach
     @if($pShip !== '' || $lastWkt !== '')
@@ -132,14 +135,17 @@
             <span class="cm-h-name">BOWLER</span>
             <span class="c48">W-R</span><span class="c36">OV</span><span class="c48">ECON</span><i></i>
         </div>
-        <div class="cm-prow">
+        @php
+            $bowlHref = hrn_player_url($squad, $bowler);
+        @endphp
+        <a class="cm-prow" @if($bowlHref) href="{{ $bowlHref }}" @endif>
             <img class="cm-face" src="{{ $faceOf($bowler) }}" alt="" loading="lazy">
             <div class="cm-who">
                 <b>{{ $bowler }}@if($verifiedOf($bowler))<svg class="cm-tick" viewBox="0 0 24 24" aria-label="Verified"><path fill="#2563EB" d="m23 12-2.44-2.79.34-3.69-3.61-.82-1.89-3.2L12 2.96 8.6 1.5 6.71 4.69 3.1 5.5l.34 3.7L1 12l2.44 2.79-.34 3.7 3.61.82L8.6 22.5l3.4-1.47 3.4 1.46 1.89-3.19 3.61-.82-.34-3.69L23 12zm-12.91 4.72-3.8-3.81 1.48-1.48 2.32 2.33 5.85-5.87 1.48 1.48-7.33 7.35z"/></svg>@endif</b>
                 <span><em>BOWLER</em><i class="cm-xp">+{{ $bwWkts * 20 + 5 }} XP</i></span>
             </div>
             <span class="c48 cm-strong">{{ $bwFig !== '' ? $bwFig : '0-0' }}</span><span class="c36">{{ $bwOv !== '' ? $bwOv : '0.0' }}</span><span class="c48">{{ $bwEcon }}</span><i></i>
-        </div>
+        </a>
     @endif
 </div>
 @endif
@@ -184,11 +190,14 @@
                     default => (int) ($c['runs'] ?? 0) . ' runs',
                 };
             @endphp
-            <div class="cm-row">
+            @php
+                $walkHref = hrn_player_url($squad, $nm, $line['playerId'] ?? null);
+            @endphp
+            <a class="cm-row" @if($walkHref) href="{{ $walkHref }}" @endif>
                 <span class="cm-ov">{{ $line['over'] ?? '' }}</span>
                 <img class="cm-walk" src="{{ $faceOf($nm, $line['photo'] ?? null) }}" alt="" loading="lazy">
                 <div class="cm-walk-txt"><b>{{ $nm }}</b><span>walks in · {{ $note }}</span></div>
-            </div>
+            </a>
         @elseif(!empty($line['wicket']))
             @php
                 $inn=(int)($line['innings']??1); $over=(string)($line['over']??'');
@@ -198,7 +207,10 @@
                 $dismissal = trim($dismissal) !== '' ? $dismissal : 'out';
                 $bat = ($fw['batter'] ?? '') !== '' ? $fw['batter'] : (trim((string)($line['battingName']??'')) ?: 'Batter');
             @endphp
-            <div class="cm-wkt">
+            @php
+                $wktHref = hrn_player_url($squad, $bat, $line['playerId'] ?? null);
+            @endphp
+            <a class="cm-wkt" @if($wktHref) href="{{ $wktHref }}" @endif>
                 <span class="cm-wkt-face">
                     <img src="{{ $faceOf($bat, $line['photo'] ?? null) }}" alt="" loading="lazy">
                     <i>W</i>
@@ -233,7 +245,7 @@
                     @if(!empty($fw['score']))<b>{{ $fw['score'] }}</b>@endif
                     @if($over!=='')<span>{{ $over }} ov</span>@endif
                 </div>
-            </div>
+            </a>
         @else
             @php
                 $label = (string)($line['label']??'');
@@ -261,6 +273,10 @@
 
 <style>
 /* Commentary tab, as CommentaryTab.kt draws it. */
+/* Rows that open a player (the app's opensPlayer) are anchors; one without a match
+   carries no href and stays plain text, so a guest or an ambiguous name opens nobody. */
+a.cm-prow, a.cm-row, a.cm-wkt { color: inherit; text-decoration: none; }
+a.cm-prow:active, a.cm-row[href]:active { background: #F8FAFC; }
 .cm-status { text-align: center; margin-top: -4px; }
 .cm-status span { display: inline-block; background: rgba(245,158,11,.12); color: #B45309; font-size: 11px; font-weight: 600; padding: 5px 14px; border-radius: 999px; }
 .cm-ball { width: 21px; height: 21px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 10.5px; font-weight: 500; color: var(--ink2); background: var(--bg); border: 1px solid var(--border); flex: 0 0 auto; }

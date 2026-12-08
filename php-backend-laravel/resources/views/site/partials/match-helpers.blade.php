@@ -131,4 +131,93 @@ if (!function_exists('hrn_parse_rb')) {
         return ['runs' => 0, 'balls' => 0];
     }
 }
+
+if (!function_exists('hrn_clean_player_name')) {
+    /** The scorer's form of a name, stripped: "Sai kumarreddy*", "Ravi (c)", "K C.". */
+    function hrn_clean_player_name(?string $s): string
+    {
+        $n = trim((string) $s);
+        foreach (['(c)', '(wk)', '(vc)'] as $suffix) {
+            if (str_ends_with(strtolower($n), $suffix)) {
+                $n = substr($n, 0, -strlen($suffix));
+            }
+        }
+
+        // trim()'s charlist is bytes (it would cut a UTF-8 dagger in half), so both marks go through str_replace.
+        return trim(str_replace(['†', '*'], '', $n));
+    }
+}
+
+if (!function_exists('hrn_squad_member')) {
+    /**
+     * The registered squad member a shown name (or a line's playerId) belongs to — a port
+     * of the app's PlayerLink.memberFor. A guest, a typo or a name two players share stays
+     * plain text: opening the wrong person is worse than opening nobody.
+     */
+    function hrn_squad_member(array $squad, ?string $shown, ?string $playerId = null): ?array
+    {
+        $registered = [];
+        foreach ($squad as $m) {
+            if (! is_array($m)) continue;
+            $id = trim((string) ($m['id'] ?? ''));
+            if ($id === '' || strtolower($id) === 'null') continue;
+            if (filter_var($m['is_guest'] ?? false, FILTER_VALIDATE_BOOLEAN)) continue;
+            if (trim((string) ($m['name'] ?? '')) === '') continue;
+            $registered[] = $m;
+        }
+        if ($registered === []) return null;
+
+        // The feed names the player outright — no guessing needed.
+        $pid = trim((string) $playerId);
+        if ($pid !== '' && strtolower($pid) !== 'null') {
+            foreach ($registered as $m) {
+                if (strcasecmp(trim((string) $m['id']), $pid) === 0) return $m;
+            }
+        }
+
+        $key = hrn_clean_player_name($shown);
+        if ($key === '') return null;
+        // Exactly one, or none: an ambiguous name must not open a profile.
+        $one = function (array $list): ?array {
+            $byId = [];
+            foreach ($list as $m) $byId[trim((string) $m['id'])] = $m;
+            return count($byId) === 1 ? reset($byId) : null;
+        };
+
+        $exact = array_filter($registered, fn ($m) => strcasecmp(hrn_clean_player_name($m['name']), $key) === 0);
+        if ($hit = $one($exact)) return $hit;
+
+        foreach ($registered as $m) {
+            $u = ltrim(trim((string) ($m['username'] ?? '')), '@');
+            if ($u !== '' && strcasecmp($u, ltrim($key, '@')) === 0) return $m;
+        }
+
+        // Crease form: "Sandeep V." for "Sandeep Varma".
+        $parts = preg_split('/\s+/u', $key, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        if (count($parts) === 2 && mb_strlen(rtrim($parts[1], '.')) === 1) {
+            $first = $parts[0]; $initial = rtrim($parts[1], '.');
+            $short = array_filter($registered, function ($m) use ($first, $initial) {
+                $mp = preg_split('/\s+/u', hrn_clean_player_name($m['name']), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+                return count($mp) >= 2 && strcasecmp($mp[0], $first) === 0 && stripos($mp[1], $initial) === 0;
+            });
+            if ($hit = $one($short)) return $hit;
+        }
+
+        // A shortened or extended form of exactly one player's name.
+        return $one(array_filter($registered, function ($m) use ($key) {
+            $n = hrn_clean_player_name($m['name']);
+            return stripos($n, $key) === 0 || stripos($key, $n) === 0;
+        }));
+    }
+}
+
+if (!function_exists('hrn_player_url')) {
+    /** Their profile page, or null when the name resolved to nobody. */
+    function hrn_player_url(array $squad, ?string $shown, ?string $playerId = null): ?string
+    {
+        $m = hrn_squad_member($squad, $shown, $playerId);
+
+        return $m === null ? null : route('site.player.profile', ['player_id' => trim((string) $m['id'])]);
+    }
+}
 @endphp

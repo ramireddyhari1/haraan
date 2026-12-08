@@ -19,26 +19,14 @@
     $overLog = is_array($d['overLog'] ?? null) ? $d['overLog'] : [];
     $partnership = $d['partnership'] ?? null;
 
-    // Squad lookup, so the crease can show a face and open a profile — the app's
-    // liveAvatarFor(): exact name first, then a prefix match either way, since the
-    // scorer stores a short name where the squad holds the full one.
+    // Squad lookup, so the crease can show a face and open a profile.
     $squad = array_merge(
         is_array($d['homeSquad'] ?? null) ? $d['homeSquad'] : [],
         is_array($d['awaySquad'] ?? null) ? $d['awaySquad'] : [],
     );
-    $findPlayer = function (?string $name) use ($squad): ?array {
-        $key = trim(rtrim(trim((string) $name), '*'));
-        if ($key === '') return null;
-        $exact = null; $loose = null;
-        foreach ($squad as $m) {
-            if (! is_array($m)) continue;
-            $n = trim((string) ($m['name'] ?? ''));
-            if ($n === '') continue;
-            if (mb_strtolower($n) === mb_strtolower($key)) { $exact = $m; break; }
-            if ($loose === null && (stripos($n, $key) === 0 || stripos($key, $n) === 0)) $loose = $m;
-        }
-        return $exact ?? $loose;
-    };
+    // One rule for every tab: the app's PlayerLink.memberFor (see match-helpers) —
+    // exact name, then @handle, then the crease form, and only ever one match.
+    $findPlayer = fn (?string $name) => hrn_squad_member($squad, $name);
     // The background-free cut-out sits on the white card; the full avatar only if that is missing.
     $avatarOf = function (?array $m): string {
         if ($m === null) return '';
