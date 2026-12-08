@@ -16,6 +16,7 @@ import com.haraan.app.data.MatchInsights
 import com.haraan.app.data.MatchRepository
 import com.haraan.app.ui.matches.CrexColors
 import com.haraan.app.ui.matches.MatchUiState
+import com.haraan.app.ui.membership.blurredForPaywall
 
 /**
  * Insights — what the ball log says about how this match went.
@@ -69,27 +70,31 @@ fun InsightsTab(matchId: String, state: MatchUiState, modifier: Modifier = Modif
     // over them — a card that only SAYS there is something here reads as a placeholder.
     // With nothing to replay yet (or an older server) it falls back to that plain card.
     lock?.let { l ->
-        LazyColumn(modifier = modifier.fillMaxSize().background(CrexColors.Background)) {
-            item(key = "locked") {
-                val teaser = preview
-                if (teaser != null) {
-                    com.haraan.app.ui.membership.InsightsLockedPreview(l.message, l.code) {
-                        Column(
-                            Modifier.fillMaxWidth().background(BoardPage).padding(horizontal = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(22.dp),
-                        ) {
-                            Spacer(Modifier.height(6.dp))
-                            MatchProgressSection(matchId, teaser.innings, state)
-                            if (teaser.innings.any { it.partnerships.isNotEmpty() }) {
-                                PartnershipsSection(matchId, teaser.innings, state)
-                            }
-                        }
-                    }
-                } else {
-                    com.haraan.app.ui.membership.InsightsLockedPanel(l.message, l.code)
-                }
+        val teaser = preview
+        if (teaser == null || teaser.innings.isEmpty()) {
+            LazyColumn(modifier = modifier.fillMaxSize().background(CrexColors.Background)) {
+                item(key = "locked") { com.haraan.app.ui.membership.InsightsLockedPanel(l.message, l.code) }
+                ground?.let { known -> item(key = "ground") { Box(Modifier.padding(horizontal = 16.dp)) { GroundInsightsCard(known) } } }
             }
-            ground?.let { known -> item(key = "ground") { Box(Modifier.padding(horizontal = 16.dp)) { GroundInsightsCard(known) } } }
+            return
+        }
+        // EVERY section, blurred, and still scrollable: a reader should be able to go
+        // through the whole tab and see what is in it before deciding to pay for it.
+        // The bar sits over the board rather than in it, so it is reachable at any point
+        // of that scroll.
+        Box(modifier.fillMaxSize()) {
+            CricketInsightsBoard(
+                matchId = matchId,
+                data = teaser,
+                state = state,
+                ground = ground,
+                modifier = Modifier.blurredForPaywall(),
+            )
+            com.haraan.app.ui.membership.InsightsLockedBar(
+                message = l.message,
+                code = l.code,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
         return
     }
@@ -126,6 +131,21 @@ fun InsightsTab(matchId: String, state: MatchUiState, modifier: Modifier = Modif
     // What is NOT here is deliberate: no written headline, no generated read, no second
     // copy of the score the header already shows, no caption explaining a chart. Shot
     // types and spin-versus-pace are absent because the scorer records neither.
+    CricketInsightsBoard(matchId, data, state, ground, modifier)
+}
+
+/**
+ * The board itself. One copy, drawn sharp for a member and blurred behind the paywall for
+ * everyone else — so what a reader is offered is literally what they would get.
+ */
+@Composable
+private fun CricketInsightsBoard(
+    matchId: String,
+    data: MatchInsights,
+    state: MatchUiState,
+    ground: com.haraan.app.data.GroundInsights?,
+    modifier: Modifier = Modifier,
+) {
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
