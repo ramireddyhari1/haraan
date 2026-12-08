@@ -127,9 +127,13 @@
     // feed stays a single scannable column.
     $abFeedRows = collect($abFeed ?? []);
     $abSummary  = $abDistrictSummary ?? null;
+    // The app's two boards, scope for scope: District = every district of one STATE
+    // ranked together (so its location IS a state name), State = the all-India board,
+    // which has no location. See CrexLeaderboardSection in MainScreen.kt.
+    $abBoardState = trim((string) ($abBoardState ?? ''));
     $abBoards   = [
-        'district' => ['rows' => collect($abDistrictBoard ?? []), 'location' => $abSummary['district'] ?? (auth()->user()->district ?? null)],
-        'state'    => ['rows' => collect($abStateBoard ?? []),    'location' => auth()->user()->state ?? null],
+        'district' => ['rows' => collect($abDistrictBoard ?? []), 'location' => $abBoardState ?: null],
+        'state'    => ['rows' => collect($abStateBoard ?? []),    'location' => null],
     ];
 
     // Port of CrexUI.teamShortCode — compact codes (KP, PP) instead of long names.
@@ -425,9 +429,10 @@
                 @php
                     $top3 = $rows->filter(fn ($r) => ($r['rank'] ?? 99) <= 3)->sortBy('rank')->values();
                     $rest = $rows->filter(fn ($r) => ($r['rank'] ?? 0) > 3)->sortBy('rank')->values();
-                    $boardTitle = $board['location']
-                        ? ($scopeKey === 'state' ? $board['location'] : $board['location'] . ' District')
-                        : ($scopeKey === 'state' ? 'State Board' : 'District Board');
+                    // Same headings as the app: "All states" / "All districts · <state>".
+                    $boardTitle = $scopeKey === 'state'
+                        ? 'All states'
+                        : ($board['location'] ? 'All districts · ' . $board['location'] : 'All districts');
                 @endphp
 
                 @if ($top3->isNotEmpty())
@@ -478,7 +483,7 @@
                                 <span class="mab__lav" style="background: {{ $abColor($p['name']) }}">{{ $abInitials($p['name']) }}</span>
                                 <span class="mab__lwho">
                                     <b>{{ $p['name'] }}</b>
-                                    <span>{{ $scopeKey === 'state' ? ($p['district'] ?? '') : ($p['state'] ?? '') }}</span>
+                                    <span>{{ $scopeKey === 'state' ? ($p['state'] ?? '') : ($p['district'] ?? '') }}</span>
                                 </span>
                                 <span class="mab__lxp"><b>{{ $p['xp'] ?? 0 }}</b><span>XP</span></span>
                             </a>
@@ -487,7 +492,11 @@
                 @endif
 
                 @if ($rows->isEmpty())
-                    <div class="mab__empty">No ranked players in this {{ $scopeKey }} yet</div>
+                    <div class="mab__empty">
+                        No ranked players in
+                        {{ $scopeKey === 'state' ? 'India' : ($board['location'] ?: 'your state') }}
+                        yet
+                    </div>
                 @endif
             </div>
         @endforeach

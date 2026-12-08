@@ -1684,6 +1684,16 @@ final class PublicWebController extends Controller
             state: (string) ($viewer->state ?? ''),
         );
         $feed = $near->sort($feed)->take(40);
+        // The state whose districts the District board ranks (see below): the signed-in
+        // viewer's own state, else the state of the nearest match in the ranked feed —
+        // which is what the viewer's coordinates or chosen city resolved to. The app gets
+        // this from its GPS district; a browser has no profile to fall back on.
+        $boardState = trim((string) ($viewer->state ?? ''));
+        if ($boardState === '') {
+            $boardState = trim((string) ($feed->first(
+                fn (LiveMatch $m) => trim((string) ($m->state ?? '')) !== ''
+            )?->state ?? ''));
+        }
         // Who on each card the viewer knows (by follow) — the app's FriendsPlayingStrip.
         // Same service as Api\LiveMatchController::index; empty for guests. The app also
         // merges on-device contacts, which a browser never has.
@@ -1784,11 +1794,18 @@ final class PublicWebController extends Controller
         if ($viewer !== null && ! empty($viewer->district)) {
             $districtSummary = app(DistrictService::class)
                 ->summary((string) $viewer->district, $viewer->state !== null ? (string) $viewer->state : null);
-            $districtBoard = $leaderboards->monthly('district', null, (string) $viewer->district, 50);
         }
-        if ($viewer !== null && ! empty($viewer->state)) {
-            $stateBoard = $leaderboards->monthly('state', null, (string) $viewer->state, 50);
+        // The two boards are the app's, scope for scope (MainScreen.kt CrexLeaderboardSection):
+        // the DISTRICT tab ranks every district of one state together (API scope `state`,
+        // each row naming the player's district), and the STATE tab is the all-India board
+        // (scope `india`, each row naming the player's state) — which needs no viewer
+        // location at all. Reading them as the viewer's own district/state left both tabs
+        // blank for every signed-out visitor, and showed a signed-in one a single district
+        // where the app shows their whole state.
+        if ($boardState !== '') {
+            $districtBoard = $leaderboards->monthly('state', null, $boardState, 50);
         }
+        $stateBoard = $leaderboards->monthly('india', null, null, 50);
 
         // Scheduled tab — the app's two lanes, read through the SAME API controllers the
         // app calls so the web can never disagree with it: "Mine" (the signed-in creator's
@@ -1816,6 +1833,8 @@ final class PublicWebController extends Controller
             'abDistrictSummary' => $districtSummary,
             'abDistrictBoard' => $districtBoard,
             'abStateBoard' => $stateBoard,
+            // Which state the District board covers ('' when we could not tell).
+            'abBoardState' => $boardState,
             // Sponsor spot under the Live and Finished lists: a Haraan sponsor booked into
             // `actionboard_feed` first, else AdSense from /control → Marketing → Ad networks.
             'abFeedAd' => $this->usableAd('actionboard_feed'),
