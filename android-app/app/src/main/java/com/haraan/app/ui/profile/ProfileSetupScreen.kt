@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -393,7 +395,6 @@ fun PlayerProfileSetupScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     // Account privacy (Instagram-style). Default public — Haraan is a public-first product,
     // and only a public account's photos appear on the social Home feed.
-    var isPrivate by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var step by remember { mutableIntStateOf(0) }
@@ -636,7 +637,7 @@ fun PlayerProfileSetupScreen(
                     1 -> {
                         FieldLabel("State")
                         // Changing state invalidates the chosen district, so clear it.
-                        Dropdown(state, INDIAN_STATES, "Select state") { state = it; district = "" }
+                        Dropdown(state, INDIAN_STATES, "Select state", label = "State") { state = it; district = "" }
                         Spacer(Modifier.height(16.dp))
 
                         FieldLabel("District")
@@ -645,6 +646,7 @@ fun PlayerProfileSetupScreen(
                             value = district,
                             options = districtOptions,
                             placeholder = if (state.isBlank()) "Select state first" else "Select district",
+                            label = "District",
                             enabled = districtOptions.isNotEmpty(),
                         ) { district = it }
 
@@ -671,11 +673,11 @@ fun PlayerProfileSetupScreen(
                         Spacer(Modifier.height(16.dp))
 
                         FieldLabel("Height")
-                        Dropdown(height, HEIGHTS, "Select height") { height = it }
+                        Dropdown(height, HEIGHTS, "Select height", label = "Height") { height = it }
                         Spacer(Modifier.height(16.dp))
 
                         FieldLabel("Nationality")
-                        Dropdown(nationality, NATIONALITIES, "Select nationality") { nationality = it }
+                        Dropdown(nationality, NATIONALITIES, "Select nationality", label = "Nationality") { nationality = it }
                     }
 
                     else -> {
@@ -698,7 +700,7 @@ fun PlayerProfileSetupScreen(
                                 Spacer(Modifier.height(16.dp))
 
                                 FieldLabel("Bowling style")
-                                Dropdown(sportAttrs["bowling"].orEmpty(), BOWLING_STYLES, "Select bowling style") {
+                                Dropdown(sportAttrs["bowling"].orEmpty(), BOWLING_STYLES, "Select bowling style", label = "Bowling style") {
                                     sportAttrs["bowling"] = it
                                 }
                             }
@@ -755,31 +757,6 @@ fun PlayerProfileSetupScreen(
                                 ChipWrap(HANDEDNESS, sportAttrs["hand"].orEmpty()) { sportAttrs["hand"] = it }
                             }
                         }
-
-                        // Account privacy — the last thing before "Create profile". Public
-                        // accounts have their photo posts surface on the social Home feed;
-                        // private accounts stay off it.
-                        Spacer(Modifier.height(24.dp))
-                        Text("Account privacy", color = Text1, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        Text(
-                            "You can change this later in Settings.",
-                            color = Text3,
-                            fontSize = 12.5.sp,
-                            modifier = Modifier.padding(top = 2.dp, bottom = 12.dp),
-                        )
-                        PrivacyOption(
-                            title = "Public account",
-                            subtitle = "Your photo posts appear on the Home feed and anyone can view your profile.",
-                            selected = !isPrivate,
-                            onClick = { isPrivate = false },
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        PrivacyOption(
-                            title = "Private account",
-                            subtitle = "Your posts stay off the public Home feed.",
-                            selected = isPrivate,
-                            onClick = { isPrivate = true },
-                        )
                     }
                 }
 
@@ -841,7 +818,8 @@ fun PlayerProfileSetupScreen(
                                     // photo as the profile photo — don't upload it a second time.
                                     gender, dobIso, birthPlace.trim(), height, nationality,
                                     if (face.avatarUrl != null || face.queued) null else photoUri,
-                                    username.trim(), isPrivate,
+                                    // New profiles are public; privacy is a Settings toggle, not a sign-up question.
+                                    username.trim(), false,
                                 )
                                 onDone()
                             } catch (e: Exception) {
@@ -902,47 +880,6 @@ private fun StepProgress(current: Int, total: Int) {
                     .clip(RoundedCornerShape(2.dp))
                     .background(fill),
             )
-        }
-    }
-}
-
-/** One selectable privacy card (Public / Private) with a leading radio dot. */
-@Composable
-private fun PrivacyOption(
-    title: String,
-    subtitle: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .border(
-                width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) Blue else Stroke,
-                shape = RoundedCornerShape(14.dp),
-            )
-            .background(if (selected) Blue.copy(alpha = 0.06f) else Surface, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(20.dp)
-                .clip(CircleShape)
-                .border(2.dp, if (selected) Blue else Track, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (selected) {
-                Box(Modifier.size(10.dp).clip(CircleShape).background(Blue))
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = Text1, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = Text2, fontSize = 12.5.sp, modifier = Modifier.padding(top = 2.dp))
         }
     }
 }
@@ -1408,44 +1345,136 @@ private fun DobWheel(
     }
 }
 
+/**
+ * A picker field. The list opens as a bottom sheet, not as a menu hanging off the field:
+ * these sets are long (33 states, up to ~30 districts, 9 bowling styles), and a menu pinned
+ * to the field gave a cramped scroll area with no way to jump to an entry. The sheet is
+ * full-width, shows the current choice ticked, and above [SEARCHABLE_FROM] options it also
+ * filters as you type, so "Vizi" reaches Vizianagaram in one go.
+ */
 @Composable
 private fun Dropdown(
     value: String,
     options: List<String>,
     placeholder: String,
+    label: String = "",
     enabled: Boolean = true,
     onSelect: (String) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    Box {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(if (enabled) FieldFill else Disabled)
-                .clickable(enabled = enabled) { open = true }
-                .padding(horizontal = 16.dp, vertical = 17.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                value.ifBlank { placeholder },
-                color = if (value.isBlank()) Text3 else Text1,
-                fontSize = 14.sp,
-                modifier = Modifier.weight(1f),
-            )
-            Icon(Icons.Default.KeyboardArrowDown, null, tint = Text3, modifier = Modifier.size(20.dp))
-        }
-        DropdownMenu(
-            expanded = open,
-            onDismissRequest = { open = false },
-            modifier = Modifier.heightIn(max = 320.dp).background(Surface),
-        ) {
-            options.forEach { opt ->
-                DropdownMenuItem(
-                    text = { Text(opt, color = Text1, fontSize = 14.sp) },
-                    onClick = { onSelect(opt); open = false },
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (enabled) FieldFill else Disabled)
+            .clickable(enabled = enabled) { open = true }
+            .padding(horizontal = 16.dp, vertical = 17.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            value.ifBlank { placeholder },
+            color = if (value.isBlank()) Text3 else Text1,
+            fontSize = 14.sp,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(Icons.Default.KeyboardArrowDown, null, tint = Text3, modifier = Modifier.size(20.dp))
+    }
+
+    if (open) {
+        PickerSheet(
+            title = label.ifBlank { placeholder },
+            options = options,
+            selected = value,
+            onDismiss = { open = false },
+            onPick = { onSelect(it); open = false },
+        )
+    }
+}
+
+/** Lists longer than this get a search box; below it, scrolling is quicker than typing. */
+private const val SEARCHABLE_FROM = 12
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PickerSheet(
+    title: String,
+    options: List<String>,
+    selected: String,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    val searchable = options.size >= SEARCHABLE_FROM
+    val shown = remember(query, options) {
+        if (query.isBlank()) options
+        else options.filter { it.contains(query.trim(), ignoreCase = true) }
+    }
+    val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Surface,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp)) {
+            Text(title, color = Text1, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(if (searchable) 14.dp else 10.dp))
+
+            if (searchable) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search", color = Text3, fontSize = 14.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Blue, unfocusedBorderColor = Color.Transparent,
+                        focusedContainerColor = Surface, unfocusedContainerColor = FieldFill,
+                        focusedTextColor = Text1, unfocusedTextColor = Text1, cursorColor = Blue,
+                    ),
                 )
+                Spacer(Modifier.height(10.dp))
             }
+
+            if (shown.isEmpty()) {
+                Text(
+                    "No matches",
+                    color = Text3,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(vertical = 28.dp),
+                )
+            } else {
+                androidx.compose.foundation.lazy.LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+                ) {
+                    items(shown, key = { it }) { opt ->
+                        val isSelected = opt == selected
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isSelected) BlueTint else Color.Transparent)
+                                .clickable { onPick(opt) }
+                                .padding(horizontal = 14.dp, vertical = 15.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                opt,
+                                color = if (isSelected) Blue else Text1,
+                                fontSize = 15.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (isSelected) {
+                                Icon(Icons.Default.Check, null, tint = Blue, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
         }
     }
 }
