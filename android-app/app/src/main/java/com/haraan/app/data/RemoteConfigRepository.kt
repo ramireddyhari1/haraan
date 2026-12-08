@@ -37,6 +37,9 @@ data class NetworkAdsConfig(
     /** Native ad between matches in the ActionBoard lists, one after every [feedEvery] matches. */
     val feedUnitId: String? = null,
     val feedEvery: Int = 5,
+    /** Sponsored post drawn like a normal post in the Home feed, one after every [homeFeedEvery] posts. */
+    val homeFeedUnitId: String? = null,
+    val homeFeedEvery: Int = 4,
     /** Banner on the match screen, where the match sponsor goes. */
     val matchUnitId: String? = null,
     /** Banner in the Pulse strip above the sport filters (only when no Haraan banner is set). */
@@ -140,6 +143,7 @@ class RemoteConfigRepository(private val baseUrl: String = ApiConfig.BASE_URL) {
 
             val ads = root.optJSONObject("ads")
             val adsFeed = ads?.optJSONObject("feed")
+            val adsHomeFeed = ads?.optJSONObject("home_feed")
             val adsMatch = ads?.optJSONObject("match")
             val adsPulse = ads?.optJSONObject("pulse")
             val adsActionboard = ads?.optJSONObject("actionboard")
@@ -170,6 +174,8 @@ class RemoteConfigRepository(private val baseUrl: String = ApiConfig.BASE_URL) {
                 ads = NetworkAdsConfig(
                     feedUnitId = unit(adsFeed),
                     feedEvery = (adsFeed?.optInt("every", 5) ?: 5).coerceAtLeast(2),
+                    homeFeedUnitId = unit(adsHomeFeed),
+                    homeFeedEvery = (adsHomeFeed?.optInt("every", 4) ?: 4).coerceAtLeast(2),
                     matchUnitId = unit(adsMatch),
                     pulseUnitId = unit(adsPulse),
                     actionboardUnitId = unit(adsActionboard),
@@ -226,7 +232,8 @@ class RemoteConfigRepository(private val baseUrl: String = ApiConfig.BASE_URL) {
                     )
                 },
             )
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (BuildConfig.DEBUG) android.util.Log.w("HaraanAds", "config fetch failed", e)
             null
         }
     }

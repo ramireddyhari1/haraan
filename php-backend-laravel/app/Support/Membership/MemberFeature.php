@@ -32,6 +32,13 @@ final class MemberFeature
     public const ADS_ACTIONBOARD_BANNER_HIDDEN = 'ads.actionboard_banner_hidden';
 
     /**
+     * Hides only the ad posts between the Home feed's posts. Separate from [ADS_HIDDEN] so the
+     * feed can carry ads for everyone who isn't on the top plan: guests, Free and Pro see them,
+     * Hero does not.
+     */
+    public const ADS_HOME_FEED_HIDDEN = 'ads.home_feed_hidden';
+
+    /**
      * How many phones and browsers may be signed in at once. Counted live from member_devices
      * and enforced by MemberDevices in the auth middleware; anything below 1 reads as 1.
      */
@@ -117,6 +124,7 @@ final class MemberFeature
     private const REGISTRY = [
         self::ADS_HIDDEN => ['type' => self::TYPE_BOOLEAN, 'label' => 'No ads'],
         self::ADS_ACTIONBOARD_BANNER_HIDDEN => ['type' => self::TYPE_BOOLEAN, 'label' => 'No ActionBoard banner ad'],
+        self::ADS_HOME_FEED_HIDDEN => ['type' => self::TYPE_BOOLEAN, 'label' => 'No Home feed ad posts'],
         self::ACCOUNT_DEVICES => ['type' => self::TYPE_LIMIT, 'label' => 'Signed-in devices'],
         self::AI_CAREER_READ => ['type' => self::TYPE_BOOLEAN, 'label' => 'AI career read'],
         self::AI_DELIVERY_REVIEW => ['type' => self::TYPE_QUOTA, 'label' => 'AI delivery reviews'],

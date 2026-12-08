@@ -65,10 +65,22 @@ object GoogleAds {
                         if (cont.isActive) cont.resume(true)
                     }
                 },
-                { if (cont.isActive) cont.resume(false) },
+                { error ->
+                    // Debug only: why a spot stayed empty is otherwise invisible.
+                    if (com.haraan.app.BuildConfig.DEBUG) {
+                        android.util.Log.w("HaraanAds", "consent update failed: ${error.errorCode} ${error.message}")
+                    }
+                    if (cont.isActive) cont.resume(false)
+                },
             )
         }
-        if (ok) consentRefreshed = true
+        // Settled also when the update failed but Google will still take ad requests — e.g.
+        // "Publisher misconfiguration: no form(s) configured for the input app ID", which is a
+        // console setting, not a transient error. Without this every ad spot re-ran the update.
+        if (ok || info.canRequestAds()) consentRefreshed = true
+        if (com.haraan.app.BuildConfig.DEBUG) {
+            android.util.Log.w("HaraanAds", "consent ok=$ok canRequestAds=${info.canRequestAds()} status=${info.consentStatus}")
+        }
         return info.canRequestAds()
     }
 

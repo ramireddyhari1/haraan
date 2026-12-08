@@ -63,7 +63,9 @@ object TokenStore {
       // swallow: saving is best-effort, ViewModel still holds token
     }
     // /api/config is per viewer (plan promo, which ads to show): a new session must re-ask,
-    // or a Hero who signs in / switches account keeps the guest's "Get Hero" + ads.
+    // or a Hero who signs in / switches account keeps the guest's "Get Hero" + ads. Dropped
+    // right away, because the refetch is async and can fail.
+    RemoteConfigStore.clearViewerScoped()
     RemoteBootstrap.reloadConfigSoon(context)
   }
 
@@ -83,6 +85,7 @@ object TokenStore {
     } catch (e: Exception) {
       // swallow
     }
+    RemoteConfigStore.clearViewerScoped()
     RemoteBootstrap.reloadConfigSoon(context)
   }
 

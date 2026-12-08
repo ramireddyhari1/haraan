@@ -14,6 +14,17 @@ object RemoteConfigStore {
     var config by mutableStateOf(RemoteConfig())
         private set
 
+    /**
+     * Drop what /api/config answered for the PREVIOUS viewer, keeping what is the same for
+     * everyone (theme, flags, realtime, splash). Called the moment the session changes, because
+     * the refetch is async and can fail: until it lands, showing nothing is right, while showing
+     * the last viewer's answer puts "Get Hero" in front of a Hero member and ads in front of an
+     * ad-free plan.
+     */
+    fun clearViewerScoped() {
+        config = config.copy(ads = NetworkAdsConfig(), membershipPromo = null)
+    }
+
     fun update(value: RemoteConfig) {
         config = value
         com.haraan.app.maintenance.MaintenanceState.fromConfig(value.maintenance)

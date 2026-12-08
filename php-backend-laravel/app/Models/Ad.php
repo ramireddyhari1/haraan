@@ -23,6 +23,7 @@ final class Ad extends Model
     public const PLACEMENTS = [
         'match_live' => 'Match detail — live board (all sports)',
         'actionboard_feed' => 'ActionBoard — match lists (app + web)',
+        'home_feed' => 'Home feed — sponsored post between posts (app)',
         'events' => 'Events feed (app + web)',
         'login_poster' => 'Login poster carousel',
         'pulse_banner' => 'Pulse — banner strip above the sport filters (app)',

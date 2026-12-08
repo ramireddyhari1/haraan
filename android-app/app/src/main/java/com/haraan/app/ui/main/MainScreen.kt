@@ -7777,6 +7777,19 @@ private fun HomeFeedScreen(
     com.haraan.app.data.ContactFriends.load(context) // phone-book players lead the row
     spotlight = repository.spotlight(com.haraan.app.data.TokenStore.getSignedInToken(context))
   }
+  // Ad posts between the real ones: a Haraan sponsor booked into `home_feed` first, else the
+  // AdMob native unit from /control → Marketing → Ad networks. Empty for an ad-free plan.
+  var feedAds by remember { mutableStateOf<List<com.haraan.app.data.AdItem>>(emptyList()) }
+  LaunchedEffect(Unit) {
+    feedAds = runCatching {
+      com.haraan.app.data.ContentRepository().getAds("home_feed", com.haraan.app.data.TokenStore.getToken(context))
+    }.getOrDefault(emptyList())
+  }
+
+  // Read here, in the composable body: inside the LazyColumn's builder these snapshot reads
+  // are not reliably tracked, so a config that lands after the first draw left the feed adless.
+  val adEvery = com.haraan.app.ui.ads.homeFeedAdEvery()
+  val feedHasAd = com.haraan.app.ui.ads.homeFeedHasAd(feedAds)
 
   // Pull-to-refresh: the feed and the "Players to follow" row, spinner held for the fetch.
   var pullRefreshing by remember { mutableStateOf(false) }
@@ -7952,8 +7965,8 @@ private fun HomeFeedScreen(
               androidx.compose.material3.HorizontalDivider(color = HaraanColors.BorderLight, thickness = 1.dp)
             }
           }
-          // Post feed
-          items(posts, key = { it.id }) { post ->
+          // Post feed, with an ad post slipped in after every N real ones.
+          itemsIndexed(posts, key = { _, p -> p.id }) { postIndex, post ->
             FeedPostCard(
               post = post,
               onOpenAuthor = { post.authorPlayerId?.let(onOpenPlayer) },
@@ -8009,6 +8022,15 @@ private fun HomeFeedScreen(
               onDelete = { deletePost = post },
               onReport = { if (!tokenProvider().isNullOrBlank()) reportPost = post },
             )
+            // Never after the last post — an ad should sit between posts, not end the feed.
+            if (feedHasAd && (postIndex + 1) % adEvery == 0 && postIndex + 1 < posts.size) {
+              androidx.compose.material3.HorizontalDivider(color = HaraanColors.BorderLight, thickness = 1.dp)
+              com.haraan.app.ui.ads.HomeFeedAdPost(
+                position = postIndex / adEvery,
+                houseAds = feedAds,
+              )
+              androidx.compose.material3.HorizontalDivider(color = HaraanColors.BorderLight, thickness = 1.dp)
+            }
           }
         }
       }

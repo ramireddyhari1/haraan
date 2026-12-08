@@ -29,6 +29,13 @@ final class NetworkAds
             || app(MemberEntitlements::class)->allows($viewer, MemberFeature::ADS_ACTIONBOARD_BANNER_HIDDEN);
     }
 
+    /** Ad posts in the Home feed follow their own plan switch, not "No ads": only Hero loses them. */
+    public static function homeFeedHiddenFor(?User $viewer): bool
+    {
+        return PlatformRules::bool('ops.network_ads_disabled')
+            || app(MemberEntitlements::class)->allows($viewer, MemberFeature::ADS_HOME_FEED_HIDDEN);
+    }
+
     public static function hiddenFor(?User $viewer): bool
     {
         return PlatformRules::bool('ops.network_ads_disabled')
@@ -39,7 +46,7 @@ final class NetworkAds
      * The `ads` block of GET /api/config. A spot the app should not fill is null, so an older
      * or newer app can never show an ad the console didn't switch on.
      *
-     * @return array{feed: array{unit_id: string, every: int}|null, match: array{unit_id: string}|null, pulse: array{unit_id: string}|null, actionboard: array{unit_id: string}|null, actionboard_poster: array{unit_id: string, every_hours: int, seconds: int}|null}
+     * @return array{feed: array{unit_id: string, every: int}|null, home_feed: array{unit_id: string, every: int}|null, match: array{unit_id: string}|null, pulse: array{unit_id: string}|null, actionboard: array{unit_id: string}|null, actionboard_poster: array{unit_id: string, every_hours: int, seconds: int}|null}
      */
     public static function appConfig(?User $viewer): array
     {
@@ -63,7 +70,16 @@ final class NetworkAds
             ]
             : null;
 
-        $off = ['feed' => null, 'match' => null, 'pulse' => null, 'actionboard' => $actionBoard, 'actionboard_poster' => $poster];
+        $homeFeedUnit = PlatformRules::string('network_ads.admob_home_feed_unit_id');
+        // Guests, Free and Pro all get feed ad posts; only a plan with "No Home feed ad posts"
+        // (Hero) loses them, so this is decided outside the "No ads" stop below.
+        $homeFeed = $appOn && $homeFeedUnit !== ''
+            && PlatformRules::bool('network_ads.app_home_feed_enabled')
+            && ! self::homeFeedHiddenFor($viewer)
+            ? ['unit_id' => $homeFeedUnit, 'every' => PlatformRules::int('network_ads.app_home_feed_every')]
+            : null;
+
+        $off = ['feed' => null, 'home_feed' => $homeFeed, 'match' => null, 'pulse' => null, 'actionboard' => $actionBoard, 'actionboard_poster' => $poster];
         if (self::hiddenFor($viewer) || ! $appOn) {
             return $off;
         }
@@ -76,6 +92,7 @@ final class NetworkAds
             'feed' => PlatformRules::bool('network_ads.app_feed_enabled') && $feedUnit !== ''
                 ? ['unit_id' => $feedUnit, 'every' => PlatformRules::int('network_ads.app_feed_every')]
                 : null,
+            'home_feed' => $homeFeed,
             'match' => PlatformRules::bool('network_ads.app_match_enabled') && $matchUnit !== ''
                 ? ['unit_id' => $matchUnit]
                 : null,
@@ -136,7 +153,7 @@ final class NetworkAds
     {
         $publishers = [];
         if ($forApps) {
-            foreach (['network_ads.admob_feed_unit_id', 'network_ads.admob_match_unit_id', 'network_ads.admob_pulse_unit_id', 'network_ads.admob_actionboard_unit_id', 'network_ads.admob_actionboard_poster_unit_id', 'rewards.admob_ad_unit_id'] as $key) {
+            foreach (['network_ads.admob_feed_unit_id', 'network_ads.admob_home_feed_unit_id', 'network_ads.admob_match_unit_id', 'network_ads.admob_pulse_unit_id', 'network_ads.admob_actionboard_unit_id', 'network_ads.admob_actionboard_poster_unit_id', 'rewards.admob_ad_unit_id'] as $key) {
                 if (preg_match('#^ca-app-(pub-\d+)/#', PlatformRules::string($key), $m)) {
                     $publishers[] = $m[1];
                 }

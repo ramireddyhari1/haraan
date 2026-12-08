@@ -108,7 +108,7 @@ fun matchSponsorSpotHasAd(houseAd: AdItem?): Boolean =
  * for an hour; past that a position loads a fresh one. Cleared (and every ad destroyed) when
  * the ActionBoard closes — see [ActionBoardAdsLifecycle].
  */
-private object NativeAdCache {
+internal object NativeAdCache {
     private const val MAX_AGE_MS = 55 * 60 * 1000L
     private val ads = mutableMapOf<Int, Pair<NativeAd, Long>>()
 
@@ -190,6 +190,9 @@ internal suspend fun loadNative(
             .forNativeAd { ad -> if (cont.isActive) cont.resume(ad) else ad.destroy() }
             .withAdListener(object : AdListener() {
                 override fun onAdFailedToLoad(error: LoadAdError) {
+                    if (BuildConfig.DEBUG) {
+                        android.util.Log.w("HaraanAds", "native load failed: ${error.code} ${error.message}")
+                    }
                     if (cont.isActive) cont.resume(null)
                 }
             })
