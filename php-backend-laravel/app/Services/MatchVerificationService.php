@@ -233,9 +233,95 @@ final class MatchVerificationService
             return false;
         }
 
+        if (! self::playedAtHumanPace($match)) {
+            return false;
+        }
+
         $min = ActionboardXp::rankedMinPlayersPerSide();
 
         return $match->distinctRegisteredPlayers('home') >= $min
             && $match->distinctRegisteredPlayers('away') >= $min;
+    }
+
+    /**
+     * Was this cricket match really played, or tapped out to farm XP?
+     *
+     * Squad size and trust already cost a farmer something, but nothing stopped one
+     * person creating match after match and scoring twenty overs in two minutes. The
+     * clock gives that away: on Haraan a real over takes 40 to 115 seconds, and no
+     * scorer beats the lower end of that by much. A match quicker than
+     * `xp.min_seconds_per_over` (or shorter than `xp.min_balls_ranked`) therefore does
+     * not reach the boards.
+     *
+     * It fails OPEN everywhere it cannot measure — another sport, no scorecard, no
+     * timestamps — so an honest match is never shut out by missing data. Taking longer
+     * is always fine: a match created the night before is simply slow, not suspicious.
+     * The player is told nothing; the match keeps its XP and its scorecard, and only
+     * `is_ranked` is withheld.
+     */
+    private static function playedAtHumanPace(LiveMatch $match): bool
+    {
+        $minPerOver = ActionboardXp::minSecondsPerOver();
+        $minBalls = ActionboardXp::minBallsRanked();
+        if ($minPerOver <= 0 && $minBalls <= 0) {
+            return true;
+        }
+
+        $balls = self::ballsBowled($match);
+        if ($balls <= 0) {
+            return true;
+        }
+        if ($minBalls > 0 && $balls < $minBalls) {
+            return false;
+        }
+        if ($minPerOver <= 0) {
+            return true;
+        }
+
+        $from = $match->created_at;
+        $to = $match->completed_at ?? $match->updated_at;
+        if ($from === null || $to === null) {
+            return true;
+        }
+
+        $seconds = $to->getTimestamp() - $from->getTimestamp();
+        if ($seconds <= 0) {
+            return false;
+        }
+
+        return ($seconds / ($balls / 6)) >= $minPerOver;
+    }
+
+    /**
+     * Balls bowled in a cricket match, read from the scorecard the boards themselves
+     * read — every bowler's overs, in cricket's base-6 text. `insights_balls` and the
+     * match's own `overs` (one innings only) are the fallbacks, in that order.
+     */
+    private static function ballsBowled(LiveMatch $match): int
+    {
+        if (strtolower((string) ($match->sport ?: 'cricket')) !== 'cricket') {
+            return 0;
+        }
+
+        $balls = 0;
+        $overs = \Illuminate\Support\Facades\DB::table('player_match_stats')
+            ->where('match_id', $match->id)
+            ->where('sport', 'cricket')
+            ->pluck('overs_bowled');
+        foreach ($overs as $o) {
+            $parts = explode('.', trim((string) $o));
+            $balls += ((int) ($parts[0] ?? 0) * 6) + (int) ($parts[1] ?? 0);
+        }
+        if ($balls > 0) {
+            return $balls;
+        }
+
+        if (($match->insights_balls ?? 0) > 0) {
+            return (int) $match->insights_balls;
+        }
+
+        $parts = explode('.', trim((string) ($match->overs ?? '0.0')));
+
+        return ((int) ($parts[0] ?? 0) * 6) + (int) ($parts[1] ?? 0);
     }
 }

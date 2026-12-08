@@ -166,6 +166,24 @@ final class ActionboardXp
         return PlatformRules::int('xp.ranked_min_players_per_side');
     }
 
+    /**
+     * The slowest a ranked cricket match may have been played, in seconds per over.
+     * A board is only worth topping if the matches under it were really played, and a
+     * farmed one is given away by its clock: a scorer cannot tap out twenty overs in two
+     * minutes. Nothing about this reaches the player — the match keeps its XP and its
+     * scorecard, it just never reaches the boards. 0 turns the check off.
+     */
+    public static function minSecondsPerOver(): float
+    {
+        return PlatformRules::float('xp.min_seconds_per_over');
+    }
+
+    /** Balls a ranked cricket match must have lasted. 0 turns the check off. */
+    public static function minBallsRanked(): int
+    {
+        return PlatformRules::int('xp.min_balls_ranked');
+    }
+
     public static function verificationWindowHours(): int
     {
         return PlatformRules::int('xp.verification_window_hours');
