@@ -74,13 +74,29 @@ final class LeaderboardService
             default => 'l.xp',
         };
 
+        // The bat and ball boards are read as "who took the most wickets this month", so
+        // that is what they rank by (the user's call, 2026-12-09) — XP only breaks a tie.
+        // Ranking them by XP put a 3-wicket bowler above a 6-wicket one, because the
+        // trust and same-opponent multipliers weigh more than the wickets themselves.
+        // The XP board is unchanged: it ranks by XP, which is the whole point of it.
+        $statCol = match ($role) {
+            'batting' => 'l.runs',
+            'bowling' => 'l.wickets',
+            default => null,
+        };
         $rows = $query
             ->groupBy('l.player_id', 'u.name', 'u.avatar', 'u.player_avatar', 'u.district', 'u.state')
             ->selectRaw('l.player_id, u.name, u.avatar, u.player_avatar, u.district, u.state, '
                 . "SUM({$xpCol}) as month_xp, SUM(l.xp) as total_xp, SUM(l.runs) as l_runs, SUM(l.wickets) as l_wickets, "
                 . 'COUNT(l.id) as matches')
-            ->when($xpCol !== 'l.xp', fn ($q) => $q->havingRaw("SUM({$xpCol}) > 0"))
-            ->orderByDesc('month_xp')
+            // A board of batters holds everyone who scored, even where the multipliers
+            // rounded their XP to nothing.
+            ->when($statCol !== null, fn ($q) => $q->havingRaw("SUM({$statCol}) > 0"))
+            ->orderByRaw(match ($role) {
+                'batting' => 'l_runs DESC, month_xp DESC',
+                'bowling' => 'l_wickets DESC, month_xp DESC',
+                default => 'month_xp DESC',
+            })
             ->orderBy('u.name')
             ->limit($limit)
             ->get();

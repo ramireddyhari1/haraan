@@ -61,20 +61,31 @@
         default => $place,
     };
 
-    // The headline number is the ranked figure: total XP, or the month's batting /
-    // bowling XP. Under it, the cricket behind it — runs for a batter, wickets for a
-    // bowler (app: CrexLeaderboardSection's primaryStat / secondaryStat).
-    $xpLabel = match ($boardKind) {
-        'batting' => 'Bat XP',
-        'bowling' => 'Ball XP',
-        default => 'XP',
+    // The headline number is whatever the board is ranked BY: total XP on the XP board,
+    // the month's runs on the bat board, its wickets on the ball board. The XP those
+    // earned moves under it, so the big number always explains the order.
+    $abHeadLabel = function (array $p) use ($boardKind): string {
+        $n = fn (string $k): int => (int) ($p[$k] ?? 0);
+
+        return match ($boardKind) {
+            'batting' => $n('runs') === 1 ? 'Run' : 'Runs',
+            'bowling' => $n('wickets') === 1 ? 'Wkt' : 'Wkts',
+            default => 'XP',
+        };
+    };
+    $abHead = function (array $p) use ($boardKind): int {
+        return (int) match ($boardKind) {
+            'batting' => $p['runs'] ?? 0,
+            'bowling' => $p['wickets'] ?? 0,
+            default => $p['xp'] ?? 0,
+        };
     };
     $abSub = function (array $p) use ($boardKind): string {
         $n = fn (string $k): int => (int) ($p[$k] ?? 0);
 
         return match ($boardKind) {
-            'batting' => $n('runs') . ' runs · ' . $n('balls') . ' balls',
-            'bowling' => $n('wickets') . ' ' . ($n('wickets') === 1 ? 'wkt' : 'wkts') . ' · ' . $n('runs_conceded') . ' runs',
+            'batting' => $n('balls') . ' balls · ' . $n('xp') . ' Bat XP',
+            'bowling' => $n('runs_conceded') . ' runs · ' . $n('xp') . ' Ball XP',
             default => $n('matches') > 0 ? $n('matches') . ' matches' : 'XP',
         };
     };
@@ -120,7 +131,7 @@
                             <span class="mab__pcoin" style="background: {{ $medal['grad'] }}; color: {{ $medal['ink'] }}">{{ $rk }}</span>
                         </span>
                         <span class="mab__pname {{ $isFirst ? 'is-first' : '' }}">{{ $p['name'] }}</span>
-                        <span class="mab__pxp {{ $isFirst ? 'is-first' : '' }}" data-count="{{ (int) ($p['xp'] ?? 0) }}">{{ $p['xp'] ?? 0 }}</span>
+                        <span class="mab__pxp {{ $isFirst ? 'is-first' : '' }}" data-count="{{ $abHead($p) }}">{{ $abHead($p) }}</span>
                         <span class="mab__psub">{{ $abSub($p) }}</span>
                         <span class="mab__pped {{ $isFirst ? 'is-first' : '' }}" style="background: {{ $medal['grad'] }}"><i style="color: {{ $medal['ink'] }}">{{ $rk }}</i></span>
                     </a>
@@ -153,7 +164,7 @@
                 @if ($boardKind !== 'xp')
                     <span class="mab__lsub">{{ $abSub($p) }}</span>
                 @endif
-                <span class="mab__lxp"><b>{{ $p['xp'] ?? 0 }}</b><span>{{ $xpLabel }}</span></span>
+                <span class="mab__lxp"><b>{{ $abHead($p) }}</b><span>{{ $abHeadLabel($p) }}</span></span>
             </a>
         @endforeach
     </div>
