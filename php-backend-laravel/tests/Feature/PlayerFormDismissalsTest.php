@@ -84,4 +84,18 @@ class PlayerFormDismissalsTest extends TestCase
             'stands' => $p['partners'][0]['stands'],
         ]);
     }
+
+    public function test_each_match_carries_the_players_own_line(): void
+    {
+        $this->inningsOut(['dismissal' => 'caught']);
+
+        $bat = $this->getJson('/api/players/H1/form')->assertOk()->json('data.matches');
+        $line = array_values($bat)[0]['bat'];
+        $this->assertSame(['runs' => 4, 'balls' => 2, 'fours' => 1, 'sixes' => 0, 'notOut' => false], $line);
+
+        $bowl = array_values($this->getJson('/api/players/SAI/form')->assertOk()->json('data.matches'))[0]['bowl'];
+        $this->assertSame(1, $bowl['wickets']);
+        $this->assertSame(4, $bowl['runs']);
+        $this->assertSame('0.2', $bowl['overs']);
+    }
 }

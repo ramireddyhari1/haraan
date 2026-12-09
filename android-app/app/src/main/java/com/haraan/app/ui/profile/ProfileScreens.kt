@@ -1113,6 +1113,13 @@ private fun ProfileContent(
     var showEditProfile by remember { mutableStateOf(false) }
     // Which content tab is open: see the TAB_* ids (4 = Insights, which replaced Posts).
     var selectedTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    // The player's own line in each recent cricket match (runs, wickets), for the Matches tab.
+    var matchLines by remember(p.playerId) { mutableStateOf<Map<Long, com.haraan.app.data.MatchLine>?>(null) }
+    LaunchedEffect(p.playerId) {
+        if (p.recentMatches.any { it.card?.sport.equals("cricket", ignoreCase = true) }) {
+            matchLines = runCatching { com.haraan.app.data.PlayerRepository().fetchForm(p.playerId)?.matches }.getOrNull()
+        }
+    }
     val view = LocalView.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1306,15 +1313,19 @@ private fun ProfileContent(
                 // below it. From three, the W/L strip is a real read on the player.
                 val decided = formResults(p.recentMatches)
                 if (decided.size >= 3) {
-                    item { Spacer(Modifier.height(6.dp)); SectionTitle("Recent form"); Spacer(Modifier.height(12.dp)); RecentForm(decided) }
+                    item { Spacer(Modifier.height(6.dp)); SectionTitle("Recent form"); Spacer(Modifier.height(12.dp)); FormGuide(p.recentMatches, matchLines.orEmpty()) }
                 }
                 item {
                     Spacer(Modifier.height(if (decided.size >= 3) 20.dp else 6.dp))
                     SectionTitle("Match history"); Spacer(Modifier.height(12.dp))
                 }
-                items(p.recentMatches.size) { i ->
-                    val m = p.recentMatches[i]
-                    RecentMatchRow(m, onOpen = onOpenMatch?.takeIf { m.matchId > 0 }?.let { open -> { open(m.matchId.toString()) } })
+                item {
+                    MatchLedger(
+                        p.recentMatches,
+                        // Null until the player's lines load (or for a non-cricket history): rows then skip the figures.
+                        lines = matchLines?.takeIf { it.isNotEmpty() },
+                        onOpen = onOpenMatch?.let { o -> { m: com.haraan.app.data.RecentMatch -> o(m.matchId.toString()) } },
+                    )
                     Spacer(Modifier.height(10.dp))
                 }
             }

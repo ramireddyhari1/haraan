@@ -88,9 +88,13 @@ private val Navy = Color(0xFF0E2A4F)
 private val Gold = Color(0xFFF5C542)
 
 /** Who to draw on the form chart: an image URL when there is one, else an initial. */
-private class Face(val model: String?, val initial: String)
+internal class Face(val model: String?, val initial: String)
 
-private fun mediaModel(raw: String?): String? {
+/** The profile's own face: the AI player avatar first, then the photo, then the initial. */
+internal fun profileFace(p: com.haraan.app.data.PlayerProfile): Face =
+    Face(mediaModel(p.playerAvatar) ?: mediaModel(p.avatar), p.name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?")
+
+internal fun mediaModel(raw: String?): String? {
     val s = raw?.trim().orEmpty()
     if (s.isBlank() || s == "null") return null
     return if (s.startsWith("http")) s else com.haraan.app.data.ApiConfig.BASE_URL.trimEnd('/') + "/" + s.trimStart('/')
@@ -98,7 +102,7 @@ private fun mediaModel(raw: String?): String? {
 
 /** The player's face in a ring — gold for the best innings, white otherwise. */
 @Composable
-private fun FaceBadge(face: Face, size: androidx.compose.ui.unit.Dp, best: Boolean) {
+internal fun FaceBadge(face: Face, size: androidx.compose.ui.unit.Dp, best: Boolean) {
     Box(
         Modifier
             .size(size)

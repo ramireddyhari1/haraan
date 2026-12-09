@@ -362,6 +362,8 @@ final class PlayersController extends Controller
             'dismissals' => $form['dismissals'] ?? null,
             // The stands they put on and the partners they put them on with (recent window).
             'partnerships' => $form['partnerships'] ?? null,
+            // The player's own bat / ball line in each recent match, by match id.
+            'matches' => $form['matches'] ?? null,
             // Named so the app can say why a panel is missing instead of drawing an
             // empty table: the split needs a bowler type on historical deliveries and
             // there is none, and batting position is recorded nowhere.
@@ -485,6 +487,8 @@ final class PlayersController extends Controller
                 default => \App\Support\Rewards\RewardContext::outcomeFor($m, $side),
             };
             $recent[$i]['outcome'] = $outcome;
+            // Which side of the card was theirs (team1 = home), so the row can mark it.
+            $recent[$i]['side'] = $side;
             $recent[$i]['won'] = $outcome === 'won';
             $recent[$i]['played_at'] = (string) ($m->completed_at ?? $m->updated_at ?? $row['awarded_at'] ?? '');
         }

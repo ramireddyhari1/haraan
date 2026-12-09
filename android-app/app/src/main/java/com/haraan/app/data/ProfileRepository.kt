@@ -34,12 +34,17 @@ data class MatchCard(
   val locality: String,
   /** The match's status: its result line once it ends ("Babu Bulls won · ended early"). */
   val status: String = "",
+  /** Full team names ("Current", "Power") when the match has them; blank otherwise. */
+  val team1Full: String = "",
+  val team2Full: String = "",
 )
 
 /** The feed-shaped scoreboard card the server attaches to a profile's match rows. */
 internal fun parseMatchCard(c: JSONObject): MatchCard = MatchCard(
   team1 = c.optString("team1"),
   team2 = c.optString("team2"),
+  team1Full = c.optString("team1Full").takeIf { it != "null" }.orEmpty(),
+  team2Full = c.optString("team2Full").takeIf { it != "null" }.orEmpty(),
   team1Logo = c.optString("team1Logo"),
   team2Logo = c.optString("team2Logo"),
   team1Emblem = c.optString("team1Emblem"),
@@ -77,6 +82,8 @@ data class RecentMatch(
    * server, which only sent [won], and that was the WIN-BONUS flag, false below medium trust.
    */
   val outcome: String? = null,
+  /** The player's side: "home" (the card's team1) or "away" (team2); null when unknown. */
+  val side: String? = null,
 )
 
 data class AchievementDto(
@@ -651,6 +658,7 @@ class ProfileRepository(
             awardedAt = o.optString("awarded_at", ""),
             xpPending = o.optBoolean("xp_pending", false),
             outcome = o.optString("outcome", "").takeIf { it.isNotBlank() && it != "null" },
+            side = o.optString("side", "").takeIf { it == "home" || it == "away" },
           )
         )
       }

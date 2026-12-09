@@ -79,6 +79,9 @@ final class PlayerFormService
         $howOut = [];
         $battedInnings = 0;
         $stands = [];
+        // The player's own line in each match of the window, keyed by match id, for the
+        // profile's match history: what they did, next to the scoreboard.
+        $lines = [];
 
         foreach ($matches as $match) {
             $opponent = $this->opponentLabel($match);
@@ -98,6 +101,23 @@ final class PlayerFormService
                         'match' => $opponent,
                         'date' => $played,
                     ];
+                }
+                $mid = (string) $match->id;
+                if ($line['batted']) {
+                    $b = $lines[$mid]['bat'] ?? ['runs' => 0, 'balls' => 0, 'fours' => 0, 'sixes' => 0, 'notOut' => true];
+                    $lines[$mid]['bat'] = [
+                        'runs' => $b['runs'] + $line['runs'],
+                        'balls' => $b['balls'] + $line['balls'],
+                        'fours' => $b['fours'] + $line['fours'],
+                        'sixes' => $b['sixes'] + $line['sixes'],
+                        'notOut' => ! $line['out'],
+                    ];
+                }
+                if ($line['bowled']) {
+                    $w = $lines[$mid]['bowl'] ?? ['balls' => 0, 'runs' => 0, 'wickets' => 0];
+                    $w = ['balls' => $w['balls'] + $line['ballsBowled'], 'runs' => $w['runs'] + $line['conceded'], 'wickets' => $w['wickets'] + $line['wickets']];
+                    $w['overs'] = $this->oversText($w['balls']);
+                    $lines[$mid]['bowl'] = $w;
                 }
                 if ($line['batted']) {
                     $battedInnings++;
@@ -135,6 +155,7 @@ final class PlayerFormService
             'bowling' => $this->bowlingBlock(array_slice($bowling, 0, self::INNINGS)),
             'dismissals' => $this->dismissalBlock($howOut, $battedInnings),
             'partnerships' => $this->partnershipBlock($stands),
+            'matches' => $lines === [] ? null : $lines,
         ];
     }
 

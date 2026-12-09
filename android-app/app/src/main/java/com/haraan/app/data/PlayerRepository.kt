@@ -219,7 +219,14 @@ data class PlayerForm(
     val dismissals: DismissalTally? = null,
     /** The stands they put on and who with, across recent matches. Null from an older server or none. */
     val partnerships: PartnershipBook? = null,
+    /** The player's own line in each recent match, by match id. Empty from an older server. */
+    val matches: Map<Long, MatchLine> = emptyMap(),
 )
+
+/** What the player did in one match: their batting and bowling, each null when they didn't. */
+data class MatchLine(val bat: BatLine?, val bowl: BowlLine?)
+data class BatLine(val runs: Int, val balls: Int, val fours: Int, val sixes: Int, val notOut: Boolean)
+data class BowlLine(val overs: String, val runs: Int, val wickets: Int)
 
 /** A batting partner: a registered player, with their own photo / AI avatar when they have one. */
 data class Partner(val id: String, val name: String, val avatar: String, val playerAvatar: String)
@@ -317,6 +324,17 @@ class PlayerRepository(
           }.filter { it.label.isNotBlank() && it.count > 0 }
           if (kinds.isEmpty()) null else DismissalTally(d.optInt("innings"), d.optInt("outs"), kinds)
         },
+        matches = data.optJSONObject("matches")?.let { mj ->
+          mj.keys().asSequence().mapNotNull { k ->
+            val id = k.toLongOrNull() ?: return@mapNotNull null
+            val o = mj.optJSONObject(k) ?: return@mapNotNull null
+            val bat = o.optJSONObject("bat")?.let { b ->
+              BatLine(b.optInt("runs"), b.optInt("balls"), b.optInt("fours"), b.optInt("sixes"), b.optBoolean("notOut"))
+            }
+            val bowl = o.optJSONObject("bowl")?.let { w -> BowlLine(w.optString("overs"), w.optInt("runs"), w.optInt("wickets")) }
+            if (bat == null && bowl == null) null else id to MatchLine(bat, bowl)
+          }.toMap()
+        }.orEmpty(),
         partnerships = data.optJSONObject("partnerships")?.let { pj ->
           fun who(o: JSONObject?): Partner? {
             if (o == null) return null
