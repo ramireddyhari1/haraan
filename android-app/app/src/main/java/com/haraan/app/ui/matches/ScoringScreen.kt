@@ -1148,9 +1148,16 @@ private fun ScorerLoaded(
     if (askLastMan) {
         // Who is left standing once this wicket falls (a run-out may take either end).
         val outIsNonStriker = pendingDismissal == "runout" && pendingOutRole == "non_striker"
-        val survivorName = if (outIsNonStriker) state.striker.name else state.nonStriker.name
+        val survivor = if (outIsNonStriker) state.striker else state.nonStriker
+        val goingOut = if (outIsNonStriker) state.nonStriker.name else state.striker.name
         LastManPrompt(
-            survivorName = survivorName,
+            survivor = survivor,
+            survivorMember = memberFor(activeBattingSquad, survivor.name),
+            // Everyone out once this wicket stands, in batting order: the squad's order,
+            // which is the order they were picked from.
+            out = (state.dismissed + goingOut).filter { it.isNotBlank() }.distinct()
+                .map { name -> name to memberFor(activeBattingSquad, name) },
+            scoreAfter = "${state.runs + (if (pendingDismissal == "runout") pendingRunOutRuns else 0)}/${state.wickets + 1}",
             onContinue = { askLastMan = false; finishWicket(null, lastMan = true) },
             onComplete = { askLastMan = false; finishWicket(null) },
             // Backing out cancels the wicket itself: nothing has been scored yet.
@@ -2941,49 +2948,134 @@ private fun ChangeBatterConfirm(
  */
 @Composable
 private fun LastManPrompt(
-    survivorName: String,
+    survivor: ScorerBatter,
+    survivorMember: SquadMember?,
+    out: List<Pair<String, SquadMember?>>,
+    scoreAfter: String,
     onContinue: () -> Unit,
     onComplete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val who = survivorName.trim().ifBlank { "The last batter" }
+    val who = creaseName(survivor.name.trim().ifBlank { "The last batter" })
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.clip(RoundedCornerShape(18.dp)).background(ScPanel).padding(20.dp)
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(ScPanel)
+                .padding(horizontal = 20.dp, vertical = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("LAST BATTER LEFT", color = ScTeal, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(4.dp))
-            Text("Only $who is left", color = ScInk, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Let $who bat on alone, always on strike, until they are out or the overs run out — or end the innings here.",
-                color = ScInk2, fontSize = 13.sp, lineHeight = 18.sp
-            )
+            Text("LAST BATTER LEFT", color = ScTeal, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Spacer(Modifier.height(16.dp))
+
+            // The side at a glance: who is out (faded, a red W on each), and the one left.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                out.forEach { (name, member) ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(54.dp)) {
+                        Box {
+                            Box(Modifier.graphicsLayer { alpha = 0.45f }) {
+                                ScorerFace(name, member?.avatar.orEmpty(), ScInk2, size = 40.dp)
+                            }
+                            Box(
+                                Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .size(17.dp)
+                                    .clip(CircleShape)
+                                    .background(ScRed)
+                                    .border(1.5.dp, ScPanel, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    "W", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                                    style = androidx.compose.ui.text.TextStyle(
+                                        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                                        lineHeight = 9.sp,
+                                    ),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            creaseName(name), color = ScInk2, fontSize = 10.5.sp, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough,
+                        )
+                    }
+                }
+                if (out.isNotEmpty()) Spacer(Modifier.width(8.dp))
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box {
+                        ScorerFace(
+                            survivor.name, survivorMember?.avatar.orEmpty(), ScTeal, size = 72.dp,
+                            tier = com.haraan.app.ui.membership.MemberTier.fromBadge(survivorMember?.memberBadge),
+                        )
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(ScPanel)
+                                .border(1.5.dp, ScTeal.copy(alpha = 0.5f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) { BatGlyph() }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(who, color = ScInk, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(
+                        "${survivor.runs} (${survivor.balls}) · not out", color = ScInk2, fontSize = 11.sp,
+                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                }
+            }
+
             Spacer(Modifier.height(18.dp))
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(ScTeal)
-                    .clickable(onClick = onContinue)
-                    .padding(vertical = 14.dp),
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Text("Continue with last player", color = ScInk, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            }
+            Text(
+                "$who is the only one left", color = ScInk, fontSize = 18.sp,
+                fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Let them bat on alone, or close the innings.",
+                color = ScInk2, fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(20.dp))
+
+            LastManChoice(
+                title = "Continue with last player",
+                detail = "$who bats alone · always on strike",
+                primary = true,
+                onClick = onContinue,
+            )
             Spacer(Modifier.height(10.dp))
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(ScDark)
-                    .clickable(onClick = onComplete)
-                    .padding(vertical = 14.dp),
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Text("Innings completed", color = ScInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            }
+            LastManChoice(
+                title = "Innings completed",
+                detail = "All out at $scoreAfter",
+                primary = false,
+                onClick = onComplete,
+            )
         }
+    }
+}
+
+@Composable
+private fun LastManChoice(title: String, detail: String, primary: Boolean, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (primary) ScTeal else ScDark)
+            .then(if (primary) Modifier else Modifier.border(1.dp, ScLine, RoundedCornerShape(14.dp)))
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp, horizontal = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(title, color = if (primary) Color.White else ScInk, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(2.dp))
+        Text(
+            detail, color = if (primary) Color.White.copy(alpha = 0.82f) else ScInk2,
+            fontSize = 12.sp, fontWeight = FontWeight.Medium,
+        )
     }
 }
 
