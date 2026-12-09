@@ -39,6 +39,8 @@ fun MatchDetailsScreen(
     joinCode: String = "",
     onOpenScorer: () -> Unit = {},
     onBack: () -> Unit = {},
+    /** Opens another match — from the Matches tab of a player profile opened over this one. */
+    onOpenMatch: (matchId: String) -> Unit = {},
     viewModel: MatchDetailsViewModel = viewModel(),
     modifier: Modifier = Modifier
 ) {
@@ -528,6 +530,12 @@ fun MatchDetailsScreen(
                     onReport = { reason, details ->
                         val t = com.haraan.app.data.TokenStore.getSignedInToken(loadContext)
                         t != null && players.reportPlayer(t, pid, reason, details)
+                    },
+                    // A match in their history: this same match just closes the profile;
+                    // any other one opens on top, and back comes back here.
+                    onOpenMatch = { id ->
+                        openPlayer = null
+                        if (id != matchId) onOpenMatch(id)
                     },
                     modifier = Modifier.statusBarsPadding(),
                 )
