@@ -209,7 +209,7 @@ fun PlayerInsights(
                 Spacer(Modifier.height(14.dp)); cards++
             }
             record.wagon?.let { Gate(lock) { WagonWheelCard(it) }; Spacer(Modifier.height(14.dp)); cards++ }
-            form?.dismissals?.let { Gate(lock) { DismissalCard(it) }; Spacer(Modifier.height(14.dp)); cards++ }
+            form?.dismissals?.let { Gate(lock) { DismissalCard(it, face) }; Spacer(Modifier.height(14.dp)); cards++ }
             form?.partnerships?.let { Gate(lock) { PartnershipsCard(it, face, p.name) }; Spacer(Modifier.height(14.dp)); cards++ }
             // Then the ball.
             form?.bowling?.let { Gate(lock) { SpellTiles(it, face) }; Spacer(Modifier.height(14.dp)); cards++ }
@@ -1093,30 +1093,113 @@ private fun totalWord(label: String): String = when (label) {
     else -> label
 }
 
-/** How the player got out — one bar per kind, longest first. */
+/** One ink per way of getting out, so the pips, tiles and ring all agree. */
+private fun dismissalInk(label: String): Color = when (label.lowercase()) {
+    "caught", "caught behind", "caught & bowled", "caught and bowled" -> Color(0xFF2F6FED)
+    "bowled" -> Color(0xFFD64545)
+    "lbw" -> Color(0xFFF2A516)
+    "run out" -> Color(0xFF8B5CF6)
+    "stumped" -> Color(0xFF14A38B)
+    "hit wicket" -> Color(0xFFE76F51)
+    else -> Color(0xFF9AAAC0)
+}
+
+/**
+ * How the player got out. The face sits in a ring of every innings (green: still in at the end,
+ * the other colours: how the wicket fell), next to the two counts; then a row of pips, one per
+ * innings, and a tile per way of getting out with its share of the dismissals.
+ */
 @Composable
-private fun DismissalCard(t: DismissalTally) {
-    val most = t.kinds.maxOf { it.count }.coerceAtLeast(1)
+private fun DismissalCard(t: DismissalTally, face: Face) {
+    val notOut = (t.innings - t.outs).coerceAtLeast(0)
+    val kinds = t.kinds.sortedByDescending { it.count }
+    val grow = remember(t) { Animatable(0f) }
+    LaunchedEffect(t) { grow.animateTo(1f, tween(900, easing = FastOutSlowInEasing)) }
     InsightCard {
-        CardTitle("How they got out", "${t.outs} out in ${t.innings} innings")
-        Spacer(Modifier.height(14.dp))
-        t.kinds.forEachIndexed { i, k ->
-            if (i > 0) Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(k.label, color = Text1, fontSize = 13.5.sp, modifier = Modifier.width(92.dp), maxLines = 1)
-                Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(999.dp)).background(Track)) {
-                    Box(
-                        Modifier.fillMaxWidth(k.count.toFloat() / most).fillMaxHeight()
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(if (i == 0) Loss else Loss.copy(alpha = 0.45f)),
+        CardTitle("How they got out", "last ${t.innings} innings")
+        Spacer(Modifier.height(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
+                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                    val stroke = 9.dp.toPx()
+                    val inset = stroke / 2
+                    val arc = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke)
+                    val tl = androidx.compose.ui.geometry.Offset(inset, inset)
+                    drawArc(Track, 0f, 360f, false, tl, arc, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+                    val total = t.innings.coerceAtLeast(1).toFloat()
+                    val gap = if (t.innings > 1) 3f else 0f
+                    var at = -90f
+                    val parts = buildList {
+                        if (notOut > 0) add(WinInk to notOut)
+                        kinds.forEach { add(dismissalInk(it.label) to it.count) }
+                    }
+                    parts.forEach { (ink, n) ->
+                        val sweep = 360f * n / total
+                        drawArc(ink, at + gap / 2, ((sweep - gap) * grow.value).coerceAtLeast(0f), false, tl, arc,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Butt))
+                        at += sweep
+                    }
+                }
+                FaceBadge(face, size = 72.dp, best = false)
+            }
+            Spacer(Modifier.width(18.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("$notOut", color = WinInk, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, style = Tabular)
+                    Spacer(Modifier.width(6.dp))
+                    Text("not out", color = Text2, fontSize = 13.sp, modifier = Modifier.padding(bottom = 5.dp))
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Hairline))
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("${t.outs}", color = Text1, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, style = Tabular)
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (t.outs == 1) "dismissal" else "dismissals", color = Text2, fontSize = 13.sp, modifier = Modifier.padding(bottom = 5.dp))
+                }
+                if (t.innings > 0) {
+                    Text(
+                        "Still there at the end in ${Math.round(notOut * 100f / t.innings)}% of innings",
+                        color = Text3, fontSize = 11.5.sp, lineHeight = 15.sp,
                     )
                 }
-                Spacer(Modifier.width(10.dp))
-                Text("${k.count}", color = Text1, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, style = Tabular, modifier = Modifier.width(24.dp), textAlign = TextAlign.End)
             }
         }
-        Spacer(Modifier.height(10.dp))
-        Text("Counted from the scorer's record of each wicket in recent matches.", color = Text3, fontSize = 11.5.sp)
+        // One pip per innings: the not-outs first, then each way they fell.
+        if (t.innings in 1..30) {
+            Spacer(Modifier.height(16.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                val pips = List(notOut) { WinInk } + kinds.flatMap { k -> List(k.count) { dismissalInk(k.label) } }
+                pips.take(t.innings).forEach { ink ->
+                    Box(Modifier.weight(1f).height(18.dp).clip(RoundedCornerShape(4.dp)).background(ink))
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text("Each block is one innings", color = Text3, fontSize = 10.5.sp)
+        }
+        if (kinds.isNotEmpty()) {
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                kinds.take(4).forEachIndexed { i, k ->
+                    val ink = dismissalInk(k.label)
+                    Column(
+                        Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(14.dp)).background(ink.copy(alpha = 0.08f))
+                            .padding(horizontal = 8.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(Modifier.width(22.dp).height(4.dp).clip(RoundedCornerShape(999.dp)).background(ink))
+                        Spacer(Modifier.height(8.dp))
+                        Text("${k.count}", color = Text1, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, style = Tabular)
+                        Text(k.label, color = Text1, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (t.outs > 0) Text("${Math.round(k.count * 100f / t.outs)}% of outs", color = Text3, fontSize = 10.5.sp, maxLines = 1, style = Tabular)
+                        if (i == 0 && kinds.size > 1 && k.count > kinds[1].count) {
+                            Spacer(Modifier.height(6.dp))
+                            Text("MOST", color = ink, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("From the scorer's record of each wicket.", color = Text3, fontSize = 11.sp)
     }
 }
 

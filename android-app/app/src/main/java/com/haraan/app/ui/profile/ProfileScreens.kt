@@ -1250,15 +1250,6 @@ private fun ProfileContent(
             )
         }
 
-        // What the figures say this player is — two tags at most, right under the identity,
-        // the way the cricket-profile apps players already use show them.
-        p.careerPath?.tags?.takeIf { it.isNotEmpty() }?.let { tags ->
-            item {
-                Spacer(Modifier.height(12.dp))
-                CareerTags(tags)
-            }
-        }
-
         // The action the identity implies: Follow / Message on someone else, Share on
         // your own. The counts that used to sit here moved up into the hero.
         item {
@@ -1646,15 +1637,14 @@ private fun ProfileTabs(
     // The career story reads left to right: what they played, what they won, what they're
     // working towards, then the numbers behind it.
     val tabs = buildList {
+        // Matches, then the player's game read back as pictures (Insights, which took Posts'
+        // place; photos live under About), then the numbers behind it — the three a visitor
+        // opens most — then the rest. (Icons stay in the model; the row draws words only.)
         add(Triple(TAB_MATCHES, "Matches", matchesIcon))
-        // (Icons stay in the model for callers; the row draws words only — seven icons in a
-        // row was the loudest thing on the profile.)
+        add(Triple(TAB_INSIGHTS, "Insights", Icons.Filled.Insights))
+        add(Triple(TAB_STATS, "Stats", Icons.Filled.BarChart))
         if (showTrophies) add(Triple(TAB_TROPHIES, "Trophies", Icons.Filled.EmojiEvents))
         if (showBadges) add(Triple(TAB_BADGES, "Badges", Icons.Filled.MilitaryTech))
-        add(Triple(TAB_STATS, "Stats", Icons.Filled.BarChart))
-        // The player's own game read back as pictures (form, scoring, dismissals). It took
-        // Posts' place; the photos now live under About.
-        add(Triple(TAB_INSIGHTS, "Insights", Icons.Filled.Insights))
         add(Triple(TAB_TOURNAMENTS, "Tournaments", Icons.Filled.Groups))
         add(Triple(TAB_ABOUT, "About", Icons.Filled.Person))
     }
@@ -2633,6 +2623,10 @@ private fun HeroCard(
     /** Opens the Stats tab, where the full rank card lives. Null hides the rank pill. */
     onOpenRank: (() -> Unit)? = null,
 ) {
+    // What the figures say this player is (Hard hitter, Six hitter): two tags at most, on the
+    // credentials line beside the rank.
+    val tags = p.careerPath?.tags.orEmpty()
+    var openTag by remember { mutableStateOf<String?>(null) }
     // Flat, Instagram-style header: avatar left, the three counts on the same row to its
     // right, then name / tier / handle / location as plain text below — no blue card.
     Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp)) {
@@ -2675,7 +2669,11 @@ private fun HeroCard(
         Spacer(Modifier.height(6.dp))
         var copied by remember { mutableStateOf(false) }
         LaunchedEffect(copied) { if (copied) { delay(1600); copied = false } }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
             Row(
                 Modifier.pressable(haptic = Feel.COMMIT) { onCopyId(); copied = true }.padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -2716,7 +2714,14 @@ private fun HeroCard(
                         .padding(horizontal = 11.dp, vertical = 4.dp),
                 )
             }
+            if (tags.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CareerTagPills(tags, openTag) { k -> openTag = if (openTag == k) null else k }
+                }
+            }
         }
+        CareerTagMeaning(tags, openTag)
         // Setup nudge — yours only. It used to render on every profile, so opening a
         // stranger told you to go "Set state · Set district" about a person you don't know.
         if (isSelf && e.profilePct < 100 && e.profileSteps.isNotEmpty()) {

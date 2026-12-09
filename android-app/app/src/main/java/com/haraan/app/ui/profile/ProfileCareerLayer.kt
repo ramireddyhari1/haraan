@@ -156,42 +156,43 @@ private fun tagMeaning(key: String): String? = when (key) {
 }
 
 /**
- * The tags a player's figures earned — two at most, plain outlined pills under the identity.
- * Tap one for what it means and the figures behind it.
+ * The tags a player's figures earned — two at most, plain outlined pills. They sit on the
+ * identity's credentials line beside "Rank #"; tap one for what it means ([CareerTagMeaning]).
  */
 @Composable
-internal fun CareerTags(tags: List<CareerTag>) {
-    if (tags.isEmpty()) return
-    var open by remember { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxWidth()) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // Same outlined pill as "Rank #" beside them: one quiet style, no candy tints.
-            tags.take(2).forEach { t ->
-                val on = open == t.key
-                Text(
-                    t.label,
-                    color = Text1, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .border(1.dp, if (on) Text1 else HaraanColors.BorderLight, RoundedCornerShape(999.dp))
-                        .pressable(haptic = Feel.SELECT) { open = if (on) null else t.key }
-                        .padding(horizontal = 11.dp, vertical = 4.dp),
-                )
-            }
-        }
-        val tag = tags.firstOrNull { it.key == open }
-        AnimatedVisibility(tag != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-            Text(
-                listOfNotNull(tag?.let { tagMeaning(it.key) }, tag?.why?.takeIf { it.isNotBlank() }?.let { "$it." })
-                    .joinToString(" "),
-                color = Color.White, fontSize = 12.5.sp, lineHeight = 17.sp, style = Tnum,
-                modifier = Modifier
-                    .padding(top = 8.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF3B4250))
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-            )
-        }
+internal fun CareerTagPills(tags: List<CareerTag>, open: String?, onToggle: (String) -> Unit) {
+    // Same outlined pill as "Rank #" beside them: one quiet style, no candy tints.
+    tags.take(2).forEach { t ->
+        val on = open == t.key
+        Text(
+            t.label,
+            color = Text1, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            // The same plain style as the Rank pill, so the three read as one row of equals.
+            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .border(1.dp, if (on) Text1 else HaraanColors.BorderLight, RoundedCornerShape(999.dp))
+                .pressable(haptic = Feel.SELECT) { onToggle(t.key) }
+                .padding(horizontal = 11.dp, vertical = 4.dp),
+        )
+    }
+}
+
+/** What the open tag means and the figures behind it, under the credentials line. */
+@Composable
+internal fun CareerTagMeaning(tags: List<CareerTag>, open: String?) {
+    val tag = tags.firstOrNull { it.key == open }
+    AnimatedVisibility(tag != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+        Text(
+            listOfNotNull(tag?.let { tagMeaning(it.key) }, tag?.why?.takeIf { it.isNotBlank() }?.let { "$it." })
+                .joinToString(" "),
+            color = Color.White, fontSize = 12.5.sp, lineHeight = 17.sp, style = Tnum,
+            modifier = Modifier
+                .padding(top = 8.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFF3B4250))
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+        )
     }
 }
 
