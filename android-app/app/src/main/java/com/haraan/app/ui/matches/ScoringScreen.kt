@@ -3911,56 +3911,134 @@ private fun BowlerChangeReasonPicker(bowlerName: String, onPick: (String) -> Uni
 /** Pace, spin, or an honest "not sure" — which is a real answer, not a skipped one. */
 @Composable
 private fun BowlerTypePicker(member: SquadMember, onPick: (String?) -> Unit) {
+    val who = creaseName(member.name.trim().ifBlank { "this bowler" })
     Dialog(
         onDismissRequest = { onPick(null) },
         properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = false),
     ) {
         Column(
-            Modifier.clip(RoundedCornerShape(18.dp)).background(ScPanel).padding(20.dp),
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(ScPanel)
+                .padding(horizontal = 20.dp, vertical = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("BOWLING TYPE", color = ScTeal, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text("BOWLING TYPE", color = ScTeal, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Spacer(Modifier.height(14.dp))
+            ScorerFace(
+                member.name, member.avatar, ScTeal, size = 64.dp,
+                tier = com.haraan.app.ui.membership.MemberTier.fromBadge(member.memberBadge),
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "How does $who bowl?", color = ScInk, fontSize = 18.sp,
+                fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+            )
             Spacer(Modifier.height(4.dp))
             Text(
-                "How does ${member.name} bowl?",
-                color = ScInk,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
+                "Asked once per bowler.",
+                color = ScInk2, fontSize = 12.5.sp, textAlign = TextAlign.Center,
             )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Asked once per bowler. It is what lets Haraan show how wickets fall at a ground.",
-                color = ScInk2,
-                fontSize = 12.5.sp,
-                lineHeight = 17.sp,
-            )
-            Spacer(Modifier.height(16.dp))
-            listOf(
-                Triple("Pace", "Fast, medium, seam", "pace"),
-                Triple("Spin", "Off, leg, orthodox", "spin"),
-                Triple("Not sure", "Leaves it unrecorded", null),
-            ).forEach { (label, sub, value) ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(ScDark)
-                        .clickable { onPick(value) }
-                        .padding(horizontal = 16.dp, vertical = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            label,
-                            color = if (value == null) ScInk2 else ScInk,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(sub, color = ScInk2, fontSize = 11.5.sp)
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(18.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                BowlTypeTile(
+                    title = "Pace", detail = "Fast · medium · seam", accent = ScSix, spin = false,
+                    onClick = { onPick("pace") }, modifier = Modifier.weight(1f),
+                )
+                BowlTypeTile(
+                    title = "Spin", detail = "Off · leg · orthodox", accent = ScTeal, spin = true,
+                    onClick = { onPick("spin") }, modifier = Modifier.weight(1f),
+                )
             }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Not sure — skip",
+                color = ScInk2, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { onPick(null) }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BowlTypeTile(
+    title: String,
+    detail: String,
+    accent: Color,
+    spin: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(accent.copy(alpha = 0.07f))
+            .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 16.dp, horizontal = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        BowlTypeGlyph(accent = accent, spin = spin)
+        Spacer(Modifier.height(10.dp))
+        Text(title, color = ScInk, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(2.dp))
+        Text(detail, color = ScInk2, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 1)
+    }
+}
+
+/**
+ * A drawn ball, not an icon: pace leaves straight speed streaks behind it, spin curls in on
+ * a looping path. Flat strokes in the tile's own colour, like the bat on the crease.
+ */
+@Composable
+private fun BowlTypeGlyph(accent: Color, spin: Boolean) {
+    androidx.compose.foundation.Canvas(Modifier.size(64.dp, 40.dp)) {
+        val r = size.height * 0.26f
+        val ball = androidx.compose.ui.geometry.Offset(size.width - r - 4f, size.height / 2f)
+        val stroke = size.height * 0.07f
+        if (spin) {
+            // The ball's path: a loop that drifts, dips and turns in.
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(2f, size.height * 0.72f)
+                cubicTo(
+                    size.width * 0.25f, size.height * 0.05f,
+                    size.width * 0.55f, size.height * 0.05f,
+                    ball.x - r * 1.1f, ball.y,
+                )
+            }
+            drawPath(
+                path, accent.copy(alpha = 0.55f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(stroke * 1.6f, stroke * 1.6f)),
+                ),
+            )
+        } else {
+            // Speed streaks, longest through the middle.
+            listOf(-0.55f to 0.55f, 0f to 0.85f, 0.55f to 0.55f).forEach { (dy, len) ->
+                val y = ball.y + dy * r
+                val endX = ball.x - r * 1.25f
+                drawLine(
+                    accent.copy(alpha = 0.55f),
+                    start = androidx.compose.ui.geometry.Offset(endX - (endX - 2f) * len, y),
+                    end = androidx.compose.ui.geometry.Offset(endX, y),
+                    strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                )
+            }
+        }
+        drawCircle(accent, radius = r, center = ball)
+        // The seam, a pale band across the ball.
+        rotate(if (spin) -35f else 35f, pivot = ball) {
+            drawLine(
+                Color.White.copy(alpha = 0.85f),
+                start = androidx.compose.ui.geometry.Offset(ball.x, ball.y - r * 0.82f),
+                end = androidx.compose.ui.geometry.Offset(ball.x, ball.y + r * 0.82f),
+                strokeWidth = stroke * 0.8f, cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            )
         }
     }
 }
