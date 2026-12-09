@@ -374,7 +374,7 @@ private fun HeroLastBall(state: MatchUiState) {
             if (inPlay) {
                 // The scorer tapped BALL: the bowler is running in. Loops until the result
                 // lands, then the slot hands back to the last-ball glyph and its burst.
-                DeliveryInPlay(Modifier.size(width = 84.dp, height = 66.dp))
+                DeliveryInPlay(Modifier.size(width = 90.dp, height = 84.dp))
             } else {
                 // The umpire gives the signal for the last ball; the caption under him
                 // names it, or reads the runs when there is no signal to give.
@@ -412,91 +412,109 @@ private fun HeroLastBall(state: MatchUiState) {
 }
 
 /**
- * A ball being bowled, seen from behind the bowler: a pitch strip narrowing to the far
- * stumps, the ball released big and near, dipping to pitch two-thirds of the way down and
- * carrying on to the batter. Loops until the result arrives.
+ * The ball is in play: one cricket ball bouncing on the spot, like a chat "typing…" dot.
  *
- * Drawn, not a Lottie or an emoji — it has to sit inside the hero's centre column at
- * 84dp and read at a glance, and it takes the board's own colours.
+ * It replaced a little pitch strip with a ball flying down it, which at 84dp read as a
+ * cartoon and never looked like a real ball. A single ball that falls with real gravity
+ * (a parabola in time, so it hangs at the top and hits hard), squashes for a beat on the
+ * ground and spins a little each bounce reads as "waiting on this ball" without pretending
+ * to show where it went.
  */
 @Composable
 private fun DeliveryInPlay(modifier: Modifier = Modifier) {
     val loop = rememberInfiniteTransition(label = "delivery")
     val t by loop.animateFloat(
         initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1300, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(760, easing = LinearEasing), RepeatMode.Restart),
         label = "t"
     )
-    val pitch = Color(0xFFC8A96B)
-    val crease = HeroInk.copy(alpha = 0.55f)
-    val stump = HeroInk.copy(alpha = 0.8f)
-    val ballRed = Color(0xFFC62828)
+    // The seam turns a half-turn per bounce, so the ball is visibly a ball and not a dot.
+    val spin by loop.animateFloat(
+        initialValue = 0f, targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(760 * 2, easing = LinearEasing), RepeatMode.Restart),
+        label = "spin"
+    )
+    val leather = Color(0xFFB71C1C)
+    val leatherDark = Color(0xFF6D0F0F)
+    val leatherLight = Color(0xFFE5534B)
+    val seam = Color(0xFFF5E9D6)
 
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        // Pitch: a trapezoid, far end (batter) at the top, near end (bowler) at the bottom.
-        val farHalf = w * 0.14f
-        val nearHalf = w * 0.34f
-        val top = h * 0.12f
-        val bottom = h * 0.98f
         val cx = w / 2f
-        val strip = androidx.compose.ui.graphics.Path().apply {
-            moveTo(cx - farHalf, top); lineTo(cx + farHalf, top)
-            lineTo(cx + nearHalf, bottom); lineTo(cx - nearHalf, bottom); close()
-        }
-        drawPath(strip, pitch.copy(alpha = 0.9f))
-        // Popping creases at both ends.
-        drawLine(crease, androidx.compose.ui.geometry.Offset(cx - farHalf * 1.15f, top + h * 0.06f),
-            androidx.compose.ui.geometry.Offset(cx + farHalf * 1.15f, top + h * 0.06f), strokeWidth = 1.2f * density)
-        drawLine(crease, androidx.compose.ui.geometry.Offset(cx - nearHalf * 0.95f, bottom - h * 0.08f),
-            androidx.compose.ui.geometry.Offset(cx + nearHalf * 0.95f, bottom - h * 0.08f), strokeWidth = 1.5f * density)
-        // Far stumps — the batter's end, where the ball is headed.
-        for (i in -1..1) {
-            val x = cx + i * farHalf * 0.28f
-            drawLine(stump, androidx.compose.ui.geometry.Offset(x, top - h * 0.10f),
-                androidx.compose.ui.geometry.Offset(x, top + h * 0.04f), strokeWidth = 1.6f * density)
-        }
+        val r = minOf(w, h) * 0.20f
+        val groundY = h * 0.90f
+        val rise = h * 0.46f
 
-        // The delivery occupies the first 80% of the loop; the rest is the run-up pause.
-        val p = (t / 0.8f).coerceAtMost(1f)
-        if (t < 0.8f) {
-            val bounceAt = 0.62f
-            val releaseY = bottom - h * 0.16f
-            val stumpsY = top + h * 0.01f
-            val groundY = releaseY + (stumpsY - releaseY) * p
-            // Height above the pitch: falls from the hand to pitch, then rises to bail height.
-            val lift = if (p < bounceAt) {
-                val q = p / bounceAt
-                (1f - q * q) * h * 0.30f
-            } else {
-                val q = (p - bounceAt) / (1f - bounceAt)
-                (q * (2f - q)) * h * 0.10f
-            }
-            val y = groundY - lift
-            // Perspective: the ball shrinks as it travels away.
-            val r = (5.2f - 2.4f * p) * density
-            // Shadow on the pitch, so the bounce reads as a bounce.
-            drawOval(
-                Color.Black.copy(alpha = 0.18f),
-                topLeft = androidx.compose.ui.geometry.Offset(cx - r, groundY - r * 0.35f),
-                size = androidx.compose.ui.geometry.Size(r * 2f, r * 0.7f)
+        // Height 0..1: a parabola in time is exactly how a thrown ball moves.
+        val height = 4f * t * (1f - t)
+        // Squash only in the instant around touching down, then spring back to round.
+        val edge = minOf(t, 1f - t)
+        val contact = (1f - edge / 0.07f).coerceIn(0f, 1f)
+        val squashY = 1f - 0.22f * contact
+        val stretchX = 1f + 0.16f * contact
+        // A touch of stretch on the way through the middle of the fall, where it is fastest.
+        val speedStretch = 1f + 0.06f * (1f - height) * (1f - contact)
+
+        // Shadow: tight and dark on the ground, wide and faint when the ball is up.
+        val shW = r * (2.1f - 0.9f * height) * stretchX
+        val shH = r * 0.45f * (1f - 0.35f * height)
+        drawOval(
+            Color.Black.copy(alpha = 0.22f * (1f - 0.65f * height)),
+            topLeft = androidx.compose.ui.geometry.Offset(cx - shW / 2f, groundY - shH / 2f),
+            size = androidx.compose.ui.geometry.Size(shW, shH)
+        )
+
+        val ballBottom = groundY - rise * height
+        val sy = squashY * speedStretch
+        // Stretched taller is also a touch narrower, so the ball keeps its volume.
+        val sx = stretchX / kotlin.math.sqrt(speedStretch)
+
+        // Scaled about the point touching the ground, so a squash flattens onto the pitch
+        // instead of shrinking in mid-air.
+        withTransform({
+            scale(sx, sy, pivot = androidx.compose.ui.geometry.Offset(cx, ballBottom))
+        }) {
+            val c = androidx.compose.ui.geometry.Offset(cx, ballBottom - r)
+            // Lit from the top left: a lacquered leather ball, not a flat red disc.
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(leatherLight, leather, leatherDark),
+                    center = androidx.compose.ui.geometry.Offset(c.x - r * 0.35f, c.y - r * 0.4f),
+                    radius = r * 1.5f
+                ),
+                radius = r, center = c
             )
-            // A dust puff where it pitches.
-            if (p in bounceAt..(bounceAt + 0.14f)) {
-                val k = (p - bounceAt) / 0.14f
-                drawCircle(
-                    pitch.copy(alpha = 0.55f * (1f - k)),
-                    radius = r * (1.2f + k * 2.2f),
-                    center = androidx.compose.ui.geometry.Offset(cx, groundY)
-                )
+            // The seam: a band across the ball, with its stitching, turning as it spins.
+            rotate(spin, pivot = c) {
+                val band = r * 0.16f
+                for (side in listOf(-1f, 1f)) {
+                    drawLine(
+                        seam.copy(alpha = 0.95f),
+                        androidx.compose.ui.geometry.Offset(c.x + side * band, c.y - r * 0.93f),
+                        androidx.compose.ui.geometry.Offset(c.x + side * band, c.y + r * 0.93f),
+                        strokeWidth = r * 0.07f
+                    )
+                }
+                val stitches = 7
+                for (i in 0 until stitches) {
+                    val y = c.y - r * 0.75f + i * (r * 1.5f / (stitches - 1))
+                    for (side in listOf(-1f, 1f)) {
+                        drawLine(
+                            seam.copy(alpha = 0.8f),
+                            androidx.compose.ui.geometry.Offset(c.x + side * band * 1.0f, y),
+                            androidx.compose.ui.geometry.Offset(c.x + side * band * 2.1f, y - r * 0.08f),
+                            strokeWidth = r * 0.05f
+                        )
+                    }
+                }
             }
-            drawCircle(ballRed, radius = r, center = androidx.compose.ui.geometry.Offset(cx, y))
-            drawLine(
-                Color.White.copy(alpha = 0.8f),
-                androidx.compose.ui.geometry.Offset(cx - r * 0.7f, y),
-                androidx.compose.ui.geometry.Offset(cx + r * 0.7f, y),
-                strokeWidth = 0.9f * density
+            // A soft specular glint sells the shine.
+            drawCircle(
+                Color.White.copy(alpha = 0.35f),
+                radius = r * 0.22f,
+                center = androidx.compose.ui.geometry.Offset(c.x - r * 0.42f, c.y - r * 0.45f)
             )
         }
     }
