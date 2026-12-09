@@ -16,6 +16,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,6 +71,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -813,7 +818,13 @@ private fun DatesCard(d: TournamentDraft, onClick: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * The tournament's dates. This was Material's stock `DateRangePicker` with the colours
+ * swapped, which read as a system dialog dropped into the middle of the wizard. It is now
+ * the product's own calendar: the chosen span is drawn as one continuous band rather than
+ * two lonely circles, the header always states the span in words and in days, and the
+ * shortcuts are the ones these tournaments actually use — a single day, a weekend, a week.
+ */
 @Composable
 private fun DateRangeDialog(
     startUtc: Long?,
@@ -822,16 +833,29 @@ private fun DateRangeDialog(
     onConfirm: (Long, Long) -> Unit,
 ) {
     val today = remember { todayUtcMillis() }
-    val state = rememberDateRangePickerState(
-        initialSelectedStartDateMillis = startUtc,
-        initialSelectedEndDateMillis = endUtc,
-        selectableDates = object : SelectableDates {
-            override fun isSelectableDate(utcTimeMillis: Long): Boolean = utcTimeMillis >= today
-        },
+    var start by remember { mutableStateOf(startUtc) }
+    var end by remember { mutableStateOf(endUtc) }
+
+    // This month and the next 17 — comfortably past the 180-day span the wizard allows.
+    val months = remember(today) { (0 until 18).map { monthStartUtc(today, it) } }
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = months
+            .indexOfFirst { sameMonthUtc(it, start ?: today) }
+            .coerceAtLeast(0),
     )
-    val start = state.selectedStartDateMillis
-    // One tap = a one-day tournament; the second tap sets the end.
-    val end = state.selectedEndDateMillis ?: start
+
+    // First tap opens a new span, the second closes it. Tapping earlier than the open start
+    // restarts from there, which is what people do when they misjudge the first tap.
+    fun tapDay(day: Long) {
+        val s = start
+        when {
+            s == null || end != null -> { start = day; end = null }
+            day < s -> { start = day; end = null }
+            else -> end = day
+        }
+    }
+
+    fun setSpan(from: Long, to: Long) { start = from; end = to }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(Surface).statusBarsPadding().navigationBarsPadding()) {
@@ -852,36 +876,241 @@ private fun DateRangeDialog(
                     Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .background(if (start != null) Blue else Stroke)
-                        .pressable(enabled = start != null) { if (start != null && end != null) onConfirm(start, end) }
+                        .pressable(enabled = start != null) {
+                            val s = start ?: return@pressable
+                            onConfirm(s, end ?: s)
+                        }
                         .padding(horizontal = 18.dp, vertical = 10.dp),
                 ) { Text("Save", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
             }
-            DateRangePicker(
-                state = state,
-                modifier = Modifier.weight(1f),
-                showModeToggle = false,
-                title = null,
-                headline = {
+
+            DateSpanSummary(start = start, end = end)
+
+            Spacer(Modifier.height(14.dp))
+            DateShortcuts(today = today, start = start, end = end, onPick = ::setSpan)
+            Spacer(Modifier.height(16.dp))
+
+            // Weekday header, fixed above the scrolling months so the columns stay readable.
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                WEEKDAYS.forEachIndexed { i, label ->
                     Text(
-                        when {
-                            start == null -> "Tap the first day"
-                            state.selectedEndDateMillis == null -> "${prettyDate(start)} · tap the last day"
-                            else -> "${shortDate(start)} – ${prettyDate(end!!)}"
-                        },
-                        color = Text1, fontSize = 17.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(start = 20.dp, bottom = 10.dp),
+                        label,
+                        color = if (i == 0 || i == 6) Text2 else Text3,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.4.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f),
                     )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            androidx.compose.material3.HorizontalDivider(color = Stroke, thickness = 1.dp)
+
+            LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
+                items(months.size, key = { months[it] }) { i ->
+                    MonthGrid(
+                        monthStart = months[i],
+                        today = today,
+                        start = start,
+                        end = end,
+                        onTapDay = ::tapDay,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The span in words and in days — the thing the organiser is actually deciding. */
+@Composable
+private fun DateSpanSummary(start: Long?, end: Long?) {
+    val days = if (start != null) (((end ?: start) - start) / DAY_MS + 1).toInt() else 0
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(BlueTint)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                when {
+                    start == null -> "First day"
+                    end == null -> "Last day"
+                    else -> "Tournament runs"
                 },
-                colors = DatePickerDefaults.colors(
-                    containerColor = Surface,
-                    selectedDayContainerColor = Blue,
-                    dayInSelectionRangeContainerColor = BlueTint,
-                    todayDateBorderColor = Blue,
-                    todayContentColor = Blue,
-                ),
+                color = Text2, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp,
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                when {
+                    start == null -> "Tap a date to begin"
+                    end == null -> "${prettyDate(start)} · now tap the last day"
+                    start == end -> prettyDate(start)
+                    else -> "${shortDate(start)} → ${prettyDate(end)}"
+                },
+                color = Text1,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        if (start != null) {
+            Spacer(Modifier.width(10.dp))
+            Text(
+                if (days == 1) "1 day" else "$days days",
+                color = Color.White,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Blue)
+                    .padding(horizontal = 11.dp, vertical = 5.dp),
             )
         }
     }
+}
+
+/** How these tournaments are actually scheduled: one day, a weekend, or a week. */
+@Composable
+private fun DateShortcuts(today: Long, start: Long?, end: Long?, onPick: (Long, Long) -> Unit) {
+    val saturday = remember(today) { nextWeekdayUtc(today, Calendar.SATURDAY) }
+    val options = remember(today, saturday) {
+        listOf(
+            Triple("Today", today, today),
+            Triple("This weekend", saturday, saturday + DAY_MS),
+            Triple("Next weekend", saturday + 7 * DAY_MS, saturday + 8 * DAY_MS),
+            Triple("Next 7 days", today, today + 6 * DAY_MS),
+        )
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        options.forEach { (label, from, to) ->
+            val on = start == from && (end ?: start) == to
+            Text(
+                label,
+                color = if (on) Color.White else Text1,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (on) Blue else Surface)
+                    .border(1.dp, if (on) Blue else Stroke, RoundedCornerShape(50))
+                    .pressable { onPick(from, to) }
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+            )
+        }
+    }
+}
+
+private val WEEKDAYS = listOf("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")
+
+/** One month: its name, then its weeks. Days before today are shown but can't be picked. */
+@Composable
+private fun MonthGrid(
+    monthStart: Long,
+    today: Long,
+    start: Long?,
+    end: Long?,
+    onTapDay: (Long) -> Unit,
+) {
+    val cal = remember(monthStart) { Calendar.getInstance(utc).apply { timeInMillis = monthStart } }
+    val daysInMonth = remember(monthStart) { cal.getActualMaximum(Calendar.DAY_OF_MONTH) }
+    val leading = remember(monthStart) { cal.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY }
+    val label = remember(monthStart) {
+        SimpleDateFormat("MMMM yyyy", Locale.getDefault()).apply { timeZone = utc }.format(Date(monthStart))
+    }
+    val last = end ?: start
+
+    Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
+        Text(
+            label,
+            color = Text1,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 20.dp, bottom = 8.dp),
+        )
+        val cells = leading + daysInMonth
+        val weeks = (cells + 6) / 7
+        for (w in 0 until weeks) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                for (c in 0 until 7) {
+                    val dayOfMonth = w * 7 + c - leading + 1
+                    if (dayOfMonth < 1 || dayOfMonth > daysInMonth) {
+                        Box(Modifier.weight(1f).height(46.dp))
+                        continue
+                    }
+                    val millis = monthStart + (dayOfMonth - 1) * DAY_MS
+                    val selectable = millis >= today
+                    val isStart = start != null && millis == start
+                    val isEnd = last != null && millis == last
+                    val inRange = start != null && last != null && millis in start..last
+                    // The band is one shape across the week: only the ends of the span, and
+                    // the ends of a row, are rounded, so a multi-week span reads as one run.
+                    val bandShape = RoundedCornerShape(
+                        topStart = if (isStart || c == 0) 23.dp else 0.dp,
+                        bottomStart = if (isStart || c == 0) 23.dp else 0.dp,
+                        topEnd = if (isEnd || c == 6) 23.dp else 0.dp,
+                        bottomEnd = if (isEnd || c == 6) 23.dp else 0.dp,
+                    )
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(46.dp)
+                            .then(if (inRange) Modifier.background(BlueTint, bandShape) else Modifier)
+                            .pressable(enabled = selectable) { onTapDay(millis) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val capped = isStart || isEnd
+                        if (capped) {
+                            Box(Modifier.size(40.dp).clip(CircleShape).background(Blue))
+                        } else if (millis == today) {
+                            Box(Modifier.size(40.dp).border(1.5.dp, Blue, CircleShape))
+                        }
+                        Text(
+                            dayOfMonth.toString(),
+                            color = when {
+                                capped -> Color.White
+                                !selectable -> Text3.copy(alpha = 0.45f)
+                                millis == today -> Blue
+                                else -> Text1
+                            },
+                            fontSize = 14.5.sp,
+                            fontWeight = if (capped || millis == today) FontWeight.Bold else FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** UTC midnight on the 1st of the month [offset] months after the one holding [fromUtc]. */
+private fun monthStartUtc(fromUtc: Long, offset: Int): Long =
+    Calendar.getInstance(utc).apply {
+        timeInMillis = fromUtc
+        set(Calendar.DAY_OF_MONTH, 1)
+        add(Calendar.MONTH, offset)
+    }.timeInMillis
+
+private fun sameMonthUtc(a: Long, b: Long): Boolean {
+    val ca = Calendar.getInstance(utc).apply { timeInMillis = a }
+    val cb = Calendar.getInstance(utc).apply { timeInMillis = b }
+    return ca.get(Calendar.YEAR) == cb.get(Calendar.YEAR) && ca.get(Calendar.MONTH) == cb.get(Calendar.MONTH)
+}
+
+/** The next [weekday] (Calendar.SATURDAY etc.) on or after [fromUtc]. */
+private fun nextWeekdayUtc(fromUtc: Long, weekday: Int): Long {
+    val cal = Calendar.getInstance(utc).apply { timeInMillis = fromUtc }
+    val delta = ((weekday - cal.get(Calendar.DAY_OF_WEEK)) + 7) % 7
+    return fromUtc + delta * DAY_MS
 }
 
 // ───────────────────────────────────────────────────── Step 3 · Format ────────
