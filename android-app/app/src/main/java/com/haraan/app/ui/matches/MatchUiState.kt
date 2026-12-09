@@ -206,6 +206,8 @@ data class MatchUiState(
     val strikerStats: BatterStats? = null,
     val nonStriker: String = "",
     val nonStrikerStats: BatterStats? = null,
+    /** Gully "last man stands": the current innings' last batter is batting on alone. */
+    val lastMan: Boolean = false,
     val bowler: String = "",
     val bowlerStats: BowlerStats? = null,
     val partnership: Partnership? = null,

@@ -53,6 +53,18 @@ final class CricketRules
     }
 
     /**
+     * "Last man stands" (gully cricket): the side is down to one batter and the scorer chose
+     * to let them bat on alone rather than close the innings. That wicket carries
+     * `last_man: true` and names the SURVIVOR as `new_batsman_id`, so every replay puts the
+     * same player at both ends: a strike swap swaps them with themself, and every run and
+     * ball lands on their one line without any replay having to know about this rule.
+     */
+    public static function lastMan(array $payload): bool
+    {
+        return filter_var($payload['last_man'] ?? false, FILTER_VALIDATE_BOOLEAN);
+    }
+
+    /**
      * Runs the batters actually ran on a delivery: the count that decides whether they
      * crossed and the strike changes. A wide's `value` includes the 1-run penalty, so
      * "WD+1" (value 2) is one run and swaps ends. A wide to the boundary (value 5) is

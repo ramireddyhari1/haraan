@@ -706,6 +706,12 @@ class LiveMatchController extends Controller
                 ->where('action_type', 'start')
                 ->count()),
             'opponentScore' => $opponentScore,
+            // The current innings' last batter is batting on alone ("last man stands"), so
+            // a reopened scorer keeps one batter at the crease and the side out one later.
+            'lastMan' => MatchesController::lastManStands($match, max(1, (int) DB::table('match_actions')
+                ->where('match_id', $match->id)
+                ->where('action_type', 'start')
+                ->count())),
             'winProbTeam1' => isset($probability['home']) ? round(((float) $probability['home']) / 100.0, 4) : 0.5,
             'striker' => $striker['name'] ?? '',
             'strikerStats' => $striker ? "{$striker['runs']} ({$striker['balls']})" : '',
@@ -1026,7 +1032,8 @@ class LiveMatchController extends Controller
                 }
                 // The incoming batter walks in — emit their "new batter" card at this over.
                 $inName = $this->resolvePlayerName($match, $newId);
-                if ($inName !== '') {
+                // Last man stands: the survivor bats on, nobody walks in.
+                if ($inName !== '' && ! \App\Support\CricketRules::lastMan($p)) {
                     $feed[] = $this->batterInLine($inningsNo, $overMark, $inName, $newId, $battingName, $careerCache, $photoCache);
                 }
             }

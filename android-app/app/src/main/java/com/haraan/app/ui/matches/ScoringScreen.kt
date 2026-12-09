@@ -164,7 +164,13 @@ private data class ScorerState(
      * Every bowler's spell so far this innings, by name. A bowler coming back for another
      * over carries on from these figures instead of starting again at 0.0 - 0 - 0.
      */
-    val spells: Map<String, ScorerBowler> = emptyMap()
+    val spells: Map<String, ScorerBowler> = emptyMap(),
+    /**
+     * Gully "last man stands": the side is down to one batter and the scorer chose to let
+     * them bat on alone. There is no non-striker (its name is blank), the strike never
+     * changes, and the side is all out one wicket later than usual.
+     */
+    val lastMan: Boolean = false,
 )
 
 private fun oversText(balls: Int) = "${balls / 6}.${balls % 6}"
@@ -511,7 +517,7 @@ fun ScoringScreen(
                 }
             }
         },
-        onWicket = { newBatsman, dismissal, fielder, outRole, ranRuns ->
+        onWicket = { newBatsman, dismissal, fielder, outRole, ranRuns, lastMan ->
             // Wicket → persist with the chosen incoming batsman, how the batter was out,
             // and who made it happen. The fielder is what turns four wickets into four
             // wickets AND the two catches that took them; it is omitted, never guessed,
@@ -528,6 +534,9 @@ fun ScoringScreen(
                         .put("out_role", outRole)
                         // Runs completed before a run-out (the server ignores it otherwise).
                         .also { if (ranRuns > 0) it.put("runs", ranRuns) }
+                        // Last man stands: no one walks in, the survivor (named above as the
+                        // "new" batter) holds both ends, so every replay keeps them on strike.
+                        .also { if (lastMan) it.put("last_man", true) }
                     playerRef(fielder)?.let { payload.put("fielder_id", it) }
                     val sent5 = repo.sendScoreAction(token, matchId, payload)
                     if (!sent5.ok) {
@@ -669,7 +678,8 @@ private fun seedFrom(d: MatchUiState): ScorerState {
         balls = legalBalls,
         maxOvers = maxOvers,
         striker = ScorerBatter(d.striker.ifBlank { "Batter 1" }, d.strikerStats?.runs ?: 0, d.strikerStats?.balls ?: 0),
-        nonStriker = ScorerBatter(d.nonStriker.ifBlank { "Batter 2" }, d.nonStrikerStats?.runs ?: 0, d.nonStrikerStats?.balls ?: 0),
+        nonStriker = if (d.lastMan) ScorerBatter("", 0, 0)
+            else ScorerBatter(d.nonStriker.ifBlank { "Batter 2" }, d.nonStrikerStats?.runs ?: 0, d.nonStrikerStats?.balls ?: 0),
         bowler = if (cardBowler != null && cardBowler.balls > liveBowler.balls) cardBowler else liveBowler,
         thisOver = d.thisOver,
         team1Logo = d.team1Logo,
@@ -685,7 +695,8 @@ private fun seedFrom(d: MatchUiState): ScorerState {
         startLabel = d.startLabel,
         startIsScheduled = d.startIsScheduled,
         dismissed = dismissed,
-        spells = spells
+        spells = spells,
+        lastMan = d.lastMan,
     )
 }
 
@@ -706,7 +717,8 @@ private fun ScorerLoaded(
     onEvent: (event: String, after: ScorerState, shot: ShotPlot?) -> Unit = { _, _, _ -> },
     /** The bowler coming on, and whether they bowl pace or spin ("pace"/"spin"/null). */
     onBowlerChange: (SquadMember?, String?, reason: String?) -> Unit = { _, _, _ -> },
-    onWicket: (newBatsman: SquadMember?, dismissal: String, fielder: SquadMember?, outRole: String, runs: Int) -> Unit = { _, _, _, _, _ -> },
+    /** [lastMan]: the side's last batter bats on alone; [newBatsman] is then that survivor. */
+    onWicket: (newBatsman: SquadMember?, dismissal: String, fielder: SquadMember?, outRole: String, runs: Int, lastMan: Boolean) -> Unit = { _, _, _, _, _, _ -> },
     onStartSecondInnings: (striker: String, nonStriker: String, bowler: String) -> Unit = { _, _, _ -> },
     onChangeBatsman: (role: String, member: SquadMember) -> Unit = { _, _ -> },
     /** The scorer swapped ends by hand; one undo step, like the server's swap_strike. */
@@ -812,12 +824,20 @@ private fun ScorerLoaded(
     }
 
     // In the chase, the match is won the instant the target is passed.
-    val chaseWon = currentInnings >= 2 && firstInningsTotal != null && state.runs > firstInningsTotal!!
+    fun chaseWonAt(runs: Int) = currentInnings >= 2 && firstInningsTotal != null && runs > firstInningsTotal!!
+    val chaseWon = chaseWonAt(state.runs)
     // "All out" depends on how many batters the side actually has — a 7-a-side gully team
     // is all out at 6 wickets, not 10. Fall back to 10 when no squad was entered (guests).
-    val allOutWickets = activeBattingSquad.size.takeIf { it >= 2 }?.let { (it - 1).coerceIn(1, 10) } ?: 10
+    val squadAllOut = activeBattingSquad.size.takeIf { it >= 2 }?.let { (it - 1).coerceIn(1, 10) }
+    // Last man stands: the lone batter is the side's last wicket, one later than usual.
+    val allOutWickets = (squadAllOut ?: 10) + if (state.lastMan) 1 else 0
+    // The wicket that leaves one batter: carry on with them, or close the innings.
+    var askLastMan by remember { mutableStateOf(false) }
     // Innings is done once the over quota is bowled, the side is all out, or the chase is won.
-    val inningsOver = state.balls >= state.maxOvers * 6 || state.wickets >= allOutWickets || chaseWon
+    val inningsDone = state.balls >= state.maxOvers * 6 || state.wickets >= allOutWickets || chaseWon
+    // The last over's sixth ball waits for CONFIRM like every other over, so a mis-tapped
+    // final ball can still be undone before the innings (or the match) closes on it.
+    val inningsOver = inningsDone && !confirmOverEnd
     // After the 1st innings closes (but not a won chase), the scorer rolls into the chase.
     val canStartSecondInnings = inningsOver && currentInnings < 2
 
@@ -839,7 +859,8 @@ private fun ScorerLoaded(
             nonStriker = ScorerBatter(ns, 0, 0),
             bowler = ScorerBowler("Bowler", 0, 0, 0),
             thisOver = emptyList(),
-            spells = emptyMap()
+            spells = emptyMap(),
+            lastMan = false,
         )
         history = emptyList()
         currentInnings = 2
@@ -861,7 +882,7 @@ private fun ScorerLoaded(
     }
 
     // Apply the wicket once the incoming batsman is chosen, then roll the over if it ended.
-    fun finishWicket(newBatsman: SquadMember?) {
+    fun finishWicket(newBatsman: SquadMember?, lastMan: Boolean = false) {
         history = history + state
         val before = state.balls
         val runOut = pendingDismissal == "runout"
@@ -870,14 +891,14 @@ private fun ScorerLoaded(
         // Who is out, by who was where when the ball was bowled.
         val ballStrikerOut = !(runOut && pendingOutRole == "non_striker")
         val outName = if (ballStrikerOut) state.striker.name else state.nonStriker.name
-        val willBeAllOut = state.wickets + 1 >= allOutWickets
+        val willBeAllOut = !lastMan && state.wickets + 1 >= allOutWickets
         // When the side is all out there's no incoming batter; keep the crease as-is.
         val newName = if (willBeAllOut) outName else (newBatsman?.name?.takeIf { it.isNotBlank() } ?: "New Batter")
         // A run-out is the fielders' wicket, never the bowler's (as the server counts it).
         val bowlerWicket = if (runOut) 0 else 1
         val afterBall = state.copy(
             runs = state.runs + ran,
-            wickets = (state.wickets + 1).coerceAtMost(allOutWickets),
+            wickets = (state.wickets + 1).coerceAtMost(allOutWickets + if (lastMan) 1 else 0),
             balls = state.balls + 1,
             bowler = state.bowler.copy(balls = state.bowler.balls + 1, runs = state.bowler.runs + ran, wickets = state.bowler.wickets + bowlerWicket),
             striker = state.striker.copy(runs = state.striker.runs + ran, balls = state.striker.balls + 1),
@@ -886,22 +907,30 @@ private fun ScorerLoaded(
         )
         // An odd number run → the batters crossed. The server reads `out_role` as the end
         // AFTER that crossing, exactly like this: swap first, then refill the out batter's end.
-        val crossed = ran % 2 == 1
+        val crossed = ran % 2 == 1 && !state.lastMan
         val swapped = if (crossed) afterBall.copy(striker = afterBall.nonStriker, nonStriker = afterBall.striker) else afterBall
         val outAtStrikerEnd = ballStrikerOut != crossed
-        var next = if (outAtStrikerEnd) swapped.copy(striker = ScorerBatter(newName, 0, 0))
-            else swapped.copy(nonStriker = ScorerBatter(newName, 0, 0))
+        // Last man stands: the batter left at the other end takes strike, alone, for good.
+        val survivor = if (outAtStrikerEnd) swapped.nonStriker else swapped.striker
+        var next = when {
+            lastMan -> swapped.copy(striker = survivor, nonStriker = ScorerBatter("", 0, 0), lastMan = true)
+            outAtStrikerEnd -> swapped.copy(striker = ScorerBatter(newName, 0, 0))
+            else -> swapped.copy(nonStriker = ScorerBatter(newName, 0, 0))
+        }
         if (next.balls > 0 && next.balls % 6 == 0) {
             finishedOver = afterBall.thisOver
-            next = next.copy(striker = next.nonStriker, nonStriker = next.striker, thisOver = emptyList())
+            next = if (next.lastMan) next.copy(thisOver = emptyList())
+                else next.copy(striker = next.nonStriker, nonStriker = next.striker, thisOver = emptyList())
         }
         state = next
-        onWicket(newBatsman, pendingDismissal, pendingFielder, if (outAtStrikerEnd) "striker" else "non_striker", ran)
+        val incoming = if (lastMan) memberFor(activeBattingSquad, survivor.name) ?: SquadMember(id = "", name = survivor.name)
+            else newBatsman
+        onWicket(incoming, pendingDismissal, pendingFielder, if (outAtStrikerEnd) "striker" else "non_striker", ran, lastMan)
         pickBatsman = false
         ballInPlay = false
         awaitingBall = true
-        val nextOver = next.balls >= next.maxOvers * 6 || next.wickets >= allOutWickets
-        if (next.balls > before && next.balls % 6 == 0 && !nextOver) {
+        val closedOtherwise = next.wickets >= allOutWickets + (if (lastMan) 1 else 0) || chaseWonAt(next.runs)
+        if (next.balls > before && next.balls % 6 == 0 && !closedOtherwise) {
             confirmOverEnd = true
         }
     }
@@ -911,6 +940,8 @@ private fun ScorerLoaded(
 
     fun confirmOver() {
         confirmOverEnd = false
+        // The innings' last over: confirming it closes the innings, no next bowler.
+        if (inningsDone) return
         if (activeBowlingSquad.isNotEmpty()) pickBowler = true else onBowlerChange(null, null, null)
     }
 
@@ -927,7 +958,7 @@ private fun ScorerLoaded(
             return
         }
         // Block scoring once the innings is complete (over quota / all out / chase won).
-        if (inningsOver) {
+        if (inningsDone) {
             val msg = if (chaseWon) "Match won — target chased." else "Innings complete — ${state.maxOvers} overs."
             Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
             return
@@ -962,8 +993,9 @@ private fun ScorerLoaded(
         awaitingBall = true
         // A legal delivery just completed the over → bring on a new bowler (and roll the
         // over). Skip the prompt when that ball also ended the innings.
-        val nextOver = next.balls >= next.maxOvers * 6 || next.wickets >= allOutWickets
-        if (next.balls > before && next.balls % 6 == 0 && !nextOver) {
+        // ...the innings' last over included; only an all-out or a won chase closes at once.
+        val closedOtherwise = next.wickets >= allOutWickets || chaseWonAt(next.runs)
+        if (next.balls > before && next.balls % 6 == 0 && !closedOtherwise) {
             confirmOverEnd = true
         }
     }
@@ -984,6 +1016,12 @@ private fun ScorerLoaded(
     // Continues a wicket once the fielder question is settled (asked or skipped).
     fun continueWicket() {
         val willBeAllOut = state.wickets + 1 >= allOutWickets
+        // The wicket that leaves ONE batter (a real squad, not the guest fallback): gully
+        // cricket often lets them bat on alone, so ask instead of closing the innings.
+        if (willBeAllOut && !state.lastMan && squadAllOut != null) {
+            askLastMan = true
+            return
+        }
         // Last wicket → no new batter to pick; close the innings straight away.
         if (!willBeAllOut && activeBattingSquad.isNotEmpty()) pickBatsman = true else finishWicket(null)
     }
@@ -1046,7 +1084,13 @@ private fun ScorerLoaded(
             onPick = { n ->
                 pendingRunOutRuns = n
                 pickRunOutRuns = false
-                pickRunOutBatter = true
+                if (state.lastMan) {
+                    // Batting alone, the lone batter is the only one who can be run out.
+                    pendingOutRole = "striker"
+                    if (activeBowlingSquad.isNotEmpty()) pickFielder = true else continueWicket()
+                } else {
+                    pickRunOutBatter = true
+                }
             },
             onBack = {
                 pickRunOutRuns = false
@@ -1098,6 +1142,19 @@ private fun ScorerLoaded(
             atCrease = setOf(state.striker.name, state.nonStriker.name),
             dismissed = state.dismissed,
             onPick = { member -> finishWicket(member) }
+        )
+    }
+
+    if (askLastMan) {
+        // Who is left standing once this wicket falls (a run-out may take either end).
+        val outIsNonStriker = pendingDismissal == "runout" && pendingOutRole == "non_striker"
+        val survivorName = if (outIsNonStriker) state.striker.name else state.nonStriker.name
+        LastManPrompt(
+            survivorName = survivorName,
+            onContinue = { askLastMan = false; finishWicket(null, lastMan = true) },
+            onComplete = { askLastMan = false; finishWicket(null) },
+            // Backing out cancels the wicket itself: nothing has been scored yet.
+            onDismiss = { askLastMan = false },
         )
     }
 
@@ -1426,8 +1483,9 @@ private fun ScorerLoaded(
             striker = state.striker,
             nonStriker = state.nonStriker,
             squad = activeBattingSquad,
+            lastMan = state.lastMan,
             onTap = if (activeBattingSquad.isNotEmpty()) { role -> confirmChangeRole = role } else null,
-            onSwap = if (ballInPlay || inningsOver) null else {
+            onSwap = if (ballInPlay || inningsOver || state.lastMan) null else {
                 {
                     // An undo step only once the server has an action to pop for it.
                     if (state.balls > 0 || state.thisOver.isNotEmpty()) history = history + state
@@ -1549,6 +1607,7 @@ private fun ScorerLoaded(
                 BottomMode.GATE -> BallGate(
                     nextBall = "${state.balls / 6}.${state.balls % 6 + 1}",
                     overDone = confirmOverEnd,
+                    inningsEnds = inningsDone,
                     onConfirmOver = ::confirmOver,
                     bowler = creaseName(state.bowler.name),
                     striker = creaseName(state.striker.name),
@@ -1603,6 +1662,8 @@ private fun BallGate(
     nextBall: String,
     /** The over's last ball is scored: the big key becomes CONFIRM OVER. */
     overDone: Boolean = false,
+    /** The over just finished was the innings' last: CONFIRM closes the innings. */
+    inningsEnds: Boolean = false,
     onConfirmOver: () -> Unit = {},
     bowler: String,
     striker: String,
@@ -1646,7 +1707,9 @@ private fun BallGate(
             val matchup = if (bowler.isNotBlank() && striker.isNotBlank()) "$bowler to $striker" else "Tap as the bowler runs in"
             key(overDone) {
                 BallKey(
-                    matchup = if (overDone) "Confirm the last ball, then pick the next bowler" else matchup,
+                    matchup = if (overDone) {
+                        if (inningsEnds) "Confirm the last ball to close the innings" else "Confirm the last ball, then pick the next bowler"
+                    } else matchup,
                     title = if (overDone) "CONFIRM" else "BALL",
                     modifier = Modifier.weight(2.2f).fillMaxHeight(),
                 ) {
@@ -2099,7 +2162,33 @@ private fun Crease(
     onTap: ((role: String) -> Unit)?,
     /** Swap who is on strike: a missed single, a wrong rotation. */
     onSwap: (() -> Unit)? = null,
+    /** Last man stands: one batter, alone, always on strike. */
+    lastMan: Boolean = false,
 ) {
+    if (lastMan) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 10.dp)
+                .height(IntrinsicPlateHeight)
+                .clip(RoundedCornerShape(16.dp))
+                .background(ScTeal.copy(alpha = 0.07f))
+                .border(1.dp, ScTeal.copy(alpha = 0.22f), RoundedCornerShape(16.dp)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CreaseBatter(
+                b = striker, onStrike = true, mirrored = false,
+                member = memberFor(squad, striker.name),
+                onClick = onTap?.let { tap -> { tap("striker") } },
+                modifier = Modifier.weight(1f),
+            )
+            Column(Modifier.padding(end = 16.dp), horizontalAlignment = Alignment.End) {
+                Text("LAST MAN", color = ScTeal, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("Batting alone", color = ScInk2, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+        return
+    }
     // Which name stands on which side. Plain memory, not state: it is a pure function of
     // the names seen so far, recomputed deterministically on every composition.
     val sides = remember { arrayOf(striker.name, nonStriker.name) }
@@ -2840,6 +2929,59 @@ private fun ChangeBatterConfirm(
                 ) {
                     Text("Change", color = ScInk, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 }
+            }
+        }
+    }
+}
+
+/**
+ * The wicket that leaves one batter standing. Gully sides of three or four often let the
+ * last batter carry on alone ("last man stands"), so the scorer is asked rather than the
+ * innings being closed on them.
+ */
+@Composable
+private fun LastManPrompt(
+    survivorName: String,
+    onContinue: () -> Unit,
+    onComplete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val who = survivorName.trim().ifBlank { "The last batter" }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.clip(RoundedCornerShape(18.dp)).background(ScPanel).padding(20.dp)
+        ) {
+            Text("LAST BATTER LEFT", color = ScTeal, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Text("Only $who is left", color = ScInk, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Let $who bat on alone, always on strike, until they are out or the overs run out — or end the innings here.",
+                color = ScInk2, fontSize = 13.sp, lineHeight = 18.sp
+            )
+            Spacer(Modifier.height(18.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(ScTeal)
+                    .clickable(onClick = onContinue)
+                    .padding(vertical = 14.dp),
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Text("Continue with last player", color = ScInk, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(ScDark)
+                    .clickable(onClick = onComplete)
+                    .padding(vertical = 14.dp),
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Text("Innings completed", color = ScInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -3733,7 +3875,8 @@ private fun BowlerTypePicker(member: SquadMember, onPick: (String?) -> Unit) {
 
 // ── scoring reducer ──
 private fun reduce(s: ScorerState, ev: String): ScorerState {
-    fun rotate(x: ScorerState) = x.copy(striker = x.nonStriker, nonStriker = x.striker)
+    // A lone last batter keeps the strike: there is no one at the other end to cross with.
+    fun rotate(x: ScorerState) = if (x.lastMan) x else x.copy(striker = x.nonStriker, nonStriker = x.striker)
     fun overEnd(x: ScorerState) =
         if (x.balls > 0 && x.balls % 6 == 0) rotate(x).copy(thisOver = emptyList()) else x
 

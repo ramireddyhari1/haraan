@@ -1033,6 +1033,10 @@ final class MatchesController extends Controller
         // would never register as complete and the match would stay "LIVE" forever.
         $chasingSquad = $battingTeam === 2 ? ($match->away_squad ?? []) : ($match->home_squad ?? []);
         $allOut = self::allOutWicketsFor($chasingSquad);
+        // The last batter chose to bat on alone: the side is out only when they are too.
+        if (self::lastManStands($match, $inningsCount)) {
+            $allOut += 1;
+        }
 
         if ($chasing > $defending) {
             $wktsLeft = max(0, $allOut - $wickets);
@@ -1088,6 +1092,17 @@ final class MatchesController extends Controller
     }
 
     /** Count wickets that fell in a given innings from the action log. */
+    /** Did this innings' last batter carry on alone ("last man stands")? */
+    public static function lastManStands(LiveMatch $match, int $innings): bool
+    {
+        return DB::table('match_actions')
+            ->where('match_id', $match->id)
+            ->where('innings', $innings)
+            ->where('action_type', 'wicket')
+            ->pluck('payload')
+            ->contains(fn ($p) => CricketRules::lastMan(json_decode((string) $p, true) ?: []));
+    }
+
     private static function countInningsWickets(LiveMatch $match, int $innings): int
     {
         // Retired hurt is recorded as a wicket action but is not a wicket.
@@ -1350,7 +1365,13 @@ final class MatchesController extends Controller
             // A run-out at the bowler's end removes the non-striker; the new batter takes
             // that end and the striker stays on strike.
             $slot = CricketRules::nonStrikerOut($payload) && count($batters) >= 2 ? 1 : 0;
-            $batters[$slot] = ['id' => $newBatsmanId, 'name' => $newBatsmanName, 'runs' => 0, 'balls' => 0];
+            if (CricketRules::lastMan($payload) && count($batters) >= 2) {
+                // Last man stands: no one comes in. The survivor keeps their figures and is
+                // the whole crease, so every swap below (needs two) leaves them on strike.
+                $batters = [$batters[1 - $slot]];
+            } else {
+                $batters[$slot] = ['id' => $newBatsmanId, 'name' => $newBatsmanName, 'runs' => 0, 'balls' => 0];
+            }
         }
 
         if ($isLegal && ! empty($overSummary)) {

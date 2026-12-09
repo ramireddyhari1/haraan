@@ -169,6 +169,7 @@ class MatchDetailsViewModel : ViewModel() {
             strikerStats = MatchStatsMapper.parseBatterStats(o.optString("strikerStats")),
             nonStriker = o.optName("nonStriker"),
             nonStrikerStats = MatchStatsMapper.parseBatterStats(o.optString("nonStrikerStats")),
+            lastMan = o.optBoolean("lastMan", false),
             bowler = o.optName("bowler"),
             bowlerStats = MatchStatsMapper.parseBowlerStats(o.optString("bowlerStats")),
             thisOver = stringList(o.optJSONArray("thisOver")),
