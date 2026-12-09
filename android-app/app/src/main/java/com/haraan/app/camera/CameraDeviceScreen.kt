@@ -1048,6 +1048,9 @@ private fun CameraMode(
     val lensContext = LocalContext.current
     val lens = remember { readBackLens(lensContext) }
     var cameraIntrinsics by remember { mutableStateOf<com.haraan.app.vision.CameraIntrinsics?>(null) }
+    /** The lens at 1×; [cameraIntrinsics] is this scaled by the zoom set on the stumps setup. */
+    var cameraIntrinsicsBase by remember { mutableStateOf<com.haraan.app.vision.CameraIntrinsics?>(null) }
+    val zoom = remember { CameraZoom() }
     /** The bowler's-end stumps, when seen: the pitch guide and the 3D run towards them. */
     var bowlersEndBase by remember { mutableStateOf<com.haraan.app.vision.BowlersEnd?>(null) }
     // Steadied over many sightings: one taken through the bowler's stride moved the ground.
@@ -1410,12 +1413,14 @@ private fun CameraMode(
                     }
                     if (uprightWidthPx != frameW) {
                         uprightWidthPx = frameW
-                        cameraIntrinsics = if (image is VideoFeedFrame) {
+                        val base = if (image is VideoFeedFrame) {
                             VideoCameraFeed.INTRINSICS
                         } else {
                             lens?.intrinsics(image.width, image.height, sideways)
                                 ?: com.haraan.app.vision.CameraIntrinsics.assumed(70.0, uprightAspect)
                         }
+                        cameraIntrinsicsBase = base
+                        cameraIntrinsics = zoomed(base, if (image is VideoFeedFrame) 1f else zoom.ratio)
                     }
 
                     /*
@@ -2068,6 +2073,7 @@ private fun CameraMode(
                     if (feed != null) ImageAnalysis.Analyzer { it.close() } else analyzer,
                     boundQuality,
                     shutter,
+                    zoom,
                 ) { capture, analysis, fps, size ->
                     videoCapture = capture
                     analysisUseCase = analysis
@@ -3423,7 +3429,10 @@ private fun CameraMode(
                     autoSegment = false
                     // An Auto segment nothing was bowled in: gone, without a buzz.
                     if (stillAuto && calledFlight == null) {
-                        runCatching { file.delete() }
+                        // Debug builds keep the last few, so a ball the tracker missed can be
+                        // traced afterwards: a net test (2026-12-09) left only the one ball it
+                        // called, and the misses could not be looked at.
+                        if (com.haraan.app.BuildConfig.DEBUG) keepMissedSegment(ctx, file) else runCatching { file.delete() }
                         return@startClip
                     }
                     // The scorer called this ball dead: nothing was bowled worth keeping.
@@ -3869,8 +3878,14 @@ private fun CameraMode(
             loupeWanted.set(setupAligning || adjusting)
             if (!setupAligning && !adjusting) loupeFrame.set(null)
         }
+        // The lens zoomed: every range and speed reads the focal length at this zoom.
+        LaunchedEffect(zoom.ratio, cameraIntrinsicsBase) {
+            val base = cameraIntrinsicsBase ?: return@LaunchedEffect
+            if (base !== VideoCameraFeed.INTRINSICS) cameraIntrinsics = zoomed(base, zoom.ratio)
+        }
         if (setupAligning && granted && !recording) {
-            val guide = com.haraan.app.vision.StumpAlignGuide.guide(cameraIntrinsics?.focalFw ?: 1.4, uprightAspect)
+            // At 1×: the setup scales its boxes by the zoom itself, so a pinch keeps them on the stumps.
+            val guide = com.haraan.app.vision.StumpAlignGuide.guide(cameraIntrinsicsBase?.focalFw ?: 1.4, uprightAspect)
             val far = wicketLock?.takeIf {
                 it.kind == com.haraan.app.vision.WicketKind.STUMPS && it.state != com.haraan.app.vision.WicketTrackState.LOST
             }?.anchor?.base
@@ -3919,6 +3934,9 @@ private fun CameraMode(
                 },
                 onCancel = { setupAligning = false },
                 picture = { loupeFrame.get() },
+                zoom = zoom.ratio,
+                maxZoom = zoom.max,
+                onZoom = { zoom.set(it) },
             )
         }
         if (adjusting && granted && !recording) {
@@ -6476,6 +6494,7 @@ private fun bindCamera(
     onFrame: ImageAnalysis.Analyzer,
     videoQuality: String,
     shutter: ShutterControl,
+    zoom: CameraZoom,
     onReady: (VideoCapture<Recorder>, ImageAnalysis, Int, String) -> Unit,
 ) {
     val future = ProcessCameraProvider.getInstance(context)
@@ -6677,6 +6696,7 @@ private fun bindCamera(
                         b.second.cameraInfo.supportedFrameRateRanges.joinToString(),
                 )
                 shutter.attach(b.second, rung.fps)
+                zoom.attach(b.second)
                 analysis?.let { onReady(b.first, it, rung.fps, sizeName(rung.quality)) }
                 meter?.onMeasured = { measured ->
                     ContextCompat.getMainExecutor(context).execute {
@@ -6693,6 +6713,7 @@ private fun bindCamera(
             val any = bindWith(null, Quality.FHD, exact = false) ?: return
             android.util.Log.i(ANALYSIS_TAG, "camera bound ($videoQuality): no ladder step bound; camera's own default")
             shutter.attach(any.second, 30)
+            zoom.attach(any.second)
             analysis?.let { onReady(any.first, it, 30, "1080p") }
         }
         climb(0)
@@ -6738,3 +6759,28 @@ private class ScenePins(
 ) {
     @Volatile var applied: com.haraan.app.vision.FrameMotion? = null
 }
+
+/** The lens at [ratio]× zoom: the crop is [ratio] times narrower, so the focal length in frame widths is that much longer. */
+private fun zoomed(base: com.haraan.app.vision.CameraIntrinsics, ratio: Float): com.haraan.app.vision.CameraIntrinsics =
+    if (ratio <= 1.001f) base else base.copy(focalFw = base.focalFw * ratio)
+
+/**
+ * DEBUG ONLY: an Auto segment the tracker called nothing in, moved to
+ * `Android/data/<app>/files/missed/` instead of deleted, the newest [MISSED_KEEP] kept. Pull
+ * them with adb and feed one back through `haraan://camera/TEST?video=` or the bench.
+ */
+private fun keepMissedSegment(context: Context, file: java.io.File) {
+    runCatching {
+        val dir = java.io.File(context.getExternalFilesDir(null), "missed").apply { mkdirs() }
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
+        val target = java.io.File(dir, "missed-$stamp.mp4")
+        if (!file.renameTo(target)) {
+            file.copyTo(target, overwrite = true)
+            file.delete()
+        }
+        dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(MISSED_KEEP)?.forEach { it.delete() }
+        android.util.Log.i(ANALYSIS_TAG, "missed segment kept: ${target.name}")
+    }.onFailure { runCatching { file.delete() } }
+}
+
+private const val MISSED_KEEP = 15

@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -23,7 +25,9 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -77,9 +81,32 @@ internal fun StumpAlignSetup(
     onCancel: () -> Unit,
     /** The live preview as shown, for the magnifier (PreviewView.bitmap); null shows none. */
     picture: () -> android.graphics.Bitmap? = { null },
+    /** The lens's zoom now; [guide] is for 1×, and the boxes are scaled to this. */
+    zoom: Float = 1f,
+    maxZoom: Float = 1f,
+    /** Two fingers on the picture (not on a box), or a stop on the zoom pill. */
+    onZoom: (Float) -> Unit = {},
 ) {
-    var far by remember(guide) { mutableStateOf(guide.far) }
-    var near by remember(guide) { mutableStateOf(guide.near) }
+    var far by remember(guide) { mutableStateOf(guide.far.zoomedBy(zoom.toDouble())) }
+    var near by remember(guide) { mutableStateOf(guide.near.zoomedBy(zoom.toDouble())) }
+    /*
+     * THE BOXES RIDE THE ZOOM. CameraX crops about the middle, so a set of stumps at x moves to
+     * 0.5 + (x - 0.5)·k: the boxes go with them, placed or not, and stay on what they were on.
+     */
+    var boxesAt by remember(guide) { mutableFloatStateOf(zoom) }
+    LaunchedEffect(zoom) {
+        val k = (zoom / boxesAt).toDouble()
+        if (kotlin.math.abs(k - 1.0) > 1e-4) {
+            far = far.zoomedBy(k)
+            near = near.zoomedBy(k)
+        }
+        boxesAt = zoom
+    }
+    // Cancel leaves the lens as it was found: the stumps already locked were placed at that zoom.
+    val zoomAtOpen = remember { zoom }
+    val zoomNow by rememberUpdatedState(zoom)
+    val maxZoomNow by rememberUpdatedState(maxZoom)
+    val onZoomNow by rememberUpdatedState(onZoom)
     var farMoved by remember(guide) { mutableStateOf(false) }
     var nearMoved by remember(guide) { mutableStateOf(false) }
     // What a finger holds now, for the magnifier; and the overlay's size, to place it.
@@ -129,6 +156,8 @@ internal fun StumpAlignSetup(
                             ?: boxAt(down.position)?.let { Grab(it, null) }
                         // Where a corner drag started, so its size follows the finger, not drift.
                         var cornerFrom: Pair<StumpAlignGuide.Box, Float>? = null
+                        // The zoom a lens pinch has reached; kept here, as the state lags a frame.
+                        var lensZoom: Float? = null
 
                         fun boxOf(g: Grab) = if (g.far) far else near
                         fun put(g: Grab, b: StumpAlignGuide.Box) {
@@ -155,12 +184,17 @@ internal fun StumpAlignSetup(
                             if (pressed.isEmpty()) break
                             var g = grab
                             if (g == null) {
-                                // Missed with one finger: a pinch anywhere near a box still takes it.
                                 if (pressed.size < 2) continue
                                 val c = pressed.fold(Offset.Zero) { a, ch -> a + ch.position } / pressed.size.toFloat()
-                                val isFar = boxAt(c) ?: boxes().minBy { (isFar, b) ->
-                                    distanceOutside(screenRect(b, isFar, frame), c)
-                                }.first
+                                val isFar = if (lensZoom != null) null else boxAt(c)
+                                if (isFar == null) {
+                                    // Two fingers on the picture, clear of both boxes: the lens zooms.
+                                    if (lensZoom == null) lensZoom = zoomNow
+                                    val z = ((lensZoom ?: 1f) * event.calculateZoom()).coerceIn(1f, maxOf(1f, maxZoomNow))
+                                    if (z != lensZoom) { lensZoom = z; onZoomNow(z) }
+                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                    continue
+                                }
                                 take(Grab(isFar, null))
                                 g = grab!!
                             }
@@ -297,12 +331,28 @@ internal fun StumpAlignSetup(
             )
         }
 
+        // Top right, level with the Last ball chip: the one corner of the picture nothing uses.
+        if (maxZoom > 1.05f) {
+            val landscape = overlaySize.width > overlaySize.height
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .displayCutoutPadding()
+                    .padding(end = 14.dp, top = if (landscape) 62.dp else 108.dp),
+            ) { ZoomPill(zoom, maxZoom, onZoom) }
+        }
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(16.dp)
                 .widthIn(max = 460.dp)
+                .fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+        Column(
+            Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
                 .background(Color(0xE60A1120))
@@ -310,7 +360,7 @@ internal fun StumpAlignSetup(
         ) {
             // Down here with the rest, not at the top where the camera's own chips sit.
             Text(
-                "Drag each box onto its stumps · pinch or pull a corner to size",
+                "Drag each box onto its stumps · pinch a box to size it, the picture to zoom",
                 color = Color.White,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -336,7 +386,7 @@ internal fun StumpAlignSetup(
                         .weight(1f)
                         .clip(RoundedCornerShape(999.dp))
                         .background(Color.White.copy(alpha = 0.10f))
-                        .clickable(onClick = onCancel)
+                        .clickable { if (zoom != zoomAtOpen) onZoom(zoomAtOpen); onCancel() }
                         .padding(vertical = 12.dp),
                 )
                 Text(
@@ -351,6 +401,50 @@ internal fun StumpAlignSetup(
                         .background(Brand)
                         .clickable { onDone(farOk, nearOk, far, near) }
                         .padding(vertical = 12.dp),
+                )
+            }
+        }
+        }
+    }
+}
+
+/**
+ * 1×, 2×, 3× as a phone's own camera shows them. The stop in use carries the real figure
+ * while a pinch is between stops ("1.6×").
+ */
+@Composable
+private fun ZoomPill(zoom: Float, maxZoom: Float, onZoom: (Float) -> Unit) {
+    val stops = listOf(1f, 2f, 3f, 4f).filter { it <= maxZoom + 0.01f }
+    val current = stops.lastOrNull { it <= zoom + 0.05f } ?: 1f
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color(0x990A1120))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (stop in stops) {
+            val on = stop == current
+            val label = if (on) {
+                val shown = (Math.round(zoom * 10f) / 10f)
+                if (kotlin.math.abs(shown - Math.round(shown)) < 0.05f) "${Math.round(shown)}×" else "$shown×"
+            } else {
+                "${stop.toInt()}"
+            }
+            Box(
+                Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(if (on) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+                    .clickable { onZoom(stop) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label,
+                    color = if (on) Color.White else Color.White.copy(alpha = 0.7f),
+                    fontSize = if (on) 12.sp else 11.sp,
+                    fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
                 )
             }
         }
@@ -394,6 +488,13 @@ private fun distanceOutside(r: androidx.compose.ui.geometry.Rect, p: Offset): Fl
     val dx = maxOf(r.left - p.x, 0f, p.x - r.right)
     val dy = maxOf(r.top - p.y, 0f, p.y - r.bottom)
     return kotlin.math.hypot(dx, dy)
+}
+
+/** The box as it lands after the lens zooms [k] times more, about the frame's middle. */
+private fun StumpAlignGuide.Box.zoomedBy(k: Double): StumpAlignGuide.Box {
+    if (k == 1.0) return this
+    fun z(v: Double) = 0.5 + (v - 0.5) * k
+    return StumpAlignGuide.Box(Point2(z(baseLeft.x), z(baseLeft.y)), Point2(z(baseRight.x), z(baseRight.y)), z(topY)).moved(0.0, 0.0)
 }
 
 /** The box carried by ([dx], [dy]) of the frame, kept on the picture. */
