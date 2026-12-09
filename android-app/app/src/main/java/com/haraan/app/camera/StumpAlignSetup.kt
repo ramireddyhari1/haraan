@@ -20,15 +20,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalView
+import com.haraan.app.ui.Feel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,6 +85,10 @@ internal fun StumpAlignSetup(
     // What a finger holds now, for the magnifier; and the overlay's size, to place it.
     var holding by remember { mutableStateOf<Grab?>(null) }
     var overlaySize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    val view = LocalView.current
+    // The detector's readings, fresh inside the gesture loop (which outlives a recomposition).
+    val farSeenNow by rememberUpdatedState(farSeen)
+    val nearSeenNow by rememberUpdatedState(nearSeen)
     val farOk = farSeen != null && far.contains(farSeen, FAR_PAD_ACROSS, FAR_PAD_DOWN)
     val nearOk = nearSeen != null && near.contains(nearSeen, NEAR_PAD_ACROSS, NEAR_PAD_DOWN)
     Box(Modifier.fillMaxSize().onSizeChanged { overlaySize = it }) {
@@ -88,50 +96,128 @@ internal fun StumpAlignSetup(
             Modifier
                 .fillMaxSize()
                 .pointerInput(guide, uprightAspect) {
-                    // Taken by where the finger first came down, not where it had got to once
-                    // it counted as a drag: on the small box that was already outside it.
+                    /*
+                     * EASY TO TAKE HOLD OF (2026-12-10). The small box is a few dozen dp and its
+                     * one sizing dot was smaller still. Now the finger takes the NEAREST box
+                     * within [GRAB_SLOP] of its edge, a corner within [HANDLE_REACH] sizes it,
+                     * and a second finger pinches the box already held. Only the held box moves.
+                     */
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val frame = FrameBox.letterbox(size.width.toFloat(), size.height.toFloat(), uprightAspect)
                         if (frame.width <= 0f) return@awaitEachGesture
-                        val at = down.position
-                        val reach = 26.dp.toPx()
-                        fun inside(b: StumpAlignGuide.Box, across: Double, d: Double) = b.contains(frame.toFrame(at), across, d)
-                        // What the finger took hold of: a box to move, or a corner to size it by.
-                        val grabbed = when {
-                            (handleOf(far, FAR_PAD_ACROSS, FAR_PAD_DOWN, frame) - at).getDistance() <= reach -> Grab.FAR_SIZE
-                            (handleOf(near, NEAR_PAD_ACROSS, NEAR_PAD_DOWN, frame) - at).getDistance() <= reach -> Grab.NEAR_SIZE
-                            // The small box first: it sits over the far end of the large one.
-                            inside(far, FAR_PAD_ACROSS, FAR_PAD_DOWN) -> Grab.FAR_MOVE
-                            inside(near, NEAR_PAD_ACROSS, NEAR_PAD_DOWN) -> Grab.NEAR_MOVE
-                            else -> null
-                        } ?: return@awaitEachGesture
-                        down.consume()
-                        holding = grabbed
-                        drag(down.id) { change ->
-                            val moved = change.positionChange()
-                            change.consume()
-                            val dx = moved.x / frame.width.toDouble()
-                            val dy = moved.y / frame.height.toDouble()
-                            when (grabbed) {
-                                Grab.FAR_MOVE -> { far = far.moved(dx, dy); farMoved = true }
-                                Grab.NEAR_MOVE -> { near = near.moved(dx, dy); nearMoved = true }
-                                Grab.FAR_SIZE -> { far = far.sized(dx, uprightAspect); farMoved = true }
-                                Grab.NEAR_SIZE -> { near = near.sized(dx, uprightAspect); nearMoved = true }
+                        val slop = GRAB_SLOP.toPx()
+                        val reach = HANDLE_REACH.toPx()
+                        fun boxes() = listOf(true to far, false to near)
+
+                        // A corner first, but only from outside the box or right on the corner:
+                        // inside a small box every point is near a corner, and that is a move.
+                        fun cornerAt(p: Offset): Pair<Boolean, Int>? = boxes().flatMap { (isFar, b) ->
+                            val r = screenRect(b, isFar, frame)
+                            cornersOf(r).mapIndexed { i, c -> Triple(isFar to i, (c - p).getDistance(), r) }
+                        }.filter { (_, d, r) -> d <= reach && (!r.contains(p) || d <= reach * 0.6f) }
+                            .minByOrNull { it.second }?.first
+
+                        // The nearest box within reach; inside both, the smaller (the batter's).
+                        fun boxAt(p: Offset): Boolean? = boxes()
+                            .map { (isFar, b) -> isFar to distanceOutside(screenRect(b, isFar, frame), p) }
+                            .filter { it.second <= slop }
+                            .minWithOrNull(compareBy<Pair<Boolean, Float>> { it.second }.thenBy { if (it.first) 0 else 1 })
+                            ?.first
+
+                        var grab: Grab? = cornerAt(down.position)?.let { (isFar, i) -> Grab(isFar, i) }
+                            ?: boxAt(down.position)?.let { Grab(it, null) }
+                        // Where a corner drag started, so its size follows the finger, not drift.
+                        var cornerFrom: Pair<StumpAlignGuide.Box, Float>? = null
+
+                        fun boxOf(g: Grab) = if (g.far) far else near
+                        fun put(g: Grab, b: StumpAlignGuide.Box) {
+                            if (g.far) { far = b; farMoved = true } else { near = b; nearMoved = true }
+                        }
+                        fun anchorOf(b: StumpAlignGuide.Box) = frame.toView(Point2(b.centreX, b.baseY))
+                        fun take(g: Grab) {
+                            grab = g
+                            holding = g
+                            if (g.corner != null) {
+                                val b = boxOf(g)
+                                val c = cornersOf(screenRect(b, g.far, frame))[g.corner]
+                                cornerFrom = b to (c - anchorOf(b)).getDistance().coerceAtLeast(1f)
+                            }
+                            view.performHapticFeedback(Feel.SELECT)
+                        }
+                        grab?.let { down.consume(); take(it) }
+
+                        // A gesture cut short (the screen turned, setup closed) must not leave the lens up.
+                        try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pressed = event.changes.filter { it.pressed }
+                            if (pressed.isEmpty()) break
+                            var g = grab
+                            if (g == null) {
+                                // Missed with one finger: a pinch anywhere near a box still takes it.
+                                if (pressed.size < 2) continue
+                                val c = pressed.fold(Offset.Zero) { a, ch -> a + ch.position } / pressed.size.toFloat()
+                                val isFar = boxAt(c) ?: boxes().minBy { (isFar, b) ->
+                                    distanceOutside(screenRect(b, isFar, frame), c)
+                                }.first
+                                take(Grab(isFar, null))
+                                g = grab!!
+                            }
+                            val held = boxOf(g)
+                            if (pressed.size >= 2) {
+                                // Two fingers: carry by the middle of them, size by their spread.
+                                if (g.corner != null) { g = Grab(g.far, null); grab = g; holding = g }
+                                val pan = event.calculatePan()
+                                val zoom = event.calculateZoom()
+                                put(g, held.moved(pan.x / frame.width.toDouble(), pan.y / frame.height.toDouble()).scaled(zoom.toDouble(), g.far))
+                            } else if (g.corner != null) {
+                                val (from, dist0) = cornerFrom ?: (held to 1f)
+                                // Steadied on a small box: there the corner sits a few dp from the
+                                // base, and plain distance made a short pull four times the size.
+                                val gain = maxOf(dist0, CORNER_GAIN.toPx())
+                                val k = (gain + (pressed[0].position - anchorOf(from)).getDistance() - dist0) / gain
+                                put(g, from.scaled(k.toDouble(), g.far))
+                            } else {
+                                val pan = event.calculatePan()
+                                put(g, held.moved(pan.x / frame.width.toDouble(), pan.y / frame.height.toDouble()))
+                            }
+                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+                        }
+
+                        /*
+                         * SNAP: let go with the detector's stumps inside the box and the box sits
+                         * on them — base on their base — with one light tick to say so.
+                         */
+                        grab?.let { g ->
+                            val seen = if (g.far) farSeenNow else nearSeenNow
+                            val b = boxOf(g)
+                            val (across, d) = pads(g.far)
+                            if (seen != null && b.contains(seen, across, d)) {
+                                val dx = seen.x - b.centreX
+                                val dy = seen.y - b.baseY
+                                if (dx != 0.0 || dy != 0.0) {
+                                    put(g, b.moved(dx, dy))
+                                    view.performHapticFeedback(Feel.TICK)
+                                }
                             }
                         }
-                        holding = null
+                        } finally {
+                            holding = null
+                        }
                     }
                 },
         ) {
             val frame = FrameBox.letterbox(size.width, size.height, uprightAspect)
-            fun drawGuide(b: StumpAlignGuide.Box, across: Double, down: Double, ok: Boolean) {
+            fun drawGuide(b: StumpAlignGuide.Box, isFar: Boolean, ok: Boolean) {
+                val (across, down) = pads(isFar)
                 val r = b.padded(across, down)
                 val tl = frame.toView(Point2(r[0], r[1]))
                 val br = frame.toView(Point2(r[2], r[3]))
                 val tone = if (ok) Found else Wanted
+                val held = holding?.far == isFar
                 drawRoundRect(
-                    tone.copy(alpha = 0.16f),
+                    tone.copy(alpha = if (held) 0.24f else 0.14f),
                     topLeft = tl,
                     size = Size(br.x - tl.x, br.y - tl.y),
                     cornerRadius = CornerRadius(6.dp.toPx()),
@@ -141,12 +227,21 @@ internal fun StumpAlignSetup(
                     topLeft = tl,
                     size = Size(br.x - tl.x, br.y - tl.y),
                     cornerRadius = CornerRadius(6.dp.toPx()),
-                    style = Stroke(2.dp.toPx()),
+                    style = Stroke((if (held) 2.5f else 2f).dp.toPx()),
                 )
-                // The handle that sizes it, at its outer top-right corner.
-                val handle = handleOf(b, across, down, frame)
-                drawCircle(Color.White, 7.dp.toPx(), handle)
-                drawCircle(tone, 7.dp.toPx(), handle, style = Stroke(2.dp.toPx()))
+                // Corner brackets that size it, just outside each corner, as a viewfinder's.
+                val arm = 11.dp.toPx()
+                val gap = 3.dp.toPx()
+                val w = 3.5.dp.toPx()
+                for ((i, c) in cornersOf(androidx.compose.ui.geometry.Rect(tl, br)).withIndex()) {
+                    val sx = if (i == 0 || i == 3) -1f else 1f
+                    val sy = if (i < 2) -1f else 1f
+                    val o = c + Offset(sx * gap, sy * gap)
+                    for (col in listOf(Color.Black.copy(alpha = 0.45f) to w + 2.dp.toPx(), Color.White to w)) {
+                        drawLine(col.first, o, o + Offset(-sx * arm, 0f), col.second, StrokeCap.Round)
+                        drawLine(col.first, o, o + Offset(0f, -sy * arm), col.second, StrokeCap.Round)
+                    }
+                }
                 // Where the three stumps should stand inside it, faintly.
                 for (k in 0..2) {
                     val x = b.baseLeft.x + (b.baseRight.x - b.baseLeft.x) * k / 2.0
@@ -159,14 +254,14 @@ internal fun StumpAlignSetup(
                     )
                 }
             }
-            drawGuide(far, FAR_PAD_ACROSS, FAR_PAD_DOWN, farOk || farMoved)
+            drawGuide(far, true, farOk || farMoved)
             // The stumps' own size inside the small box, which is mostly room for error.
             run {
                 val tl = frame.toView(Point2(far.baseLeft.x, far.topY))
                 val br = frame.toView(Point2(far.baseRight.x, far.baseY))
                 drawRect(Color.White.copy(alpha = 0.8f), topLeft = tl, size = Size(br.x - tl.x, br.y - tl.y), style = Stroke(1.dp.toPx()))
             }
-            drawGuide(near, NEAR_PAD_ACROSS, NEAR_PAD_DOWN, nearOk || nearMoved)
+            drawGuide(near, false, nearOk || nearMoved)
         }
 
         /*
@@ -176,11 +271,7 @@ internal fun StumpAlignSetup(
          */
         val held = holding
         val frameNow = FrameBox.letterbox(overlaySize.width.toFloat(), overlaySize.height.toFloat(), uprightAspect)
-        val placing = when (held) {
-            Grab.FAR_MOVE, Grab.FAR_SIZE -> far
-            Grab.NEAR_MOVE, Grab.NEAR_SIZE -> near
-            null -> null
-        }
+        val placing = held?.let { if (it.far) far else near }
         StumpLoupe(
             focus = placing?.takeIf { frameNow.width > 0f }?.let { frameNow.toView(Point2(it.centreX, it.baseY)) },
             picture = picture,
@@ -219,7 +310,7 @@ internal fun StumpAlignSetup(
         ) {
             // Down here with the rest, not at the top where the camera's own chips sit.
             Text(
-                "Drag each box onto its stumps · corner dot to size",
+                "Drag each box onto its stumps · pinch or pull a corner to size",
                 color = Color.White,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -284,35 +375,61 @@ private fun Status(label: String, ok: Boolean, placed: Boolean) {
     }
 }
 
-private enum class Grab { FAR_MOVE, NEAR_MOVE, FAR_SIZE, NEAR_SIZE }
+/** What a finger holds: the batter's set ([far]) or the bowler's, by a corner (0 TL, 1 TR, 2 BR, 3 BL) or whole. */
+private data class Grab(val far: Boolean, val corner: Int?)
 
-/** Where a box's sizing dot sits on screen: the padded box's top-right corner. */
-private fun handleOf(b: StumpAlignGuide.Box, across: Double, down: Double, frame: FrameBox): Offset {
+private fun pads(isFar: Boolean) = if (isFar) FAR_PAD_ACROSS to FAR_PAD_DOWN else NEAR_PAD_ACROSS to NEAR_PAD_DOWN
+
+/** A box as drawn on screen, padding and all. */
+private fun screenRect(b: StumpAlignGuide.Box, isFar: Boolean, frame: FrameBox): androidx.compose.ui.geometry.Rect {
+    val (across, down) = pads(isFar)
     val r = b.padded(across, down)
-    return frame.toView(Point2(r[2], r[1]))
+    return androidx.compose.ui.geometry.Rect(frame.toView(Point2(r[0], r[1])), frame.toView(Point2(r[2], r[3])))
+}
+
+private fun cornersOf(r: androidx.compose.ui.geometry.Rect) = listOf(r.topLeft, r.topRight, r.bottomRight, r.bottomLeft)
+
+/** How far [p] is outside [r]; 0 inside. */
+private fun distanceOutside(r: androidx.compose.ui.geometry.Rect, p: Offset): Float {
+    val dx = maxOf(r.left - p.x, 0f, p.x - r.right)
+    val dy = maxOf(r.top - p.y, 0f, p.y - r.bottom)
+    return kotlin.math.hypot(dx, dy)
 }
 
 /** The box carried by ([dx], [dy]) of the frame, kept on the picture. */
 private fun StumpAlignGuide.Box.moved(dx: Double, dy: Double): StumpAlignGuide.Box {
-    val ddx = dx.coerceIn(-baseLeft.x, 1.0 - baseRight.x)
-    val ddy = dy.coerceIn(-topY, 1.0 - baseY)
+    val ddx = dx.coerceIn(minOf(-baseLeft.x, 0.0), maxOf(1.0 - baseRight.x, 0.0))
+    val ddy = dy.coerceIn(minOf(-topY, 0.0), maxOf(1.0 - baseY, 0.0))
     return StumpAlignGuide.Box(Point2(baseLeft.x + ddx, baseLeft.y + ddy), Point2(baseRight.x + ddx, baseRight.y + ddy), topY + ddy)
 }
 
 /**
- * The box grown by its corner moving [dx] across: wider and taller together, as a set of
- * stumps is at any distance, standing on the same base.
+ * The box [k] times bigger about its base's middle: wider and taller together — a set of
+ * stumps keeps its shape at any distance — standing on the same base. Clamped to sizes a set
+ * can take on the screen from where the tripod stands, and never taller than the picture.
  */
-private fun StumpAlignGuide.Box.sized(dx: Double, aspect: Float): StumpAlignGuide.Box {
-    val newWidth = (width + 2 * dx).coerceIn(MIN_BOX_W, MAX_BOX_W)
-    val k = newWidth / width
-    val h = (baseY - topY) * k
+private fun StumpAlignGuide.Box.scaled(k: Double, isFar: Boolean): StumpAlignGuide.Box {
+    if (width <= 0.0 || !k.isFinite()) return this
+    val h = baseY - topY
+    val (lo, hi) = if (isFar) FAR_BOX_W else NEAR_BOX_W
+    val maxByHeight = if (h > 0.0) width * (MAX_BOX_H / h) else hi
+    val newWidth = (width * k).coerceIn(lo, maxOf(lo, minOf(hi, maxByHeight)))
+    val kk = newWidth / width
     val half = newWidth / 2
-    return StumpAlignGuide.Box(Point2(centreX - half, baseLeft.y), Point2(centreX + half, baseRight.y), (baseY - h).coerceAtLeast(0.0))
+    return StumpAlignGuide.Box(Point2(centreX - half, baseLeft.y), Point2(centreX + half, baseRight.y), baseY - h * kk)
+        .moved(0.0, 0.0)
 }
 
-private const val MIN_BOX_W = 0.01
-private const val MAX_BOX_W = 0.6
+/** Stumps' width range, frame widths: the batter's set 20 m off, the bowler's a few metres. */
+private val FAR_BOX_W = 0.006 to 0.15
+private val NEAR_BOX_W = 0.03 to 0.6
+private const val MAX_BOX_H = 0.85
+/** How far outside a box's edge a finger still takes hold of it. */
+private val GRAB_SLOP = 32.dp
+/** How near a corner a finger sizes the box by it: inside the move reach, so near the box is a move. */
+private val HANDLE_REACH = 22.dp
+/** The least distance a corner pull is measured against, so a small box sizes steadily. */
+private val CORNER_GAIN = 110.dp
 
 private val Wanted = Color(0xFFE5484D)
 private val Found = Color(0xFF16A34A)
