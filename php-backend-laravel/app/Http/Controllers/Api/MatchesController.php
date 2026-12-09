@@ -874,6 +874,16 @@ final class MatchesController extends Controller
             return response()->json(['error' => 'Unauthorized: Only the creator can score this match.'], 403);
         }
 
+        // Offline scoring: the phone queues every action under its own id and resends until
+        // one send is acknowledged. A resend of something already logged is answered as a
+        // success and changes nothing — checked first, so the resent winning ball of a match
+        // that has since finished is not refused as "locked" and retried forever.
+        $clientId = self::clientIdFrom($request);
+        if ($clientId !== null && (string) $request->input('type') !== 'undo'
+            && DB::table('match_actions')->where('match_id', $match->id)->where('client_id', $clientId)->exists()) {
+            return self::alreadyRecorded($match);
+        }
+
         $status = strtolower((string) $match->status);
         // Only undo may touch a finished match (taking back the winning ball reopens it).
         if ($match->scoringLocked() && (string) $request->input('type') !== 'undo') {
@@ -938,10 +948,16 @@ final class MatchesController extends Controller
         }
 
         if ($type === 'undo') {
-            $lastAction = DB::table('match_actions')
-                ->where('match_id', $match->id)
-                ->orderByDesc('id')
-                ->first();
+            // An offline-queued undo names the action it takes back (`undo_of`, that action's
+            // client id). Sent twice, the second finds nothing and removes nothing — a plain
+            // "delete the last row" would take a second ball with it.
+            $undoOf = self::clientIdFrom($request, 'undo_of');
+            $lastAction = $undoOf !== null
+                ? DB::table('match_actions')->where('match_id', $match->id)->where('client_id', $undoOf)->first()
+                : DB::table('match_actions')->where('match_id', $match->id)->orderByDesc('id')->first();
+            if ($undoOf !== null && $lastAction === null) {
+                return self::alreadyRecorded($match);
+            }
 
             if ($lastAction) {
                 DB::table('match_actions')->where('id', $lastAction->id)->delete();
@@ -965,18 +981,24 @@ final class MatchesController extends Controller
                 $match->save();
             }
         } else {
-            DB::table('match_actions')->insert([
-                'match_id' => $match->id,
-                'innings' => $currentInnings,
-                'over_number' => $overNum,
-                'ball_number' => $ballNum,
-                'action_type' => $type,
-                'payload' => json_encode($request->all()),
-                'version' => 1,
-                'created_by' => $authUser->id,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
+            try {
+                DB::table('match_actions')->insert([
+                    'match_id' => $match->id,
+                    'innings' => $currentInnings,
+                    'over_number' => $overNum,
+                    'ball_number' => $ballNum,
+                    'action_type' => $type,
+                    'client_id' => $clientId,
+                    'payload' => json_encode($request->all()),
+                    'version' => 1,
+                    'created_by' => $authUser->id,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            } catch (\Illuminate\Database\UniqueConstraintViolationException) {
+                // Two sends of the same action raced past the check above: one row won.
+                return self::alreadyRecorded($match);
+            }
 
             self::applyAction($match, $type, $request->all());
             // End the match the moment the chase is won / the 2nd innings is over.
@@ -1113,6 +1135,24 @@ final class MatchesController extends Controller
             ->pluck('payload')
             ->filter(fn ($p) => CricketRules::countsAsWicket(json_decode((string) $p, true) ?: []))
             ->count();
+    }
+
+    /** A phone-made action id: plain characters, 8-64 long; null when absent or malformed. */
+    private static function clientIdFrom(Request $request, string $key = 'client_id'): ?string
+    {
+        $v = trim((string) $request->input($key, ''));
+
+        return preg_match('/^[A-Za-z0-9-]{8,64}$/', $v) === 1 ? $v : null;
+    }
+
+    /** The answer to a resend: success, nothing changed, so the phone drops it from its queue. */
+    private static function alreadyRecorded(LiveMatch $match): JsonResponse
+    {
+        return response()->json([
+            'message' => 'Already recorded',
+            'duplicate' => true,
+            'data' => $match->fresh(),
+        ]);
     }
 
     private function rebuildMatchState(LiveMatch $match): void

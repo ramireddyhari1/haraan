@@ -327,6 +327,8 @@ data class ScoreOutcome(
   val refusal: String? = null,
   /** Machine-readable reason, e.g. "profile_incomplete", when the server sent one. */
   val code: String = "",
+  /** HTTP status; 0 when the request never landed. */
+  val status: Int = 0,
 )
 
 /**
@@ -1003,10 +1005,11 @@ class MatchRepository(
     try {
       val response = postJson("/api/matches/$matchId/score-action", action, token)
       if (response.code in 200..299) {
-        ScoreOutcome(ok = true, body = response.body)
+        ScoreOutcome(ok = true, body = response.body, status = response.code)
       } else {
         ScoreOutcome(
           ok = false,
+          status = response.code,
           refusal = parseErrorMessage(response.body, "Haraan wouldn't accept that ball."),
           code = runCatching { JSONObject(response.body).optString("code") }.getOrDefault(""),
         )

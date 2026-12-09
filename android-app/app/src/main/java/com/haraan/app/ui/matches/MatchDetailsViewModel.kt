@@ -70,6 +70,30 @@ class MatchDetailsViewModel : ViewModel() {
     }
 
     /**
+     * The scorer's load: like [load], but every good answer is also saved to [cache], and with
+     * no connection the saved copy opens instead, so a scorer who loses data can keep going.
+     */
+    fun loadForScoring(id: String, token: String?, cache: java.io.File) {
+        _uiState.value = MatchScreenState.Loading
+        viewModelScope.launch {
+            val fresh = repo.getLiveMatchJson(id, token)
+            val parsedFresh = fresh?.let { runCatching { parse(it) }.getOrNull() }
+            if (parsedFresh != null) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { cache.parentFile?.mkdirs(); cache.writeText(fresh) }
+                }
+                _uiState.value = MatchScreenState.Success(parsedFresh)
+                return@launch
+            }
+            val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { cache.readText() }.getOrNull()
+            }?.let { runCatching { parse(it) }.getOrNull() }
+            _uiState.value = if (saved != null) MatchScreenState.Success(saved)
+                else MatchScreenState.Error("Couldn't load this match.")
+        }
+    }
+
+    /**
      * Silently re-fetch and swap in fresh data WITHOUT a loading flicker — used by the
      * live auto-refresh poll so a LIVE match actually ticks. On any failure we keep the
      * last good data on screen rather than flashing an error.

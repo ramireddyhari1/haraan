@@ -84,7 +84,9 @@ import com.haraan.app.data.MatchRepository
 import com.haraan.app.data.SquadMember
 import com.haraan.app.data.TokenStore
 import com.haraan.app.ui.membership.memberFrame
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import com.haraan.app.data.ScoreQueue
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
@@ -228,8 +230,15 @@ fun ScoringScreen(
     val uiState by viewModel.uiState.collectAsState()
 
     LaunchedEffect(matchId, code) {
+        ScoreQueue.init(ctx)
         val token = com.haraan.app.data.TokenStore.getToken(ctx)
-        viewModel.load(id = matchId, code = code, token = token)
+        // With no data the scorer opens on the copy saved at its last good load, so losing
+        // signal never locks a scorer out of their own match.
+        if (code.isBlank() && matchId.isNotBlank()) {
+            viewModel.loadForScoring(id = matchId, token = token, cache = scorerFile(ctx, matchId, "match"))
+        } else {
+            viewModel.load(id = matchId, code = code, token = token)
+        }
     }
 
     val data = (uiState as? MatchScreenState.Success)?.data
@@ -269,7 +278,42 @@ fun ScoringScreen(
     val scope = rememberCoroutineScope()
     val repo = remember { MatchRepository() }
     val persistLock = remember { Mutex() }
-    val started = remember { mutableStateOf(data.isLive) }
+    /*
+     * The board this phone saved as it scored. Used instead of the server's copy while
+     * there are actions still to upload (the server is behind), or with no connection (the
+     * saved copy of the match may be older than the last ball scored here).
+     */
+    val boardFile = remember(matchId) { scorerFile(ctx, matchId, "board") }
+    val restore = remember(matchId) {
+        val behind = ScoreQueue.pendingFor(matchId).actions > 0 || !ScoreQueue.online.value
+        if (behind) readSnapshot(boardFile) else { boardFile.delete(); null }
+    }
+    val started = remember { mutableStateOf(restore?.started ?: data.isLive) }
+
+    // A queued action the server refused when it finally landed (the innings had already
+    // closed, say). It is dropped; the scorer hears why.
+    LaunchedEffect(matchId) {
+        ScoreQueue.refusals.collect { (id, why) ->
+            if (id == matchId) Toast.makeText(ctx, why, Toast.LENGTH_LONG).show()
+        }
+    }
+    // Anything left from earlier goes up as soon as the scorer is back on the match.
+    LaunchedEffect(matchId) { ScoreQueue.kick(matchId) }
+
+    // Finishing, pausing and the rewards all need the server to hold every ball first.
+    suspend fun allSynced(waitMs: Long): Boolean {
+        if (ScoreQueue.pendingFor(matchId).actions == 0) return true
+        if (!ScoreQueue.online.value) return false
+        ScoreQueue.kick(matchId)
+        return kotlinx.coroutines.withTimeoutOrNull(waitMs) {
+            ScoreQueue.pending.first { (it[matchId]?.actions ?: 0) == 0 }
+        } != null
+    }
+    fun notSyncedYet() {
+        val n = ScoreQueue.pendingFor(matchId).balls
+        val what = if (n > 0) "$n ${if (n == 1) "ball" else "balls"}" else "Your last changes"
+        Toast.makeText(ctx, "$what still to sync. Try again once you have signal.", Toast.LENGTH_LONG).show()
+    }
 
     val battingSquad = if (data.battingTeam == 2) data.awaySquad else data.homeSquad
     val bowlingSquad = if (data.battingTeam == 2) data.homeSquad else data.awaySquad
@@ -317,11 +361,7 @@ fun ScoringScreen(
             .put("striker_id", playerRef(openStriker) ?: after.striker.name.ifBlank { "Batter 1" })
             .put("non_striker_id", playerRef(openNonStriker) ?: after.nonStriker.name.ifBlank { "Batter 2" })
             .put("bowler_id", playerRef(openingBowler) ?: after.bowler.name.ifBlank { "Bowler" })
-        val sent1 = repo.sendScoreAction(token, matchId, start)
-        if (!sent1.ok) {
-            Toast.makeText(ctx, sent1.refusal ?: "Couldn't start scoring. Check connection.", Toast.LENGTH_LONG).show()
-            return false
-        }
+        ScoreQueue.enqueue(matchId, start)
         started.value = true
         return true
     }
@@ -356,6 +396,8 @@ fun ScoringScreen(
         onMatchOver = {
             scope.launch {
                 persistLock.withLock { }
+                // The finish is the server's to stamp, so it waits for the last ball to land.
+                ScoreQueue.pending.first { (it[matchId]?.actions ?: 0) == 0 }
                 openRewards()
             }
         },
@@ -365,6 +407,7 @@ fun ScoringScreen(
                 val token = scoringToken()
                 if (token == null) { done(false); return@launch }
                 persistLock.withLock { }
+                if (!allSynced(20_000)) { done(false); notSyncedYet(); return@launch }
                 val ok = repo.completeMatch(token, matchId, outcome)
                 done(ok)
                 if (!ok) {
@@ -382,6 +425,7 @@ fun ScoringScreen(
                 val token = scoringToken()
                 if (token == null) { done(false); return@launch }
                 persistLock.withLock { }
+                if (!allSynced(20_000)) { done(false); notSyncedYet(); return@launch }
                 val payload = JSONObject().put(
                     "paused",
                     if (reason == null) JSONObject.NULL
@@ -392,8 +436,14 @@ fun ScoringScreen(
                 if (!ok) Toast.makeText(ctx, "Couldn't reach the server — try again.", Toast.LENGTH_LONG).show()
             }
         },
-        alreadyStarted = data.isLive,
+        alreadyStarted = restore?.started ?: data.isLive,
         initialInnings = data.innings,
+        restore = restore,
+        dataBattingTeam = data.battingTeam,
+        onSnapshot = { snap ->
+            val withStart = snap.copy(started = started.value)
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) { writeSnapshot(boardFile, withStart) }
+        },
         initialFirstInningsTotal = initialFirstInningsTotal,
         battingSquad = battingSquad,
         bowlingSquad = bowlingSquad,
@@ -408,6 +458,9 @@ fun ScoringScreen(
                 val tappedAt = android.os.SystemClock.uptimeMillis()
                 persistLock.withLock {
                     if (!cancel && !ensureStarted(token, after)) return@withLock
+                    // A live signal, not a ball: never queued. Behind on uploads it would
+                    // reach viewers out of order, so it is simply not sent until caught up.
+                    if (ScoreQueue.pendingFor(matchId).actions > 0 || !ScoreQueue.online.value) return@withLock
                     val action = JSONObject().put("type", if (cancel) "delivery_cancel" else "delivery")
                     /*
                      * A paired camera films on this signal, so one dropped request on
@@ -434,10 +487,7 @@ fun ScoringScreen(
                         .put("striker_id", playerRef(secondBattingSquad.firstOrNull { it.name == strikerName }) ?: strikerName.ifBlank { "Batter 1" })
                         .put("non_striker_id", playerRef(secondBattingSquad.firstOrNull { it.name == nonStrikerName }) ?: nonStrikerName.ifBlank { "Batter 2" })
                         .put("bowler_id", playerRef(secondBowlingSquad.firstOrNull { it.name == bowlerName }) ?: bowlerName.ifBlank { "Bowler" })
-                    val sent0 = repo.sendScoreAction(token, matchId, payload)
-                    if (!sent0.ok) {
-                        Toast.makeText(ctx, sent0.refusal ?: "Couldn't start 2nd innings — check connection.", Toast.LENGTH_LONG).show()
-                    }
+                    ScoreQueue.enqueue(matchId, payload)
                 }
             }
         },
@@ -446,11 +496,9 @@ fun ScoringScreen(
                 val token = scoringToken() ?: return@launch
                 persistLock.withLock {
                     if (event != "UNDO" && !ensureStarted(token, after)) return@withLock
+                    if (event == "UNDO") { ScoreQueue.undo(matchId); return@withLock }
                     val action = scoreActionFor(event, after, battingSquad, plot?.zone, plot?.x, plot?.y, plot?.stroke) ?: return@withLock
-                    val sent2 = repo.sendScoreAction(token, matchId, action)
-                    if (!sent2.ok) {
-                        Toast.makeText(ctx, sent2.refusal ?: "Score didn't save — check connection.", Toast.LENGTH_LONG).show()
-                    }
+                    ScoreQueue.enqueue(matchId, action)
                 }
             }
         },
@@ -476,10 +524,7 @@ fun ScoringScreen(
                         // Why a bowler left mid-over ("injury", "suspended", ...). Null for a
                         // change at an over boundary, which needs no reason.
                         .also { if (reason != null) it.put("reason", reason) }
-                    val sent3 = repo.sendScoreAction(token, matchId, payload)
-                    if (!sent3.ok) {
-                        Toast.makeText(ctx, sent3.refusal ?: "Bowler change didn't save.", Toast.LENGTH_LONG).show()
-                    }
+                    ScoreQueue.enqueue(matchId, payload)
                 }
             }
         },
@@ -490,10 +535,7 @@ fun ScoringScreen(
                 scope.launch {
                     val token = scoringToken() ?: return@launch
                     persistLock.withLock {
-                        val sent6 = repo.sendScoreAction(token, matchId, JSONObject().put("type", "swap_strike"))
-                        if (!sent6.ok) {
-                            Toast.makeText(ctx, sent6.refusal ?: "Strike swap didn't save.", Toast.LENGTH_LONG).show()
-                        }
+                        ScoreQueue.enqueue(matchId, JSONObject().put("type", "swap_strike"))
                     }
                 }
             }
@@ -509,10 +551,7 @@ fun ScoringScreen(
                             .put("type", "change_batsman")
                             .put("role", role)
                             .put("id", playerRef(member) ?: member.name)
-                        val sent4 = repo.sendScoreAction(token, matchId, payload)
-                        if (!sent4.ok) {
-                            Toast.makeText(ctx, sent4.refusal ?: "Batter change didn't save.", Toast.LENGTH_LONG).show()
-                        }
+                        ScoreQueue.enqueue(matchId, payload)
                     }
                 }
             }
@@ -538,10 +577,7 @@ fun ScoringScreen(
                         // "new" batter) holds both ends, so every replay keeps them on strike.
                         .also { if (lastMan) it.put("last_man", true) }
                     playerRef(fielder)?.let { payload.put("fielder_id", it) }
-                    val sent5 = repo.sendScoreAction(token, matchId, payload)
-                    if (!sent5.ok) {
-                        Toast.makeText(ctx, sent5.refusal ?: "Wicket didn't save — check connection.", Toast.LENGTH_LONG).show()
-                    }
+                    ScoreQueue.enqueue(matchId, payload)
                 }
             }
         }
@@ -710,6 +746,12 @@ private fun ScorerLoaded(
     alreadyStarted: Boolean = false,
     initialInnings: Int = 1,
     initialFirstInningsTotal: Int? = null,
+    /** The board this phone saved, when it is ahead of the server's. */
+    restore: ScorerSnapshot? = null,
+    /** The batting side the match data names — tells whether a restored chase already swapped. */
+    dataBattingTeam: Int = 1,
+    /** Every change to the board, to be saved on the phone. */
+    onSnapshot: (ScorerSnapshot) -> Unit = {},
     battingSquad: List<SquadMember> = emptyList(),
     bowlingSquad: List<SquadMember> = emptyList(),
     secondBattingSquad: List<SquadMember> = emptyList(),
@@ -740,8 +782,8 @@ private fun ScorerLoaded(
     var ending by remember { mutableStateOf(false) }
     var pause by remember { mutableStateOf(initialPause) }
     var pauseBusy by remember { mutableStateOf(false) }
-    var state by remember { mutableStateOf(seed) }
-    var history by remember { mutableStateOf(listOf<ScorerState>()) }
+    var state by remember { mutableStateOf(restore?.state ?: seed) }
+    var history by remember { mutableStateOf(restore?.history ?: listOf<ScorerState>()) }
     // Between balls the keypad steps aside for BALL / UNDO. BALL tells viewers the bowler
     // is running in (they get the delivery animation); the keypad then takes the result.
     // Starts true: every ball, the first included, begins with BALL.
@@ -778,10 +820,10 @@ private fun ScorerLoaded(
     var pickBowler by remember { mutableStateOf(false) }
     // The over's last ball is scored: the scorer confirms it (or undoes it) before the
     // next-bowler picker comes up, so a mis-tapped sixth ball can't roll the over silently.
-    var confirmOverEnd by remember { mutableStateOf(false) }
+    var confirmOverEnd by remember { mutableStateOf(restore?.confirmOverEnd ?: false) }
     // The six balls of the over just finished, shown in the over strip until CONFIRM -
     // the state itself has already rolled to the next, empty over.
-    var finishedOver by remember { mutableStateOf<List<String>>(emptyList()) }
+    var finishedOver by remember { mutableStateOf(restore?.finishedOver ?: emptyList()) }
     // The scorer chose to change the bowler (tap on the bowling panel), not the over-end
     // prompt: the picker can be cancelled, and nothing about the over rolls.
     var voluntaryChange by remember { mutableStateOf(false) }
@@ -804,16 +846,31 @@ private fun ScorerLoaded(
 
     // Innings tracking. `transitioned` = the user started the 2nd innings in THIS session,
     // which is when batting/bowling sides swap to the second squads.
-    var currentInnings by remember { mutableStateOf(initialInnings.coerceAtLeast(1)) }
-    var transitioned by remember { mutableStateOf(false) }
-    var firstInningsTotal by remember { mutableStateOf(initialFirstInningsTotal) }
-    var pendingSecondStart by remember { mutableStateOf(false) }
+    var currentInnings by remember { mutableStateOf(restore?.innings ?: initialInnings.coerceAtLeast(1)) }
+    // A restored chase swapped squads only if the match data still names the first
+    // innings' batting side; once the server has the 2nd 'start', its data already swapped.
+    var transitioned by remember { mutableStateOf(restore?.let { it.transitioned && it.dataBattingTeam == dataBattingTeam } ?: false) }
+    var firstInningsTotal by remember { mutableStateOf(restore?.let { it.firstInningsTotal } ?: initialFirstInningsTotal) }
+    var pendingSecondStart by remember { mutableStateOf(restore?.pendingSecondStart ?: false) }
 
     val activeBattingSquad = if (transitioned) secondBattingSquad else battingSquad
     val activeBowlingSquad = if (transitioned) secondBowlingSquad else bowlingSquad
 
     // Have we already locked in the opening bowler? (Resuming a live innings counts as yes.)
-    var openingBowlerSet by remember { mutableStateOf(alreadyStarted || bowlingSquad.isEmpty()) }
+    var openingBowlerSet by remember { mutableStateOf(restore?.openingBowlerSet ?: (alreadyStarted || bowlingSquad.isEmpty())) }
+
+    // Every change to the board is saved on the phone, so a killed app reopens on it.
+    LaunchedEffect(state, history, currentInnings, firstInningsTotal, transitioned, openingBowlerSet, confirmOverEnd, finishedOver, pendingSecondStart) {
+        onSnapshot(
+            ScorerSnapshot(
+                state = state, history = history.takeLast(60), innings = currentInnings,
+                firstInningsTotal = firstInningsTotal, transitioned = transitioned,
+                dataBattingTeam = dataBattingTeam, openingBowlerSet = openingBowlerSet,
+                pendingSecondStart = pendingSecondStart, confirmOverEnd = confirmOverEnd,
+                finishedOver = finishedOver, started = false,
+            )
+        )
+    }
 
     // Force the opening-bowler chooser the moment a fresh innings is opened.
     LaunchedEffect(Unit) {
@@ -1386,6 +1443,9 @@ private fun ScorerLoaded(
 
         // On air: time, voice meter, listeners, Mute / End. Nothing when off air.
         com.haraan.app.commentary.OnAirStrip(matchId = matchId)
+
+        // Offline: how much is saved on the phone. Nothing when everything is on the server.
+        SyncLine(matchId = matchId)
 
         // Hero score.
         //
@@ -4133,3 +4193,151 @@ private fun reduce(s: ScorerState, ev: String): ScorerState {
 /** How long after BALL a lost delivery signal is still worth resending, and the gap between tries. */
 private const val DELIVERY_RETRY_WINDOW_MS = 2_500L
 private const val DELIVERY_RETRY_GAP_MS = 500L
+
+
+// ── Offline scoring ─────────────────────────────────────────────────────────────────────
+
+/** Where the scorer keeps its own copies for [matchId]: "match" (server data), "board" (this phone's). */
+private fun scorerFile(ctx: android.content.Context, matchId: String, kind: String): java.io.File =
+    java.io.File(java.io.File(ctx.filesDir, "scorer"), "${matchId.filter { it.isLetterOrDigit() || it == '-' }}.$kind.json")
+
+/** Everything the scorer needs to carry on exactly where it was. */
+private data class ScorerSnapshot(
+    val state: ScorerState,
+    val history: List<ScorerState>,
+    val innings: Int,
+    val firstInningsTotal: Int?,
+    val transitioned: Boolean,
+    val dataBattingTeam: Int,
+    val openingBowlerSet: Boolean,
+    val pendingSecondStart: Boolean,
+    val confirmOverEnd: Boolean,
+    val finishedOver: List<String>,
+    val started: Boolean,
+)
+
+private fun JSONObject.strings(key: String): List<String> =
+    optJSONArray(key)?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
+
+private fun ScorerBatter.json() = JSONObject().put("n", name).put("r", runs).put("b", balls)
+private fun batterOf(o: JSONObject?) = ScorerBatter(o?.optString("n").orEmpty(), o?.optInt("r") ?: 0, o?.optInt("b") ?: 0)
+private fun ScorerBowler.json() = JSONObject().put("n", name).put("b", balls).put("r", runs).put("w", wickets)
+private fun bowlerOf(o: JSONObject?) = ScorerBowler(o?.optString("n").orEmpty(), o?.optInt("b") ?: 0, o?.optInt("r") ?: 0, o?.optInt("w") ?: 0)
+
+private fun ScorerState.json(): JSONObject = JSONObject()
+    .put("title", title).put("toss", toss).put("runs", runs).put("wickets", wickets).put("balls", balls)
+    .put("maxOvers", maxOvers).put("striker", striker.json()).put("nonStriker", nonStriker.json())
+    .put("bowler", bowler.json()).put("thisOver", org.json.JSONArray(thisOver))
+    .put("team1Logo", team1Logo).put("team2Logo", team2Logo).put("team1Code", team1Code).put("team2Code", team2Code)
+    .put("team1Name", team1Name).put("team2Name", team2Name).put("battedFirst", battedFirst)
+    .put("shotPlotting", shotPlotting).put("shotTypes", shotTypes).put("venue", venue)
+    .put("startLabel", startLabel).put("startIsScheduled", startIsScheduled)
+    .put("dismissed", org.json.JSONArray(dismissed.toList()))
+    .put("spells", org.json.JSONArray(spells.values.map { it.json() }))
+    .put("lastMan", lastMan)
+
+private fun scorerStateOf(o: JSONObject): ScorerState = ScorerState(
+    title = o.optString("title"), toss = o.optString("toss"), runs = o.optInt("runs"),
+    wickets = o.optInt("wickets"), balls = o.optInt("balls"), maxOvers = o.optInt("maxOvers", 20),
+    striker = batterOf(o.optJSONObject("striker")), nonStriker = batterOf(o.optJSONObject("nonStriker")),
+    bowler = bowlerOf(o.optJSONObject("bowler")), thisOver = o.strings("thisOver"),
+    team1Logo = o.optString("team1Logo"), team2Logo = o.optString("team2Logo"),
+    team1Code = o.optString("team1Code"), team2Code = o.optString("team2Code"),
+    team1Name = o.optString("team1Name"), team2Name = o.optString("team2Name"),
+    battedFirst = o.optInt("battedFirst", 1), shotPlotting = o.optBoolean("shotPlotting"),
+    shotTypes = o.optBoolean("shotTypes"), venue = o.optString("venue"),
+    startLabel = o.optString("startLabel"), startIsScheduled = o.optBoolean("startIsScheduled"),
+    dismissed = o.strings("dismissed").toSet(),
+    spells = o.optJSONArray("spells")?.let { a -> (0 until a.length()).map { bowlerOf(a.optJSONObject(it)) } }
+        ?.associateBy { it.name } ?: emptyMap(),
+    lastMan = o.optBoolean("lastMan"),
+)
+
+private fun writeSnapshot(file: java.io.File, s: ScorerSnapshot) {
+    runCatching {
+        val o = JSONObject()
+            .put("state", s.state.json())
+            .put("history", org.json.JSONArray(s.history.map { it.json() }))
+            .put("innings", s.innings)
+            .put("firstInningsTotal", s.firstInningsTotal ?: JSONObject.NULL)
+            .put("transitioned", s.transitioned).put("dataBattingTeam", s.dataBattingTeam)
+            .put("openingBowlerSet", s.openingBowlerSet).put("pendingSecondStart", s.pendingSecondStart)
+            .put("confirmOverEnd", s.confirmOverEnd).put("finishedOver", org.json.JSONArray(s.finishedOver))
+            .put("started", s.started)
+        file.parentFile?.mkdirs()
+        val tmp = java.io.File(file.parentFile, file.name + ".tmp")
+        tmp.writeText(o.toString())
+        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+    }
+}
+
+private fun readSnapshot(file: java.io.File): ScorerSnapshot? = runCatching {
+    val o = JSONObject(file.readText())
+    val h = o.getJSONArray("history")
+    ScorerSnapshot(
+        state = scorerStateOf(o.getJSONObject("state")),
+        history = (0 until h.length()).map { scorerStateOf(h.getJSONObject(it)) },
+        innings = o.optInt("innings", 1),
+        firstInningsTotal = if (o.isNull("firstInningsTotal")) null else o.optInt("firstInningsTotal"),
+        transitioned = o.optBoolean("transitioned"),
+        dataBattingTeam = o.optInt("dataBattingTeam", 1),
+        openingBowlerSet = o.optBoolean("openingBowlerSet", true),
+        pendingSecondStart = o.optBoolean("pendingSecondStart"),
+        confirmOverEnd = o.optBoolean("confirmOverEnd"),
+        finishedOver = o.strings("finishedOver"),
+        started = o.optBoolean("started"),
+    )
+}.getOrNull()
+
+/**
+ * One quiet line under the header while the phone holds actions the server doesn't have
+ * yet. Offline it says how many balls are saved; once they are all up it says "Synced" for a
+ * moment and goes. A normal ball that uploads in a blink never shows it at all.
+ */
+@Composable
+private fun SyncLine(matchId: String) {
+    val pendingAll by ScoreQueue.pending.collectAsState()
+    val online by ScoreQueue.online.collectAsState()
+    val p = pendingAll[matchId] ?: ScoreQueue.Pending(0, 0)
+    // Shown only once something has been waiting a while; then "Synced" closes it.
+    var backlog by remember { mutableStateOf(false) }
+    var synced by remember { mutableStateOf(false) }
+    LaunchedEffect(p.actions > 0, online) {
+        if (p.actions > 0) {
+            synced = false
+            if (online) kotlinx.coroutines.delay(2_500)
+            backlog = true
+        } else if (backlog) {
+            backlog = false
+            synced = true
+            kotlinx.coroutines.delay(2_500)
+            synced = false
+        }
+    }
+    val what = when {
+        p.balls > 0 -> "${p.balls} ${if (p.balls == 1) "ball" else "balls"}"
+        else -> "changes"
+    }
+    val text = when {
+        backlog && p.actions > 0 && !online -> "Offline — $what saved, will sync"
+        backlog && p.actions > 0 -> "Syncing — $what to send"
+        synced -> "Synced"
+        else -> return
+    }
+    val dot = when {
+        synced -> ScOlive
+        !online -> Color(0xFFB45309)
+        else -> ScTeal
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 2.dp)
+            .clickable { ScoreQueue.kick(matchId) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(7.dp).background(dot, androidx.compose.foundation.shape.CircleShape))
+        Spacer(Modifier.width(8.dp))
+        Text(text, color = ScInk2, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    }
+}
