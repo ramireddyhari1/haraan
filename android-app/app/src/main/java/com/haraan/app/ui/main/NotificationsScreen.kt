@@ -219,29 +219,24 @@ fun NotificationsScreen(
                     ) {
                         if (fresh.isNotEmpty()) {
                             item(key = "h-new") { SectionLabel("New") }
-                            items(fresh, key = { it.id }) { item ->
-                                NotificationCard(
-                                    item,
-                                    isNew = true,
-                                    onOpen = item.deepLink?.let { link -> { openLink(context, link, onClose) } },
-                                )
+                            groupRewards(fresh).forEach { group ->
+                                item(key = group.first().id) {
+                                    NoticeEntry(group, isNew = true, context = context, onClose = onClose)
+                                }
                             }
                         }
                         if (!unreadOnly) {
                             // Older notices read as a timeline: Today, Yesterday, then the rest.
                             var lastBucket = ""
-                            earlier.forEach { notice ->
+                            groupRewards(earlier).forEach { group ->
+                                val notice = group.first()
                                 val bucket = dayBucket(notice.createdAt)
                                 if (bucket != lastBucket) {
                                     lastBucket = bucket
                                     item(key = "h-$bucket-${notice.id}") { SectionLabel(bucket) }
                                 }
                                 item(key = notice.id) {
-                                    NotificationCard(
-                                        notice,
-                                        isNew = false,
-                                        onOpen = notice.deepLink?.let { link -> { openLink(context, link, onClose) } },
-                                    )
+                                    NoticeEntry(group, isNew = false, context = context, onClose = onClose)
                                 }
                             }
                         }
@@ -368,6 +363,342 @@ private fun classify(item: NotificationItem): NoticeStyle {
             NoticeStyle(NoticeKind.Event, "Event", HaraanColors.EventsBlue, HaraanColors.AccentTint, Icons.Filled.ConfirmationNumber, "Open event")
         else ->
             NoticeStyle(NoticeKind.Announcement, "From Haraan", HaraanColors.GameHubDeep, HaraanColors.Field, Icons.Filled.Campaign, linkLabel(link))
+    }
+}
+
+/** One row of the list: a run of rewards from one match, or any single notice. */
+@Composable
+private fun NoticeEntry(
+    group: List<NotificationItem>,
+    isNew: Boolean,
+    context: android.content.Context,
+    onClose: () -> Unit,
+) {
+    val first = group.first()
+    val open = first.deepLink?.let { link -> { openLink(context, link, onClose) } }
+    val kind = classify(first).kind
+    if (kind == NoticeKind.Reward && rewardMatch(first) != null) {
+        RewardCard(group, isNew = isNew, onOpen = open)
+    } else if (kind == NoticeKind.JoinRequest || kind == NoticeKind.Squad) {
+        PersonCard(first, isNew = isNew, onOpen = open)
+    } else {
+        NotificationCard(first, isNew = isNew, onOpen = open)
+    }
+}
+
+/**
+ * Rewards from the same match on the same day become one entry. RewardNotifier sends one
+ * message per event (the finish, then the result being confirmed), so a single match used to
+ * stack up as two or three identical "New badge unlocked" cards.
+ */
+private fun groupRewards(list: List<NotificationItem>): List<List<NotificationItem>> {
+    val out = mutableListOf<MutableList<NotificationItem>>()
+    list.forEach { n ->
+        val last = out.lastOrNull()?.first()
+        val match = if (classify(n).kind == NoticeKind.Reward) rewardMatch(n) else null
+        if (last != null && match != null && rewardMatch(last) == match &&
+            classify(last).kind == NoticeKind.Reward && dayBucket(last.createdAt) == dayBucket(n.createdAt)
+        ) {
+            out.last().add(n)
+        } else {
+            out.add(mutableListOf(n))
+        }
+    }
+    return out
+}
+
+/** "Power vs Current: 1 reward · new badge: 10 Matches" → "Power vs Current". */
+private fun rewardMatch(item: NotificationItem): String? =
+    item.body.trim().substringBefore(": ", "").trim().takeIf { it.isNotEmpty() }
+
+/** The pieces after the match, split on " · ". */
+private fun rewardParts(item: NotificationItem): List<String> =
+    item.body.trim().substringAfter(": ", "").split(" · ").map { it.trim() }.filter { it.isNotEmpty() }
+
+/** One thing won, as the card shows it. */
+private data class Won(val name: String, val figure: String?, val unit: String?)
+
+/** Every badge and streak in the group, in the order they came, without repeats. */
+private fun wonIn(group: List<NotificationItem>): Pair<List<Won>, List<String>> {
+    val won = linkedMapOf<String, Won>()
+    val other = linkedSetOf<String>()
+    group.forEach { n ->
+        rewardParts(n).forEach { part ->
+            val lower = part.lowercase()
+            when {
+                lower.startsWith("new badge:") -> part.substringAfter(":").split(",").map { it.trim() }.filter { it.isNotEmpty() }.forEach { b ->
+                    val num = Regex("\\d+").find(b)?.value
+                    won.getOrPut(b.lowercase()) { Won(b.replaceFirstChar { it.uppercase() }, num, null) }
+                }
+                lower.endsWith("-week streak") -> {
+                    val num = Regex("\\d+").find(part)?.value
+                    won.getOrPut(lower) { Won("${num ?: ""}-week streak".trimStart('-'), num, "WK") }
+                }
+                else -> other.add(part.replaceFirstChar { it.uppercase() })
+            }
+        }
+    }
+    return won.values.toList() to other.toList()
+}
+
+/**
+ * A reward, led by what was won. The old card spent its first three lines on "REWARD",
+ * "New badge unlocked" and the match, and left the badge itself in a small chip under a big
+ * button — every badge looked like a form letter. Now the medal and its name ARE the card;
+ * the match and time sit under it, and the whole card opens the match rewards.
+ */
+@Composable
+private fun RewardCard(group: List<NotificationItem>, isNew: Boolean, onOpen: (() -> Unit)?) {
+    val first = group.first()
+    val (won, other) = wonIn(group)
+    val shape = RoundedCornerShape(18.dp)
+    val headline = when {
+        won.isNotEmpty() -> won.joinToString("  ·  ") { it.name }
+        else -> first.title
+    }
+    val badges = won.count { it.unit != "WK" }
+    val streak = won.any { it.unit == "WK" }
+    val kicker = when {
+        badges > 1 && streak -> "$badges new badges · streak kept"
+        badges > 1 -> "$badges new badges"
+        badges == 1 && streak -> "New badge · streak kept"
+        badges == 1 -> "New badge"
+        streak -> "Streak kept"
+        else -> "Reward"
+    }
+    val time = first.createdAt?.let { formatNotificationTime(it) }.orEmpty()
+
+    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(if (isNew) Color(0xFFFFFBEB) else Color.White)
+                .border(1.dp, if (isNew) Color(0xFFF3DFA2) else HaraanColors.Hairline, shape)
+                .pressable(onClick = onOpen ?: {})
+                .padding(start = 14.dp, end = 10.dp, top = 14.dp, bottom = 14.dp),
+        ) {
+            MedalStack(won)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    kicker,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF8A5A0B),
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    headline,
+                    fontSize = 16.sp,
+                    lineHeight = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = HaraanColors.TextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (other.isNotEmpty()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        other.joinToString(" · "),
+                        fontSize = 12.5.sp,
+                        color = HaraanColors.TextSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.SportsCricket, null, tint = HaraanColors.TextMuted, modifier = Modifier.size(12.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        listOfNotNull(rewardMatch(first), time.takeIf { it.isNotEmpty() }).joinToString("  ·  "),
+                        fontSize = 12.sp,
+                        color = HaraanColors.TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (isNew) {
+                Box(Modifier.padding(horizontal = 4.dp).size(7.dp).clip(CircleShape).background(Color(0xFFD97706)))
+            }
+            if (onOpen != null) {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "View rewards",
+                    tint = HaraanColors.TextMuted,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * A join request or squad notice, in the reward card's shape: who, what they want, the match
+ * and when — one tap to review. The old card stacked a caps label, a generic title, a fixture
+ * chip and a big "Review request" pill, and the person was a letter in a corner.
+ */
+@Composable
+private fun PersonCard(item: NotificationItem, isNew: Boolean, onOpen: (() -> Unit)?) {
+    val style = classify(item)
+    val who = personName(item)
+    val shape = RoundedCornerShape(18.dp)
+    val text = item.body.trim()
+    val fixture = fixtureIn(text) ?: fixtureIn(item.title)
+    // The player's own words, when they wrote any ("Looking for a game this weekend!").
+    val said = text.split(" · ").map { it.trim() }
+        .firstOrNull { it.isNotEmpty() && it != fixture && !it.contains(" wants to join") && !it.contains(" joined ") }
+    val headline = when {
+        who != null && style.kind == NoticeKind.JoinRequest && !item.title.contains(who) -> "$who wants to join"
+        else -> item.title
+    }
+    val kicker = if (style.kind == NoticeKind.JoinRequest) "Join request" else style.label
+    val time = item.createdAt?.let { formatNotificationTime(it) }.orEmpty()
+
+    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(if (isNew) style.tint.copy(alpha = 0.55f) else Color.White)
+                .border(1.dp, if (isNew) style.accent.copy(alpha = 0.22f) else HaraanColors.Hairline, shape)
+                .pressable(onClick = onOpen ?: {})
+                .padding(start = 14.dp, end = 10.dp, top = 14.dp, bottom = 14.dp),
+        ) {
+            Box(
+                Modifier.size(48.dp).clip(CircleShape).background(style.tint),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (!who.isNullOrBlank()) {
+                    Text(who.trim().take(1).uppercase(), fontSize = 19.sp, fontWeight = FontWeight.Bold, color = style.accent)
+                } else {
+                    Icon(style.glyph, null, tint = style.accent, modifier = Modifier.size(22.dp))
+                }
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(kicker, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = style.accent)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    headline,
+                    fontSize = 16.sp,
+                    lineHeight = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = HaraanColors.TextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!said.isNullOrEmpty()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "\u201C$said\u201D",
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = HaraanColors.TextSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                val meta = listOfNotNull(fixture, time.takeIf { it.isNotEmpty() })
+                if (meta.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (fixture != null) {
+                            Icon(Icons.Filled.SportsCricket, null, tint = HaraanColors.TextMuted, modifier = Modifier.size(12.dp))
+                            Spacer(Modifier.width(5.dp))
+                        }
+                        Text(
+                            meta.joinToString("  ·  "),
+                            fontSize = 12.sp,
+                            color = HaraanColors.TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            if (isNew) {
+                Box(Modifier.padding(horizontal = 4.dp).size(7.dp).clip(CircleShape).background(style.accent))
+            }
+            if (onOpen != null) {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = style.action,
+                    tint = HaraanColors.TextMuted,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The first badge's medal, with "+N" for the rest. Overlapped medals were tried: the one
+ * behind showed as a sliver with half a number, which looked broken; the names are all in
+ * the headline anyway.
+ */
+@Composable
+private fun MedalStack(won: List<Won>) {
+    val size = 48.dp
+    Box(Modifier.size(size + 6.dp)) {
+        val lead = won.firstOrNull()
+        Medal(lead?.figure, lead?.unit, Modifier.size(size))
+        if (won.size > 1) {
+            Text(
+                "+${won.size - 1}",
+                fontSize = 10.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White)
+                    .padding(2.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xFF8A5A0B))
+                    .padding(horizontal = 6.dp, vertical = 1.dp),
+            )
+        }
+    }
+}
+
+/**
+ * The badge's mark: a flat amber disc with a thin gold ring and the badge's number. Flat on
+ * purpose — shiny gradient coins and 3D trophies read as stickers here, and the number is the
+ * news ("10" matches, "5" wins, a "2" week streak).
+ */
+@Composable
+private fun Medal(figure: String?, unit: String?, modifier: Modifier = Modifier) {
+    val ink = Color(0xFF7A4A06)
+    Box(
+        modifier
+            .clip(CircleShape)
+            .background(Color(0xFFFDF1D3))
+            .border(1.5.dp, Color(0xFFE2B04C), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (figure != null) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    figure,
+                    fontSize = if (figure.length > 2) 13.sp else 17.sp,
+                    lineHeight = 17.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = ink,
+                    fontFamily = com.haraan.app.theme.ArchivoDisplay,
+                )
+                if (unit != null) {
+                    Text(unit, fontSize = 7.sp, lineHeight = 8.sp, fontWeight = FontWeight.ExtraBold, color = ink, letterSpacing = 0.6.sp)
+                }
+            }
+        } else {
+            Icon(Icons.Filled.EmojiEvents, null, tint = ink, modifier = Modifier.size(18.dp))
+        }
     }
 }
 
