@@ -74,13 +74,36 @@ final class PlayerFormService
 
         $batting = [];
         $bowling = [];
+        // Every dismissal in the window, not just the last five innings: five is too few
+        // to say anything about how a batter gets out.
+        $howOut = [];
+        $battedInnings = 0;
+        $stands = [];
 
         foreach ($matches as $match) {
             $opponent = $this->opponentLabel($match);
             $played = optional($match->updated_at)->format('d/m/y') ?? '';
 
+            $names = [];
+            foreach (array_merge((array) $match->home_squad, (array) $match->away_squad) as $m) {
+                if (is_array($m) && ($m['id'] ?? '') !== '') {
+                    $names[(string) $m['id']] = (string) ($m['name'] ?? '');
+                }
+            }
             foreach ($this->replay($match, $id) as $line) {
+                foreach ($line['stands'] as $st) {
+                    $stands[] = $st + [
+                        'partnerName' => $names[$st['partner']] ?? '',
+                        'matchId' => (int) $match->id,
+                        'match' => $opponent,
+                        'date' => $played,
+                    ];
+                }
                 if ($line['batted']) {
+                    $battedInnings++;
+                    if ($line['out']) {
+                        $howOut[] = $line['how'];
+                    }
                     $batting[] = [
                         'runs' => $line['runs'],
                         'balls' => $line['balls'],
@@ -110,6 +133,120 @@ final class PlayerFormService
         return [
             'batting' => $this->battingBlock(array_slice($batting, 0, self::INNINGS)),
             'bowling' => $this->bowlingBlock(array_slice($bowling, 0, self::INNINGS)),
+            'dismissals' => $this->dismissalBlock($howOut, $battedInnings),
+            'partnerships' => $this->partnershipBlock($stands),
+        ];
+    }
+
+    /**
+     * Who the player bats with, and the stands they put on. Partners are other players'
+     * ids from the squad, so each comes with their own name and face.
+     *
+     * @param  list<array<string,mixed>>  $stands
+     * @return array<string,mixed>|null
+     */
+    private function partnershipBlock(array $stands): ?array
+    {
+        $stands = array_values(array_filter($stands, fn ($s) => $s['partner'] !== ''));
+        if ($stands === []) {
+            return null;
+        }
+        $ids = array_values(array_unique(array_column($stands, 'partner')));
+        $people = User::query()->whereIn('player_id', $ids)
+            ->get(['player_id', 'name', 'avatar', 'player_avatar'])->keyBy('player_id');
+        $who = function (string $pid, string $fallback) use ($people): array {
+            $u = $people->get($pid);
+
+            return [
+                'id' => $pid,
+                'name' => (string) ($u?->name ?: ($fallback !== '' ? $fallback : $pid)),
+                'avatar' => (string) ($u?->avatar ?? ''),
+                'playerAvatar' => (string) ($u?->player_avatar ?? ''),
+            ];
+        };
+
+        usort($stands, fn ($a, $b) => [$b['runs'], $a['balls']] <=> [$a['runs'], $b['balls']]);
+        $best = [];
+        foreach (array_slice($stands, 0, 3) as $st) {
+            $best[] = [
+                'partner' => $who($st['partner'], $st['partnerName']),
+                'runs' => $st['runs'],
+                'balls' => $st['balls'],
+                'mine' => $st['mine'],
+                'theirs' => $st['theirs'],
+                'matchId' => $st['matchId'],
+                'match' => $st['match'],
+                'date' => $st['date'],
+            ];
+        }
+
+        $by = [];
+        foreach ($stands as $st) {
+            $k = $st['partner'];
+            $by[$k] ??= ['id' => $k, 'fallback' => $st['partnerName'], 'runs' => 0, 'balls' => 0, 'stands' => 0, 'best' => 0];
+            $by[$k]['runs'] += $st['runs'];
+            $by[$k]['balls'] += $st['balls'];
+            $by[$k]['stands']++;
+            $by[$k]['best'] = max($by[$k]['best'], $st['runs']);
+        }
+        usort($by, fn ($a, $b) => $b['runs'] <=> $a['runs']);
+        $partners = [];
+        foreach (array_slice($by, 0, 4) as $row) {
+            $partners[] = [
+                'partner' => $who($row['id'], $row['fallback']),
+                'runs' => $row['runs'],
+                'balls' => $row['balls'],
+                'stands' => $row['stands'],
+                'best' => $row['best'],
+            ];
+        }
+
+        return [
+            'stands' => count($stands),
+            'runs' => array_sum(array_column($stands, 'runs')),
+            'best' => $best,
+            'partners' => $partners,
+        ];
+    }
+
+    /**
+     * How the player got out, counted off the scorer's own dismissal key. A wicket the
+     * scorer recorded without saying how (every ball before the question was asked) is
+     * counted as "Not recorded" rather than guessed into one of the others.
+     *
+     * @param  list<string>  $howOut  normalised dismissal keys, one per dismissal
+     * @return array<string,mixed>|null
+     */
+    private function dismissalBlock(array $howOut, int $innings): ?array
+    {
+        if ($howOut === []) {
+            return null;
+        }
+        $labels = [
+            'bowled' => 'Bowled',
+            'caught' => 'Caught',
+            'lbw' => 'LBW',
+            'runout' => 'Run out',
+            'stumped' => 'Stumped',
+            'hitwicket' => 'Hit wicket',
+            'retired' => 'Retired out',
+            'retiredout' => 'Retired out',
+        ];
+        $counts = [];
+        foreach ($howOut as $how) {
+            $label = $labels[$how] ?? ($how === '' ? 'Not recorded' : 'Other');
+            $counts[$label] = ($counts[$label] ?? 0) + 1;
+        }
+        arsort($counts);
+        $kinds = [];
+        foreach ($counts as $label => $n) {
+            $kinds[] = ['label' => $label, 'count' => $n];
+        }
+
+        return [
+            'innings' => $innings,
+            'outs' => count($howOut),
+            'kinds' => $kinds,
         ];
     }
 
@@ -199,11 +336,20 @@ final class PlayerFormService
         $overCharged = 0;
         $overBowler = '';
         $legal = 0;
+        // The stand this player is in right now: their partner, the runs the pair added
+        // (extras included, as a scorecard counts a partnership) and who made them.
+        $stand = null;
+        $closeStand = function () use (&$stand, &$cur): void {
+            if ($stand !== null && $cur !== null && ($stand['runs'] > 0 || $stand['balls'] > 0)) {
+                $cur['stands'][] = $stand;
+            }
+            $stand = null;
+        };
 
         $blank = fn () => [
-            'batted' => false, 'runs' => 0, 'balls' => 0, 'fours' => 0, 'sixes' => 0, 'out' => false,
+            'batted' => false, 'runs' => 0, 'balls' => 0, 'fours' => 0, 'sixes' => 0, 'out' => false, 'how' => '',
             'bowled' => false, 'ballsBowled' => 0, 'conceded' => 0, 'wickets' => 0,
-            'dots' => 0, 'maidens' => 0, 'boundariesConceded' => 0,
+            'dots' => 0, 'maidens' => 0, 'boundariesConceded' => 0, 'stands' => [],
         ];
 
         foreach ($actions as $action) {
@@ -211,7 +357,8 @@ final class PlayerFormService
             $p = json_decode((string) $action->payload, true) ?: [];
 
             if ($type === 'start') {
-                if ($cur !== null && ($cur['batted'] || $cur['bowled'])) {
+                $closeStand();
+                if ($cur !== null && ($cur['batted'] || $cur['bowled'] || $cur['stands'] !== [])) {
                     $out[] = $cur;
                 }
                 $cur = $blank();
@@ -260,6 +407,28 @@ final class PlayerFormService
                 default: continue 2;
             }
 
+            // ── Partnership ── whenever the player is at the crease with someone.
+            $partner = $striker === $id ? $nonStriker : ($nonStriker === $id ? $striker : null);
+            if ($partner === null || $partner === '') {
+                $closeStand();
+            } elseif ($stand === null || $stand['partner'] !== $partner) {
+                $closeStand();
+                $stand = ['partner' => $partner, 'runs' => 0, 'balls' => 0, 'mine' => 0, 'theirs' => 0];
+            }
+            if ($stand !== null) {
+                $stand['runs'] += $offBat + $extras;
+                if ($isLegal) {
+                    $stand['balls']++;
+                }
+                if ($type !== 'wide') {
+                    if ($striker === $id) {
+                        $stand['mine'] += $offBat;
+                    } else {
+                        $stand['theirs'] += $offBat;
+                    }
+                }
+            }
+
             // ── With the bat ──
             if ($striker === $id && $type !== 'wide') {
                 $cur['batted'] = true;
@@ -299,15 +468,18 @@ final class PlayerFormService
                 [$striker, $nonStriker] = [$nonStriker, $striker];
             }
             if ($wicket) {
+                $closeStand();
                 $incoming = self::clean($p['new_batsman_id'] ?? null);
                 if (CricketRules::nonStrikerOut($p)) {
                     if ($nonStriker === $id && CricketRules::countsAsWicket($p)) {
                         $cur['out'] = true;
+                        $cur['how'] = CricketRules::dismissal($p);
                     }
                     $nonStriker = $incoming;
                 } else {
                     if ($striker === $id && CricketRules::countsAsWicket($p)) {
                         $cur['out'] = true;
+                        $cur['how'] = CricketRules::dismissal($p);
                     }
                     $striker = $incoming;
                 }
@@ -326,7 +498,8 @@ final class PlayerFormService
                 }
             }
         }
-        if ($cur !== null && ($cur['batted'] || $cur['bowled'])) {
+        $closeStand();
+        if ($cur !== null && ($cur['batted'] || $cur['bowled'] || $cur['stands'] !== [])) {
             $out[] = $cur;
         }
 

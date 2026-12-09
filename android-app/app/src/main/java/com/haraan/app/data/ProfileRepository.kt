@@ -276,6 +276,11 @@ data class PlayerProfile(
    * first and [avatar] (the photo they change whenever they like) on a swipe. Null until made.
    */
   val playerAvatar: String? = null,
+  /**
+   * Non-null when the VIEWER's plan doesn't cover the profile's Insights tab: the tab then
+   * draws its real cards blurred, each under a Get plan lock. Server-decided per viewer.
+   */
+  val insightsLock: com.haraan.app.data.membership.InsightsLock? = null,
   val avatarSetup: AvatarSetup = AvatarSetup(),
   val district: String?,
   val state: String?,
@@ -674,6 +679,13 @@ class ProfileRepository(
       bio = json.optString("bio", null).cleanNull(),
       avatar = json.optString("avatar", null).cleanNull(),
       playerAvatar = json.optString("player_avatar", null).cleanNull(),
+      insightsLock = json.optJSONObject("insights_lock")?.let { l ->
+        com.haraan.app.data.membership.InsightsLock(
+          message = l.optString("message").ifBlank { "Player insights are part of Pro." },
+          code = l.optString("code").takeIf { it.isNotBlank() && it != "null" },
+          sport = null,
+        )
+      },
       avatarSetup = json.optJSONObject("avatar_setup")?.let {
         AvatarSetup(
           enabled = it.optBoolean("enabled", false),

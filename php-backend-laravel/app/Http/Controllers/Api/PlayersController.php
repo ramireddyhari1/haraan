@@ -88,6 +88,23 @@ final class PlayersController extends Controller
      *
      * @return array<string, mixed>
      */
+    /** @return array{message: string, code: string, plan: string, upgrade_plan: ?string}|null */
+    private function insightsLock(?User $viewer): ?array
+    {
+        try {
+            app(MemberEntitlements::class)->authorize($viewer, MemberFeature::INSIGHTS_PLAYER);
+
+            return null;
+        } catch (\App\Services\Membership\EntitlementDenied $e) {
+            return [
+                'message' => $e->getMessage(),
+                'code' => $e->reason,
+                'plan' => $e->planCode,
+                'upgrade_plan' => $e->upgradePlanCode,
+            ];
+        }
+    }
+
     private function profilePayload(User $user, mixed $viewer = null): array
     {
         $pid = $user->player_id;
@@ -134,6 +151,9 @@ final class PlayersController extends Controller
         $recent = $this->attachMatchCards($recent, $pid);
 
         return [
+            // The profile's Insights tab, for whoever is looking (signed out counts as Free):
+            // null when their plan covers it, else the lock the app draws over the blurred tab.
+            'insights_lock' => $this->insightsLock($viewer instanceof User ? $viewer : null),
             'id' => $user->id,
             'player_id' => $pid,
             'username' => $user->username,
@@ -338,6 +358,10 @@ final class PlayersController extends Controller
             'bowlingStyle' => $style['bowling'],
             'batting' => $form['batting'],
             'bowling' => $form['bowling'],
+            // How they got out across the recent window, by the scorer's dismissal key.
+            'dismissals' => $form['dismissals'] ?? null,
+            // The stands they put on and the partners they put them on with (recent window).
+            'partnerships' => $form['partnerships'] ?? null,
             // Named so the app can say why a panel is missing instead of drawing an
             // empty table: the split needs a bowler type on historical deliveries and
             // there is none, and batting position is recorded nowhere.

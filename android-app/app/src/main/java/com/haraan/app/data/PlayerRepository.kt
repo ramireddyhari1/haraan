@@ -215,7 +215,36 @@ data class PlayerForm(
     val bowlingStyle: String,
     val batting: FormBlock?,
     val bowling: FormBlock?,
+    /** How the player got out across their recent innings. Null from an older server or with no dismissal. */
+    val dismissals: DismissalTally? = null,
+    /** The stands they put on and who with, across recent matches. Null from an older server or none. */
+    val partnerships: PartnershipBook? = null,
 )
+
+/** A batting partner: a registered player, with their own photo / AI avatar when they have one. */
+data class Partner(val id: String, val name: String, val avatar: String, val playerAvatar: String)
+
+/** One of the player's stands: [runs] the pair added off [balls] (extras included), [mine] / [theirs] off the bat. */
+data class PlayerStand(
+    val partner: Partner,
+    val runs: Int,
+    val balls: Int,
+    val mine: Int,
+    val theirs: Int,
+    val matchId: Long,
+    val date: String,
+)
+
+/** A partner across every stand with them. */
+data class PartnerTotal(val partner: Partner, val runs: Int, val balls: Int, val stands: Int, val best: Int)
+
+data class PartnershipBook(val stands: Int, val runs: Int, val best: List<PlayerStand>, val partners: List<PartnerTotal>)
+
+/** One way of getting out ("Caught") and how many times it happened. */
+data class DismissalKind(val label: String, val count: Int)
+
+/** [outs] dismissals in [innings] batted innings, by how they happened, most frequent first. */
+data class DismissalTally(val innings: Int, val outs: Int, val kinds: List<DismissalKind>)
 
 data class SquadMember(
   val id: String,
@@ -281,6 +310,37 @@ class PlayerRepository(
         bowlingStyle = data.optString("bowlingStyle"),
         batting = parseFormBlock(data.optJSONObject("batting"), batting = true),
         bowling = parseFormBlock(data.optJSONObject("bowling"), batting = false),
+        dismissals = data.optJSONObject("dismissals")?.let { d ->
+          val arr = d.optJSONArray("kinds")
+          val kinds = (0 until (arr?.length() ?: 0)).mapNotNull { i ->
+            arr?.optJSONObject(i)?.let { DismissalKind(it.optString("label"), it.optInt("count")) }
+          }.filter { it.label.isNotBlank() && it.count > 0 }
+          if (kinds.isEmpty()) null else DismissalTally(d.optInt("innings"), d.optInt("outs"), kinds)
+        },
+        partnerships = data.optJSONObject("partnerships")?.let { pj ->
+          fun who(o: JSONObject?): Partner? {
+            if (o == null) return null
+            val id = o.optString("id")
+            if (id.isBlank()) return null
+            fun clean(k: String) = o.optString(k).takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+            return Partner(id, o.optString("name").ifBlank { id }, clean("avatar"), clean("playerAvatar"))
+          }
+          val best = pj.optJSONArray("best")?.let { a ->
+            (0 until a.length()).mapNotNull { i ->
+              val o = a.optJSONObject(i) ?: return@mapNotNull null
+              val partner = who(o.optJSONObject("partner")) ?: return@mapNotNull null
+              PlayerStand(partner, o.optInt("runs"), o.optInt("balls"), o.optInt("mine"), o.optInt("theirs"), o.optLong("matchId"), o.optString("date"))
+            }
+          }.orEmpty()
+          val partners = pj.optJSONArray("partners")?.let { a ->
+            (0 until a.length()).mapNotNull { i ->
+              val o = a.optJSONObject(i) ?: return@mapNotNull null
+              val partner = who(o.optJSONObject("partner")) ?: return@mapNotNull null
+              PartnerTotal(partner, o.optInt("runs"), o.optInt("balls"), o.optInt("stands"), o.optInt("best"))
+            }
+          }.orEmpty()
+          if (best.isEmpty()) null else PartnershipBook(pj.optInt("stands"), pj.optInt("runs"), best, partners)
+        },
       )
     } catch (_: Exception) {
       null

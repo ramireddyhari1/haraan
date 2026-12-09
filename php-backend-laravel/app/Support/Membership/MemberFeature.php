@@ -102,6 +102,13 @@ final class MemberFeature
      */
     public const INSIGHTS_ADVANCED_SPORTS = 'insights.advanced_sports';
 
+    /**
+     * The Insights tab on a player profile (form, scoring, dismissals, economy, fielding),
+     * for the VIEWER: without it the tab draws the real figures blurred under a lock.
+     * Sent as `insights_lock` on /api/players/{id}; the figures themselves are public.
+     */
+    public const INSIGHTS_PLAYER = 'insights.player';
+
     /** Hours before a ticket tier's sales_start a member may buy it. Enforced by MemberBookingPerks. */
     public const EVENTS_EARLY_ACCESS = 'events.early_access';
 
@@ -141,6 +148,7 @@ final class MemberFeature
         self::TRACKING_BOWLING_SESSIONS => ['type' => self::TYPE_BOOLEAN, 'label' => 'Bowling sessions'],
         self::SUPPORT_PRIORITY => ['type' => self::TYPE_BOOLEAN, 'label' => 'Priority support'],
         self::INSIGHTS_ADVANCED_SPORTS => ['type' => self::TYPE_LIMIT, 'label' => 'Advanced insights'],
+        self::INSIGHTS_PLAYER => ['type' => self::TYPE_BOOLEAN, 'label' => 'Player insights'],
         self::EVENTS_EARLY_ACCESS => ['type' => self::TYPE_LIMIT, 'label' => 'Early ticket access'],
         self::VENUES_PRIORITY_BOOKING => ['type' => self::TYPE_LIMIT, 'label' => 'Priority venue booking'],
         self::REWARDS_AD_UNLOCK_SKIP => ['type' => self::TYPE_BOOLEAN, 'label' => 'Unlock rewards without ads'],

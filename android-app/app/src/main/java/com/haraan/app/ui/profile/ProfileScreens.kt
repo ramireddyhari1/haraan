@@ -47,6 +47,7 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.KeyboardArrowRight
@@ -1110,7 +1111,7 @@ private fun ProfileContent(
 ) {
     val clipboard = LocalClipboardManager.current
     var showEditProfile by remember { mutableStateOf(false) }
-    // Which content tab is open: 0 = Matches, 1 = Tournaments, 2 = Stats, 3 = About, 4 = Posts.
+    // Which content tab is open: see the TAB_* ids (4 = Insights, which replaced Posts).
     var selectedTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
     val view = LocalView.current
     val context = LocalContext.current
@@ -1398,15 +1399,58 @@ private fun ProfileContent(
                 }
             }
             // ── About ────────────────────────────────────────────────────────
-            3 -> if (about.isEmpty()) {
-                item {
-                    TabEmpty(
-                        "No details yet",
-                        if (isSelf) "Add how you play your sport from Edit profile." else "This player hasn't added any details.",
-                    )
+            // The player's details, then their photos (moved here when Insights took the
+            // Posts tab — the grid and its owner-only Add / delete are unchanged).
+            TAB_ABOUT -> {
+                if (about.isEmpty()) {
+                    item {
+                        TabEmpty(
+                            "No details yet",
+                            if (isSelf) "Add how you play your sport from Edit profile." else "This player hasn't added any details.",
+                        )
+                    }
+                } else {
+                    item { Spacer(Modifier.height(6.dp)); AboutCard(about) }
                 }
-            } else {
-                item { Spacer(Modifier.height(6.dp)); AboutCard(about) }
+                val rows = posts.orEmpty().chunked(3)
+                // Someone else's profile with no photos shows no Photos heading at all.
+                if (isSelf || !posts.isNullOrEmpty()) {
+                    item {
+                        Spacer(Modifier.height(20.dp))
+                        SectionTitle("Photos", posts?.size?.takeIf { it > 0 }?.let { "$it" })
+                        if (isSelf) {
+                            AddPostRow(uploading = uploadingPost) {
+                                postPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            }
+                        } else {
+                            Spacer(Modifier.height(12.dp))
+                        }
+                    }
+                }
+                when {
+                    posts == null && !postsFailed -> if (isSelf) item {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 30.dp), Alignment.Center) {
+                            CircularProgressIndicator(color = BlueBright, modifier = Modifier.size(24.dp))
+                        }
+                    }
+                    // Say the fetch failed rather than showing an empty grid, which would
+                    // read as "this player has never posted".
+                    posts == null -> if (isSelf) item {
+                        TabEmpty("Couldn't load photos", "Check your connection and pull down to refresh.")
+                    }
+                    rows.isEmpty() && isSelf -> item {
+                        TabEmpty("No photos yet", "Share a photo from a match, a ground, or your kit.")
+                    }
+                }
+                items(rows.size) { r ->
+                    PostGridRow(
+                        row = rows[r],
+                        // Trust the server's answer, not a local id comparison — it is the
+                        // same authority that will accept or reject the delete.
+                        onDelete = { post -> if (post.mine) pendingDelete = post },
+                    )
+                    Spacer(Modifier.height(3.dp))
+                }
             }
             // ── Trophies ─────────────────────────────────────────────────────
             TAB_TROPHIES -> {
@@ -1441,44 +1485,12 @@ private fun ProfileContent(
                     else -> item { BadgesContent(book) }
                 }
             }
-            // ── Posts ────────────────────────────────────────────────────────
-            else -> {
-                val rows = posts.orEmpty().chunked(3)
-                if (isSelf) {
-                    item {
-                        AddPostRow(uploading = uploadingPost) {
-                            postPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        }
-                    }
-                }
-                when {
-                    posts == null && !postsFailed -> item {
-                        Box(Modifier.fillMaxWidth().padding(vertical = 44.dp), Alignment.Center) {
-                            CircularProgressIndicator(color = BlueBright, modifier = Modifier.size(26.dp))
-                        }
-                    }
-                    // Say the fetch failed rather than showing an empty grid, which would
-                    // read as "this player has never posted".
-                    posts == null -> item {
-                        TabEmpty("Couldn't load posts", "Check your connection and pull down to refresh.")
-                    }
-                    rows.isEmpty() -> item {
-                        TabEmpty(
-                            "No posts yet",
-                            if (isSelf) "Share a photo from a match, a ground, or your kit." else "This player hasn't posted a photo yet.",
-                        )
-                    }
-                }
-                items(rows.size) { r ->
-                    PostGridRow(
-                        row = rows[r],
-                        // Trust the server's answer, not a local id comparison — it is the
-                        // same authority that will accept or reject the delete.
-                        onDelete = { post -> if (post.mine) pendingDelete = post },
-                    )
-                    Spacer(Modifier.height(3.dp))
-                }
+            // ── Insights ─────────────────────────────────────────────────────
+            // This one player's own game, drawn from real figures only (ProfileInsights.kt).
+            TAB_INSIGHTS -> item {
+                PlayerInsights(p, isSelf = isSelf || p.social?.isSelf == true, onOpenMatch = onOpenMatch)
             }
+            else -> {}
         }
 
         item { Spacer(Modifier.height(16.dp)) }
@@ -1617,7 +1629,7 @@ private fun PostGridRow(row: List<PlayerPost>, onDelete: (PlayerPost) -> Unit) {
 }
 
 /**
- * The profile's content switcher — Matches / Tournaments / Stats / About / Posts as Instagram-style icon
+ * The profile's content switcher — Matches / Trophies / Badges / Stats / Insights / Tournaments / About as
  * tabs: an icon over a label, a hairline across the top, and an underline bar under the
  * active one. Opaque (white) so list content scrolls cleanly beneath it when pinned.
  */
@@ -1640,9 +1652,11 @@ private fun ProfileTabs(
         if (showTrophies) add(Triple(TAB_TROPHIES, "Trophies", Icons.Filled.EmojiEvents))
         if (showBadges) add(Triple(TAB_BADGES, "Badges", Icons.Filled.MilitaryTech))
         add(Triple(TAB_STATS, "Stats", Icons.Filled.BarChart))
+        // The player's own game read back as pictures (form, scoring, dismissals). It took
+        // Posts' place; the photos now live under About.
+        add(Triple(TAB_INSIGHTS, "Insights", Icons.Filled.Insights))
         add(Triple(TAB_TOURNAMENTS, "Tournaments", Icons.Filled.Groups))
         add(Triple(TAB_ABOUT, "About", Icons.Filled.Person))
-        add(Triple(TAB_POSTS, "Posts", Icons.Filled.GridOn))
     }
     val scroll = rememberScrollState()
     Column(Modifier.fillMaxWidth().background(Surface)) {
@@ -4136,6 +4150,6 @@ private const val TAB_MATCHES = 0
 private const val TAB_TOURNAMENTS = 1
 private const val TAB_STATS = 2
 private const val TAB_ABOUT = 3
-private const val TAB_POSTS = 4
+private const val TAB_INSIGHTS = 4
 private const val TAB_TROPHIES = 5
 private const val TAB_BADGES = 6

@@ -117,7 +117,7 @@ fun CareerBookSection(
     onOpenMatch: ((String) -> Unit)? = null,
 ) {
     // Survives the tab switch and a rotation: a player checking their bowling does
-    // not expect to be put back on cricket batting for looking at Posts.
+    // not expect to be put back on cricket batting for looking at Insights.
     var selected by rememberSaveable { mutableIntStateOf(0) }
     val index = selected.coerceIn(0, book.sports.lastIndex)
 
@@ -253,22 +253,8 @@ fun CareerBookSection(
                             Spacer(Modifier.height(16.dp))
                             DebutLine(debut, onOpenMatch)
                         }
-                        // The wheel and the written read describe the WHOLE career, so they
-                        // belong to "All" only — under T20 they would claim to be about T20.
-                        if (slice == null) {
-                            record.wagon?.let { wagon ->
-                                Spacer(Modifier.height(14.dp))
-                                Staggered(index = groups.size, key = sliceKey) { WagonWheelCard(wagon) }
-                            }
-                            record.analysis?.let { analysis ->
-                                Spacer(Modifier.height(14.dp))
-                                Staggered(index = groups.size + 1, key = sliceKey) { CareerAnalysisCard(analysis) }
-                            }
-                            if (record.analysis == null && record.analysisLocked && showUpgrade && groups.isNotEmpty()) {
-                                Spacer(Modifier.height(14.dp))
-                                Staggered(index = groups.size + 1, key = sliceKey) { LockedCareerReadCard() }
-                            }
-                        }
+                        // The wagon wheel and the AI read moved to the Insights tab
+                        // (PlayerInsights): this tab is the scorebook, that one the read.
                     }
                 }
             }
@@ -636,7 +622,7 @@ private fun Staggered(index: Int, key: Any, content: @Composable () -> Unit) {
 
 /** The AI read's place, held for a player whose plan doesn't include it. One quiet link, no teaser text. */
 @Composable
-private fun LockedCareerReadCard() {
+internal fun LockedCareerReadCard() {
     Row(
         Modifier
             .fillMaxWidth()
