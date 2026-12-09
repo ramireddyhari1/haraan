@@ -1258,7 +1258,11 @@ internal fun MainAppContainer(
     // "My Schedule" sheet over the same /api/bookings data; bookings now live in
     // exactly one place, so it opens the account's Tickets lane instead.
     if (showNotifications) {
-      NotificationsSheet(onDismiss = { showNotifications = false })
+      NotificationsScreen(
+        onClose = { showNotifications = false },
+        showBack = true,
+        modifier = Modifier.fillMaxSize(),
+      )
     }
     // Full-screen entry pass (QR) for a tapped booking — shown above everything else.
     ticketPass?.let { b ->
@@ -5324,7 +5328,8 @@ private fun CrexMatchesScreen(
   // floating at the bottom right of the District and State tabs.
   var cricketBoard by remember { mutableStateOf("xp") }
   val boardKind = if (boardSport.equals("cricket", ignoreCase = true)) cricketBoard else "xp"
-  // Alerts open as a sheet over the board, the same one the header bell used.
+  // Alerts is a bottom-bar destination, so the inbox renders INSIDE the scaffold body as a
+  // tab (bar visible, Alerts lit, no back arrow) — not the half-height sheet it used to be.
   var showAlerts by remember { mutableStateOf(false) }
   // Player-to-player DMs. `showChatList` is the destination; `openThread` is the one
   // conversation on top of it. `showNewGroup` is the group-create flow; `chatReload` is
@@ -5813,8 +5818,8 @@ private fun CrexMatchesScreen(
   }
   // Back at the very top of the board, or on a tab switch, the bar is always full size.
   val boardAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
-  LaunchedEffect(boardAtTop, showHomeFeed, showProfile, showChatList) {
-    if (boardAtTop || showHomeFeed || showProfile || showChatList) {
+  LaunchedEffect(boardAtTop, showHomeFeed, showProfile, showChatList, showAlerts) {
+    if (boardAtTop || showHomeFeed || showProfile || showChatList || showAlerts) {
       navSlim.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 260f))
     }
   }
@@ -5832,17 +5837,17 @@ private fun CrexMatchesScreen(
         slim = navSlim.value,
         // Home (social feed), Chat and Player all render inside this scaffold as tabs, so
         // the active slot follows whichever is up; otherwise the board (Matches) is showing.
-        current = if (showHomeFeed) "Home" else if (showProfile) "Player" else if (showChatList) "Chat" else "Matches",
+        current = if (showAlerts) "Alerts" else if (showHomeFeed) "Home" else if (showProfile) "Player" else if (showChatList) "Chat" else "Matches",
         // Home now opens the Instagram-style social feed (it used to jump back to Pulse —
         // that affordance moved to the header's back arrow). Just another in-scaffold tab.
-        onHomeClick = { showChatList = false; showProfile = false; showHomeFeed = true },
+        onHomeClick = { showAlerts = false; showChatList = false; showProfile = false; showHomeFeed = true },
         // Switching tabs is just clearing the other flags — same scaffold, no nav.
-        onMatchesClick = { showChatList = false; showProfile = false; showHomeFeed = false; scope.launch { listState.animateScrollToItem(0) } },
-        onChatClick = { showProfile = false; showHomeFeed = false; requireRankedAccess { showChatList = true } },
+        onMatchesClick = { showAlerts = false; showChatList = false; showProfile = false; showHomeFeed = false; scope.launch { listState.animateScrollToItem(0) } },
+        onChatClick = { showAlerts = false; showProfile = false; showHomeFeed = false; requireRankedAccess { showChatList = true } },
         onAlertsClick = { showAlerts = true },
         // Gate the profile behind sign-in + a completed player profile: an un-set-up
         // user is routed to login / profile setup instead of an empty profile screen.
-        onOthersClick = { showChatList = false; showHomeFeed = false; requireRankedAccess { showProfile = true } },
+        onOthersClick = { showAlerts = false; showChatList = false; showHomeFeed = false; requireRankedAccess { showProfile = true } },
         // The active account's photo + name, so the Player tab shows a real face (or the
         // name's initial when there's no photo). Keyed on `accounts` so it refreshes when a
         // profile loads or the user switches accounts.
@@ -6437,6 +6442,18 @@ private fun CrexMatchesScreen(
               }
             }
           },
+          modifier = Modifier.fillMaxSize(),
+        )
+      }
+
+      // Alerts as a bottom-bar tab: the notification inbox, a full page inside the scaffold
+      // body so the bar stays visible (Alerts lit) and the list has the whole screen. It
+      // used to be a half-height ModalBottomSheet over the board. Drawn last in this Box so
+      // it sits over every other tab. Hardware back returns to the board.
+      if (showAlerts) {
+        NotificationsScreen(
+          onClose = { showAlerts = false },
+          showBack = false,
           modifier = Modifier.fillMaxSize(),
         )
       }
@@ -7542,10 +7559,6 @@ private fun CrexMatchesScreen(
       )
     }
 
-    // Alerts — the same inbox the header bell opened, now a primary destination.
-    if (showAlerts) {
-      NotificationsSheet(onDismiss = { showAlerts = false })
-    }
 
     // Follower / following list, opened from a profile's counts. MUST come after the
     // profile overlays: later children of a Box draw on top, and rendered earlier this

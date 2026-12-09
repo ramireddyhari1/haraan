@@ -17,6 +17,12 @@ data class NotificationItem(
   val deepLink: String?,
   val read: Boolean,
   val createdAt: String?,
+  /**
+   * What produced this notice: "rewards", "composer", or null for the rest (join
+   * requests, squad news). The inbox styles each kind differently; older servers
+   * don't send it, so every reader must cope with null.
+   */
+  val source: String? = null,
 )
 
 /** The bell inbox: the delivered notifications for this user + the unread count. */
@@ -50,6 +56,7 @@ class NotificationRepository(
               deepLink = o.optString("deep_link", null).takeIf { !it.isNullOrBlank() && it != "null" },
               read = o.optBoolean("read", false),
               createdAt = o.optString("created_at", null).takeIf { !it.isNullOrBlank() && it != "null" },
+              source = o.optString("source", null).takeIf { !it.isNullOrBlank() && it != "null" },
             )
           )
         }

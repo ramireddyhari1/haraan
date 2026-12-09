@@ -48,6 +48,10 @@ final class NotificationsController extends Controller
                 'body'       => $n->body,
                 'image_url'  => $n->image_url,
                 'deep_link'  => $n->deep_link,
+                // What kind of notice this is ('rewards', 'composer', null for the rest).
+                // The app styles a reward differently from a join request; without this it
+                // has to guess from the deep link.
+                'source'     => $n->source,
                 'read'       => isset($readSet[$n->id]),
                 'created_at' => ($n->sent_at ?? $n->created_at)?->toIso8601String(),
             ])->all();
