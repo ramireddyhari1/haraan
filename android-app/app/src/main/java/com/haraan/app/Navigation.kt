@@ -235,6 +235,12 @@ fun MainNavigation() {
           com.haraan.app.ui.rewards.PostMatchRewardsScreen(
             matchId = key.matchId,
             onClose = { backStack.popEntry(key) },
+            // Play again / Book a turf land on the home screen (the ActionBoard wizard,
+            // Pulse), so everything stacked over it goes, the match screen included.
+            // Never pops the root.
+            onGoHome = {
+              while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+            },
           )
         }
         entry<InsightSportsPicker> {

@@ -67,6 +67,8 @@ import kotlinx.coroutines.delay
 fun PostMatchRewardsScreen(
     matchId: String,
     onClose: () -> Unit,
+    /** Leave for the home screen (Play again, Book a turf); defaults to a plain close. */
+    onGoHome: () -> Unit = onClose,
     vm: PostMatchRewardsViewModel = viewModel(),
 ) {
     val state by vm.state.collectAsState()
@@ -83,7 +85,7 @@ fun PostMatchRewardsScreen(
     val data = state.data
     Box(Modifier.fillMaxSize().background(Board.Base)) {
         when {
-            data != null -> RewardsBoard(data, state, vm, onClose)
+            data != null -> RewardsBoard(data, state, vm, onClose, onGoHome)
             state.loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(color = Board.Blue) }
             else -> ErrorState(state.error ?: "Couldn't load your rewards.", vm::retry, onClose)
         }
@@ -91,7 +93,7 @@ fun PostMatchRewardsScreen(
 }
 
 @Composable
-private fun RewardsBoard(data: MatchRewards, state: PostMatchRewardsState, vm: PostMatchRewardsViewModel, onClose: () -> Unit) {
+private fun RewardsBoard(data: MatchRewards, state: PostMatchRewardsState, vm: PostMatchRewardsViewModel, onClose: () -> Unit, onGoHome: () -> Unit) {
     val ui = remember(data) { RewardScreenMapper.map(data) }
     val context = LocalContext.current
     val animate = state.animateEntrance
@@ -117,8 +119,10 @@ private fun RewardsBoard(data: MatchRewards, state: PostMatchRewardsState, vm: P
     }
 
     val act: (NextActionKind) -> Unit = { kind ->
+        // "Play again" starts from this match: same teams, squads, format and type.
+        if (kind == NextActionKind.CREATE_MATCH) com.haraan.app.ui.matches.ActionBoardNav.requestRematch(data.match.id.toString())
         DeepLinkState.set(if (kind == NextActionKind.CREATE_MATCH) "haraan://actionboard/create" else "haraan://gamehub")
-        onClose()
+        onGoHome()
     }
 
     Box(Modifier.fillMaxSize()) {

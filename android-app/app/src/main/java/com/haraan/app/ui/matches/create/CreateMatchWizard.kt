@@ -599,6 +599,49 @@ class CreateMatchDraft(sport: String = "cricket") {
     var slotsNeeded by mutableStateOf(2)
 }
 
+/** Fill this draft from a played match ("Play again"). Anything the match lacks keeps the sport's default. */
+internal fun CreateMatchDraft.applyRematch(seed: com.haraan.app.data.RematchSeed) {
+    type = MatchType.entries.firstOrNull { it.serverValue == seed.matchType } ?: MatchType.CASUAL
+    isPrivate = seed.isPrivate
+    formatFrom(seed.format)?.let { format = it }
+    val most = maxOf(seed.squadA.size, seed.squadB.size)
+    if (most > 0) playersPerSide = most.coerceIn(spec.playersRange)
+    teamA = seed.teamA
+    teamB = seed.teamB
+    teamEmblems.indexOfFirst { it.key == seed.teamAEmblem }.takeIf { it >= 0 }?.let { teamAEmblem = it }
+    teamEmblems.indexOfFirst { it.key == seed.teamBEmblem }.takeIf { it >= 0 }?.let { teamBEmblem = it }
+    squadA.clear(); squadA.addAll(seed.squadA)
+    squadB.clear(); squadB.addAll(seed.squadB)
+    benchA.clear(); benchA.addAll(seed.benchA)
+    benchB.clear(); benchB.addAll(seed.benchB)
+    if (seed.venue.isNotBlank() && venue.isBlank()) venue = seed.venue
+    if (seed.locality.isNotBlank()) locality = seed.locality
+}
+
+/** `sport_state.format` back into this sport's [MatchFormat]; null when it is missing or not this sport's. */
+private fun CreateMatchDraft.formatFrom(f: org.json.JSONObject?): MatchFormat? {
+    if (f == null) return null
+    val base = format
+    return when (base) {
+        is MatchFormat.Cricket -> MatchFormat.Cricket(
+            overs = f.optInt("overs", base.overs).takeIf { it > 0 } ?: base.overs,
+            ball = BallType.entries.firstOrNull { it.serverValue == f.optString("ball") } ?: base.ball,
+            ground = GroundType.entries.firstOrNull { it.serverValue == f.optString("ground") } ?: base.ground,
+        )
+        is MatchFormat.Football -> MatchFormat.Football(
+            f.optInt("halves", base.halves), f.optInt("halfLengthMin", base.halfLengthMin),
+        )
+        is MatchFormat.Badminton -> MatchFormat.Badminton(
+            f.optInt("bestOf", base.bestOf), f.optInt("pointsTo", base.pointsTo), f.optBoolean("doubles", base.doubles),
+        )
+        is MatchFormat.Rally -> base.copy(bestOf = f.optInt("bestOf", base.bestOf), pointsTo = f.optInt("pointsTo", base.pointsTo))
+        is MatchFormat.Tennis -> MatchFormat.Tennis(f.optInt("bestOf", base.bestOf), f.optInt("gamesTo", base.gamesTo))
+        is MatchFormat.Periods -> base.copy(
+            periods = f.optInt("periods", base.periods), periodLengthMin = f.optInt("periodLengthMin", base.periodLengthMin),
+        )
+    }
+}
+
 /**
  * What one side is called: "Team A"/"Team B" for cricket and football, "Player 1"/
  * "Player 2" for badminton singles, "Pair 1"/"Pair 2" for doubles. Badminton is
@@ -646,15 +689,23 @@ fun CreateMatchWizard(
      * tier locked.
      */
     onHostTournament: ((sport: String) -> Unit)? = null,
+    /**
+     * "Play again": a played match to start from. The draft opens with its sport, type,
+     * format, sides, emblems, squads (captains included) and bench, on the Review step,
+     * so creating the same match again is one tap; every step is still a Back away.
+     */
+    prefill: com.haraan.app.data.RematchSeed? = null,
     modifier: Modifier = Modifier,
 ) {
     // Now wizard state, not a parameter: changing it rebuilds the draft, because
     // format and players-per-side only mean anything within a sport.
-    var sportKey by remember { mutableStateOf(SportSpec.forKey(sport).key) }
+    var sportKey by remember { mutableStateOf(SportSpec.forKey(prefill?.sport ?: sport).key) }
 
-    val draft = remember(sportKey) { CreateMatchDraft(sportKey) }
-    var step by remember { mutableStateOf(0) }
+    val draft = remember(sportKey) {
+        CreateMatchDraft(sportKey).also { d -> if (prefill != null && d.sport == SportSpec.forKey(prefill.sport).key) d.applyRematch(prefill) }
+    }
     val lastStep = 4
+    var step by remember { mutableStateOf(if (prefill != null) lastStep else 0) }
 
     // Start the location fix the moment the wizard opens (when permission is already
     // given), so it is usually done by the time the creator reaches the location step

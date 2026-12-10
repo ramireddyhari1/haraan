@@ -5433,6 +5433,8 @@ private fun CrexMatchesScreen(
   var groupInfoFor by androidx.compose.runtime.saveable.rememberSaveable(key = "ab_group_info") { mutableStateOf(0L) }
   val dmRepository = remember { com.haraan.app.data.DirectMessageRepository() }
   var showCreateWizard by remember { mutableStateOf(false) }
+  // "Play again": the played match the wizard opens from, for that one opening.
+  var rematchSeed by remember { mutableStateOf<com.haraan.app.data.RematchSeed?>(null) }
   // Asked for from outside (post-match "Play again"): open the wizard through the same gate.
   val createRequested by com.haraan.app.ui.matches.ActionBoardNav.createRequested.collectAsState()
   // Which follower/following list is open, if any: (playerId, relation, display name).
@@ -5839,9 +5841,16 @@ private fun CrexMatchesScreen(
   LaunchedEffect(createRequested) {
     if (createRequested) {
       com.haraan.app.ui.matches.ActionBoardNav.consumeCreate()
+      // From a result screen: start from that match (same sides, squads, format, type).
+      // If it can't be fetched the wizard just opens blank, as the Create button does.
+      rematchSeed = com.haraan.app.ui.matches.ActionBoardNav.takeRematch()?.let { id ->
+        com.haraan.app.data.TokenStore.getSignedInToken(context)?.let { t -> matchRepository.getRematch(t, id) }
+      }
       requireRankedAccess { showCreateWizard = true }
     }
   }
+  // The seed is for one opening of the wizard: once it closes, Create starts blank again.
+  LaunchedEffect(showCreateWizard) { if (!showCreateWizard) rematchSeed = null }
 
   // A tapped chat notification: land on the Chat tab with that conversation open on top.
   // The row comes from the inbox so the header has the right name, photo and mute state;
@@ -6544,6 +6553,7 @@ private fun CrexMatchesScreen(
     if (showCreateWizard) {
       com.haraan.app.ui.matches.create.CreateMatchWizard(
         sport = selectedSport,
+        prefill = rematchSeed,
         onDismiss = { showCreateWizard = false },
         onHostTournament = { sport ->
           showCreateWizard = false

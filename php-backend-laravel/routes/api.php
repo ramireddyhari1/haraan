@@ -554,6 +554,8 @@ Route::middleware(['auth.jwt', 'actionboard.profile'])->prefix('matches')->group
     // The creator's not-yet-started matches (future kick-offs + skipped-toss ones),
     // for the app's Scheduled tab. Literal segment, so never read as a {id}.
     Route::get('/scheduled', [MatchesController::class, 'scheduled']);
+    // "Play again": a played match's sides, squads and format, to create it again.
+    Route::get('/{id}/rematch', [MatchesController::class, 'rematch'])->whereNumber('id');
 
     // Join-a-match: request to join an open match, and the owner's request inbox.
     Route::get('/join-requests', [MatchJoinController::class, 'incoming']);

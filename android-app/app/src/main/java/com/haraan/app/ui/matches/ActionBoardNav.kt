@@ -20,6 +20,19 @@ object ActionBoardNav {
         _createRequested.value = false
     }
 
+    /**
+     * "Play again" from a result screen: the match to start the wizard from (same sides,
+     * squads, format and tier). Read with [takeRematch] when the create request is handled.
+     */
+    @Volatile private var rematchOf: String? = null
+
+    fun requestRematch(matchId: String) {
+        rematchOf = matchId
+        _createRequested.value = true
+    }
+
+    fun takeRematch(): String? = rematchOf.also { rematchOf = null }
+
     /** A conversation to open, from a tapped chat notification. 0 = none. */
     private val _chatRequested = MutableStateFlow(0L)
     val chatRequested: StateFlow<Long> = _chatRequested

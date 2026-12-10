@@ -211,43 +211,80 @@ final class MatchesController extends Controller
             ->limit(50)
             ->get();
 
-        $data = $matches->map(function (LiveMatch $m): array {
-            $squad = static function ($raw): array {
-                $out = [];
-                foreach ((is_array($raw) ? $raw : []) as $p) {
-                    if (is_array($p)) {
-                        $out[] = ['id' => $p['id'] ?? null, 'name' => (string) ($p['name'] ?? '')];
-                    } elseif (is_string($p) && $p !== '') {
-                        $out[] = ['id' => null, 'name' => $p];
-                    }
-                }
-
-                return $out;
-            };
-            $format = is_array($m->sport_state) ? ($m->sport_state['format'] ?? null) : null;
-
-            return [
-                'id' => (string) $m->id,
-                'sport' => strtolower((string) ($m->sport ?: 'cricket')),
-                'teamA' => (string) ($m->home_full ?: $m->home),
-                'teamB' => (string) ($m->away_full ?: $m->away),
-                'teamAEmblem' => (string) ($m->home_emblem ?? ''),
-                'teamBEmblem' => (string) ($m->away_emblem ?? ''),
-                'squadA' => $squad($m->home_squad),
-                'squadB' => $squad($m->away_squad),
-                'benchA' => $squad(is_array($m->sport_state) ? ($m->sport_state['bench']['home'] ?? []) : []),
-                'benchB' => $squad(is_array($m->sport_state) ? ($m->sport_state['bench']['away'] ?? []) : []),
-                'isPrivate' => (bool) $m->is_private,
-                'joinCode' => (string) ($m->join_code ?? ''),
-                'venue' => (string) ($m->venue ?? ''),
-                'locality' => (string) ($m->locality ?? ''),
-                // ISO-8601 kick-off, or null for a "play now" match awaiting its toss.
-                'scheduledAt' => $m->scheduled_at?->toIso8601String(),
-                'format' => is_array($format) ? $format : null,
-            ];
-        })->all();
+        $data = $matches->map(fn (LiveMatch $m): array => self::draftOf($m))->all();
 
         return response()->json(['data' => $data]);
+    }
+
+    /**
+     * A match as the create wizard needs it: sides, emblems, squads (with captains),
+     * bench, format, tier and place. The Scheduled tab resumes from it, and "Play again"
+     * starts a new match from it.
+     *
+     * @return array<string, mixed>
+     */
+    private static function draftOf(LiveMatch $m): array
+    {
+        $squad = static function ($raw): array {
+            $out = [];
+            foreach ((is_array($raw) ? $raw : []) as $p) {
+                if (is_array($p)) {
+                    // Captain and vice-captain ride along, so a rematch keeps its leaders.
+                    $out[] = array_filter([
+                        'id' => $p['id'] ?? null,
+                        'name' => (string) ($p['name'] ?? ''),
+                        'isCaptain' => ! empty($p['isCaptain']) ?: null,
+                        'isViceCaptain' => ! empty($p['isViceCaptain']) ?: null,
+                    ], static fn ($v, $k) => $v !== null || $k === 'id', ARRAY_FILTER_USE_BOTH);
+                } elseif (is_string($p) && $p !== '') {
+                    $out[] = ['id' => null, 'name' => $p];
+                }
+            }
+
+            return $out;
+        };
+        $format = is_array($m->sport_state) ? ($m->sport_state['format'] ?? null) : null;
+
+        return [
+            'id' => (string) $m->id,
+            'sport' => strtolower((string) ($m->sport ?: 'cricket')),
+            'teamA' => (string) ($m->home_full ?: $m->home),
+            'teamB' => (string) ($m->away_full ?: $m->away),
+            'teamAEmblem' => (string) ($m->home_emblem ?? ''),
+            'teamBEmblem' => (string) ($m->away_emblem ?? ''),
+            'squadA' => $squad($m->home_squad),
+            'squadB' => $squad($m->away_squad),
+            'benchA' => $squad(is_array($m->sport_state) ? ($m->sport_state['bench']['home'] ?? []) : []),
+            'benchB' => $squad(is_array($m->sport_state) ? ($m->sport_state['bench']['away'] ?? []) : []),
+            'isPrivate' => (bool) $m->is_private,
+            'joinCode' => (string) ($m->join_code ?? ''),
+            'venue' => (string) ($m->venue ?? ''),
+            'locality' => (string) ($m->locality ?? ''),
+            // ISO-8601 kick-off, or null for a "play now" match awaiting its toss.
+            'scheduledAt' => $m->scheduled_at?->toIso8601String(),
+            'format' => is_array($format) ? $format : null,
+            // casual | league | tournament: the tier the match was created as.
+            'matchType' => strtolower((string) ($m->match_type ?: 'casual')),
+        ];
+    }
+
+    /**
+     * GET /api/matches/{id}/rematch: the same sides, squads and format as a played match,
+     * to create it again ("Play again" on the result screen). Nothing is created here.
+     * A private match is offered only to its creator; a public one is already public.
+     */
+    public function rematch(Request $request, string $id): JsonResponse
+    {
+        $authUser = $request->attributes->get('auth_user');
+        if (! $authUser instanceof User) {
+            return response()->json(['error' => 'Unauthorized'], 401);
+        }
+        $m = LiveMatch::query()->find((int) $id);
+        if (! $m || ($m->is_private && (int) $m->user_id !== (int) $authUser->id)) {
+            return response()->json(['error' => 'Match not found'], 404);
+        }
+
+        return response()->json(['data' => self::draftOf($m)]);
     }
 
     /**

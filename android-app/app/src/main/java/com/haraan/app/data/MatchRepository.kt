@@ -154,6 +154,28 @@ data class ScheduledMatch(
 )
 
 /**
+ * A played match as the create wizard needs it, for "Play again" on the result screen
+ * (GET /api/matches/{id}/rematch): the same sides, squads with their captains, bench,
+ * format and tier. [format] is the raw `sport_state.format` map; the wizard reads it.
+ */
+data class RematchSeed(
+  val sport: String,
+  val matchType: String,
+  val isPrivate: Boolean,
+  val teamA: String,
+  val teamB: String,
+  val teamAEmblem: String,
+  val teamBEmblem: String,
+  val squadA: List<SquadMember>,
+  val squadB: List<SquadMember>,
+  val benchA: List<SquadMember>,
+  val benchB: List<SquadMember>,
+  val venue: String,
+  val locality: String,
+  val format: org.json.JSONObject?,
+)
+
+/**
  * An open match near the viewer that's looking for players (from GET /api/matches/open).
  * [myStatus] is the viewer's own request state: none | pending | accepted | declined.
  */
@@ -709,6 +731,48 @@ class MatchRepository(
       }
     } catch (_: Exception) {
       emptyList()
+    }
+  }
+
+  /** GET /api/matches/{id}/rematch — null on any failure, so "Play again" falls back to a blank wizard. */
+  suspend fun getRematch(token: String, matchId: String): RematchSeed? = withContext(Dispatchers.IO) {
+    try {
+      val body = ConditionalHttp.getText("${baseUrl.trimEnd('/')}/api/matches/$matchId/rematch", token)
+        ?: return@withContext null
+      val o = JSONObject(body).optJSONObject("data") ?: return@withContext null
+      fun side(key: String): List<SquadMember> {
+        val arr = o.optJSONArray(key) ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+          val p = arr.optJSONObject(i) ?: return@mapNotNull null
+          val name = p.optString("name").takeIf { it.isNotBlank() && it != "null" } ?: return@mapNotNull null
+          val id = p.optString("id").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+          SquadMember(
+            id = id,
+            name = name,
+            isGuest = id.isEmpty(),
+            isCaptain = p.optBoolean("isCaptain", false),
+            isViceCaptain = p.optBoolean("isViceCaptain", false),
+          )
+        }
+      }
+      RematchSeed(
+        sport = o.optString("sport", "cricket").ifBlank { "cricket" },
+        matchType = o.optString("matchType", "casual").ifBlank { "casual" },
+        isPrivate = o.optBoolean("isPrivate", false),
+        teamA = o.optString("teamA"),
+        teamB = o.optString("teamB"),
+        teamAEmblem = o.optString("teamAEmblem", ""),
+        teamBEmblem = o.optString("teamBEmblem", ""),
+        squadA = side("squadA"),
+        squadB = side("squadB"),
+        benchA = side("benchA"),
+        benchB = side("benchB"),
+        venue = o.optString("venue", "").takeUnless { it == "null" }.orEmpty(),
+        locality = o.optString("locality", "").takeUnless { it == "null" }.orEmpty(),
+        format = o.optJSONObject("format"),
+      )
+    } catch (_: Exception) {
+      null
     }
   }
 
