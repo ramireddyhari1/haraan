@@ -10,6 +10,9 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -181,6 +184,60 @@ fun UmpireSignal(ball: String, ballKey: String, modifier: Modifier = Modifier, h
                 0f to Color.Black,
                 (floorY / size.height) to Color.Black,
                 (floorY / size.height) + 0.001f to Color.Black.copy(alpha = 0.32f),
+                1f to Color.Transparent,
+            ),
+            blendMode = BlendMode.DstIn,
+        )
+        drawLine(
+            Color(0xFF0F2A5C).copy(alpha = 0.14f),
+            Offset(size.width * 0.08f, floorY), Offset(size.width * 0.92f, floorY),
+            strokeWidth = 1f * density,
+        )
+    }
+}
+
+/**
+ * The runs off an ordinary ball — 0, 1, 2, 3, 5 — in the umpire's slot, the same size as
+ * him: a big digit standing on the same floor line, with its faint reflection beneath, and
+ * rising out of the floor for each new delivery just as he does.
+ */
+@Composable
+fun RunsSignal(runs: String, ballKey: String, color: Color, modifier: Modifier = Modifier) {
+    val rise = remember { Animatable(1f) }
+    LaunchedEffect(ballKey) {
+        rise.snapTo(1f)
+        rise.animateTo(0f, spring(dampingRatio = 0.62f, stiffness = 240f))
+    }
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val digit = androidx.compose.ui.text.TextStyle(
+        color = color,
+        fontSize = 88.sp,
+        lineHeight = 88.sp,
+        fontWeight = FontWeight.Black,
+        letterSpacing = (-2).sp,
+        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+    )
+    // Offscreen, so the reflection can be faded out with a mask — as the umpire is drawn.
+    Canvas(modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; clip = true }) {
+        val floorY = size.height * 0.76f
+        val layout = measurer.measure(runs, digit, softWrap = false, maxLines = 1)
+        // Digits have no descender: the baseline IS the bottom of the glyph, so it goes on the floor.
+        val x = (size.width - layout.size.width) / 2f
+        val top = floorY - layout.firstBaseline + rise.value * layout.firstBaseline * 1.05f
+        clipRect(bottom = floorY) {
+            drawText(layout, topLeft = Offset(x, top))
+        }
+        // The reflection: the same digit flipped about the floor line.
+        clipRect(top = floorY) {
+            scale(scaleX = 1f, scaleY = -1f, pivot = Offset(size.width / 2f, floorY)) {
+                drawText(layout, topLeft = Offset(x, top))
+            }
+        }
+        drawRect(
+            Brush.verticalGradient(
+                0f to Color.Black,
+                (floorY / size.height) to Color.Black,
+                (floorY / size.height) + 0.001f to Color.Black.copy(alpha = 0.22f),
                 1f to Color.Transparent,
             ),
             blendMode = BlendMode.DstIn,

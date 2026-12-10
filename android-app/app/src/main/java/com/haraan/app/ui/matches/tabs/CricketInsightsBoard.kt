@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -93,16 +94,24 @@ internal val BoardPage = Color(0xFFF4F6F9)
 
 // ── Grammar ─────────────────────────────────────────────────────────────────
 
+/** A section's title as the profile Insights cards carry it: a short blue bar, then the name. */
 @Composable
 internal fun SectionHead(title: String, modifier: Modifier = Modifier) {
-    Text(
-        title,
-        color = Ink,
-        fontSize = 20.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.4).sp,
-        modifier = modifier.padding(top = 8.dp, bottom = 12.dp),
-    )
+    val inShell = LocalInShell.current
+    Row(
+        modifier.padding(top = if (inShell) 0.dp else 6.dp, bottom = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(3.dp).height(15.dp).clip(RoundedCornerShape(2.dp)).background(EndA))
+        Spacer(Modifier.width(9.dp))
+        Text(
+            title,
+            color = Ink,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.2).sp,
+        )
+    }
 }
 
 @Composable
@@ -111,6 +120,18 @@ internal fun BoardCard(
     padding: Dp = 16.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (LocalInShell.current) {
+        // Already inside the section's card: no second card. A list drawn edge to edge
+        // (padding 0, rows padding themselves) reaches out to the card's edges again.
+        val bleed = if (padding == 0.dp) Modifier.layout { m, c ->
+            val extra = 16.dp.roundToPx()
+            val w = c.maxWidth + extra * 2
+            val p = m.measure(c.copy(minWidth = w, maxWidth = w))
+            layout(c.maxWidth, p.height) { p.place(-extra, 0) }
+        } else Modifier
+        Column(modifier.fillMaxWidth().then(bleed), content = content)
+        return
+    }
     Column(
         modifier
             .fillMaxWidth()
@@ -196,6 +217,8 @@ internal fun PlayerDot(name: String, avatar: String?, tint: Color, size: Dp = 40
                 model = avatar,
                 contentDescription = name,
                 contentScale = ContentScale.Crop,
+                // AI portraits are head-and-shoulders: keep the face, not the chest.
+                alignment = Alignment.TopCenter,
                 modifier = Modifier.matchParentSize().clip(CircleShape),
             )
         }
@@ -206,8 +229,8 @@ private fun initials(name: String): String =
     name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.take(2)
         .joinToString("") { it.first().uppercase() }.ifBlank { "?" }
 
-private fun avatarOf(name: String, squad: List<SquadMember>): String? =
-    squad.firstOrNull { it.name.trim().equals(name.trim(), ignoreCase = true) }?.avatar
+/** The player's AI avatar first, then their photo — the face that explains the figure. */
+private fun avatarOf(name: String, squad: List<SquadMember>): String? = faceOf(name, squad)
 
 private fun sideColour(team: Int, state: MatchUiState): Color =
     if (team == 2) state.team2Color else state.team1Color
@@ -567,7 +590,7 @@ private fun StandRow(st: Stand, peak: Int, squad: List<SquadMember>, open: Boole
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                a?.let { PlayerDot(it.name, avatarOf(it.name, squad), EndA, 36.dp) }
+                a?.let { PlayerDot(it.name, avatarOf(it.name, squad), EndA, 44.dp) }
                 Spacer(Modifier.width(9.dp))
                 a?.let { ShareText(it, Alignment.Start) }
             }
@@ -589,7 +612,7 @@ private fun StandRow(st: Stand, peak: Int, squad: List<SquadMember>, open: Boole
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
                 b?.let { ShareText(it, Alignment.End) }
                 Spacer(Modifier.width(9.dp))
-                b?.let { PlayerDot(it.name, avatarOf(it.name, squad), EndB, 36.dp) }
+                b?.let { PlayerDot(it.name, avatarOf(it.name, squad), EndB, 44.dp) }
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -734,6 +757,8 @@ internal fun WicketsSection(matchId: String, cards: List<InningsCard>, state: Ma
         .toList()
         .sortedByDescending { it.second.size }
     val total = groups.sumOf { it.second.size }
+    val squad = if (card.battingTeam == 2) state.awaySquad else state.homeSquad
+    val tint = sideColour(card.battingTeam, state)
 
     SectionHead("How the wickets fell")
     if (withOuts.size > 1) {
@@ -756,13 +781,13 @@ internal fun WicketsSection(matchId: String, cards: List<InningsCard>, state: Ma
         Spacer(Modifier.height(6.dp))
         groups.forEachIndexed { i, (how, names) ->
             if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Hair))
-            HowOutRow(how, names, total)
+            HowOutRow(how, names, total, squad, tint)
         }
     }
 }
 
 @Composable
-private fun HowOutRow(how: HowOut, names: List<String>, total: Int) {
+private fun HowOutRow(how: HowOut, names: List<String>, total: Int, squad: List<SquadMember>, tint: Color) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val source = remember { MutableInteractionSource() }
@@ -788,7 +813,21 @@ private fun HowOutRow(how: HowOut, names: List<String>, total: Int) {
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(how.label, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(6.dp))
+            // Who went this way, face first: the stack says it before the names do.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                names.take(5).forEachIndexed { i, n ->
+                    Box(
+                        Modifier
+                            .offset(x = (-8 * i).dp)
+                            .border(2.dp, Color.White, CircleShape),
+                    ) { PlayerDot(n, avatarOf(n, squad), tint, 30.dp) }
+                }
+                if (names.size > 5) {
+                    Text("+${names.size - 5}", color = Muted, fontSize = 11.sp, modifier = Modifier.offset(x = (-8 * 5 + 4).dp))
+                }
+            }
+            Spacer(Modifier.height(4.dp))
             Text(
                 names.joinToString(", "),
                 color = Muted,

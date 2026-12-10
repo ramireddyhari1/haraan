@@ -178,6 +178,7 @@ class MatchDetailsViewModel : ViewModel() {
             crr = o.optString("crr"),
             rrr = "",
             status = o.optString("status"),
+            resultLabel = o.optString("inningsLabel").takeUnless { it == "null" }.orEmpty(),
             isLive = o.optBoolean("isLive", false),
             // Was never parsed, so MatchUiState.sport always fell back to "cricket" and
             // every match — football included — opened the cricket scorecard.

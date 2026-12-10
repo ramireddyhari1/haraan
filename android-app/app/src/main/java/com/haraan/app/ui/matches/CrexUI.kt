@@ -379,19 +379,31 @@ private fun HeroLastBall(state: MatchUiState) {
                 // The umpire gives the signal for the last ball; the caption under him
                 // names it, or reads the runs when there is no signal to give.
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    UmpireSignal(
-                        ball = lastBall,
-                        ballKey = ballKey,
-                        holdMs = HeroFlashMs,
-                        modifier = Modifier.size(width = 100.dp, height = 118.dp),
-                    )
                     val call = UmpireCall.of(lastBall)
+                    // No signal to give (0, 1, 2, 3, 5…): the runs stand in his place, at his size.
+                    val runs = lastBall.trim().let { if (it == "•" || it == ".") "0" else it }
+                    val plainRuns = state.thisOver.isNotEmpty() && call == UmpireCall.STAND
+                    if (plainRuns) {
+                        RunsSignal(
+                            runs = runs,
+                            ballKey = ballKey,
+                            color = HeroInk,
+                            modifier = Modifier.size(width = 100.dp, height = 118.dp),
+                        )
+                    } else {
+                        UmpireSignal(
+                            ball = lastBall,
+                            ballKey = ballKey,
+                            holdMs = HeroFlashMs,
+                            modifier = Modifier.size(width = 100.dp, height = 118.dp),
+                        )
+                    }
                     val caption = when {
                         state.thisOver.isEmpty() -> "LAST BALL"
                         call != UmpireCall.STAND -> call.caption
-                        lastBall == "•" || lastBall == "0" -> "DOT BALL"
-                        lastBall == "1" -> "1 RUN"
-                        else -> "$lastBall RUNS"
+                        runs == "0" -> "DOT BALL"
+                        runs == "1" -> "RUN"
+                        else -> "RUNS"
                     }
                     Text(
                         caption, color = HeroInk,

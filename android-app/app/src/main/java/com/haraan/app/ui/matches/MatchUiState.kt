@@ -157,6 +157,8 @@ data class MatchUiState(
     val crr: String,
     val rrr: String,
     val status: String,
+    /** The server's line for where the match stands, e.g. "Seethapuram won by 5 wickets". */
+    val resultLabel: String = "",
     val isLive: Boolean = true,
     /** Sport code, e.g. "cricket", "football", "badminton". Drives which scorer/view opens. */
     val sport: String = "cricket",

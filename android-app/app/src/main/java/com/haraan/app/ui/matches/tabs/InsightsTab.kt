@@ -164,7 +164,7 @@ private fun CricketInsightsBoard(
             .fillMaxSize()
             .background(BoardPage)
             .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
         contentPadding = PaddingValues(top = 12.dp, bottom = 40.dp),
     ) {
         if (lock != null) {
@@ -172,31 +172,37 @@ private fun CricketInsightsBoard(
                 com.haraan.app.ui.membership.InsightsLockedHeader(lock.message, lock.code)
             }
         }
+        // The match told by its players first, as the profile opens on the player.
+        if (state.inningsCards.isNotEmpty()) {
+            item(key = "story") {
+                Locked(lock) { Column(Modifier.arrive("story-$matchId")) { MatchStoryHero(state) } }
+            }
+        }
         item(key = "progress") {
-            Locked(lock) { Column(Modifier.arrive("progress-$matchId")) { MatchProgressSection(matchId, data.innings, state) } }
+            Locked(lock) { Column(Modifier.arrive("progress-$matchId")) { InsightShell { MatchProgressSection(matchId, data.innings, state) } } }
         }
         if (data.innings.any { it.partnerships.isNotEmpty() }) {
             item(key = "stands") {
-                Locked(lock) { Column(Modifier.arrive("stands-$matchId")) { PartnershipsSection(matchId, data.innings, state) } }
+                Locked(lock) { Column(Modifier.arrive("stands-$matchId")) { InsightShell { PartnershipsSection(matchId, data.innings, state) } } }
             }
         }
         item(key = "wagon") {
-            Locked(lock) { Column(Modifier.arrive("wagon-$matchId")) { WagonSection(matchId, data.innings, state) } }
+            Locked(lock) { Column(Modifier.arrive("wagon-$matchId")) { InsightShell { WagonSection(matchId, data.innings, state) } } }
         }
         // Shots: shown when a stroke has been named, or when this match's scorer is asked
         // for them — then an empty card says what will fill it.
         if (data.innings.any { it.shotTypes.isNotEmpty() } || state.shotTypes) {
             item(key = "shots") {
-                Locked(lock) { Column(Modifier.arrive("shots-$matchId")) { ShotsSection(matchId, data.innings, state) } }
+                Locked(lock) { Column(Modifier.arrive("shots-$matchId")) { InsightShell { ShotsSection(matchId, data.innings, state) } } }
             }
         }
         if (state.inningsCards.any { c -> c.batters.any { it.out } }) {
             item(key = "wickets") {
-                Locked(lock) { Column(Modifier.arrive("wickets-$matchId")) { WicketsSection(matchId, state.inningsCards, state) } }
+                Locked(lock) { Column(Modifier.arrive("wickets-$matchId")) { InsightShell { WicketsSection(matchId, state.inningsCards, state) } } }
             }
         }
         item(key = "scoring") {
-            Locked(lock) { Column(Modifier.arrive("scoring-$matchId")) { ScoringSection(matchId, data.innings, state) } }
+            Locked(lock) { Column(Modifier.arrive("scoring-$matchId")) { InsightShell { ScoringSection(matchId, data.innings, state) } } }
         }
         if (state.homeSquad.isNotEmpty() || state.awaySquad.isNotEmpty()) {
             item(key = "form") {
