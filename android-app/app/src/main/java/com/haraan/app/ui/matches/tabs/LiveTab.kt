@@ -11,6 +11,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +46,11 @@ fun LiveTab(state: MatchUiState, modifier: Modifier = Modifier, ads: List<AdItem
         verticalArrangement = Arrangement.spacedBy(14.dp),
         contentPadding = PaddingValues(vertical = 14.dp)
     ) {
+        // Realtime win % — first thing under the tabs, only when it can actually be known.
+        liveWinPct(state)?.let { pct ->
+            item { RealtimeWinBar(state, pct) }
+        }
+
         // Chase tracker — once a 2nd innings is underway, show target & required rate.
         if (state.inningsCards.size >= 2 && state.isLive) {
             item { ChaseCard(state) }
@@ -63,11 +70,6 @@ fun LiveTab(state: MatchUiState, modifier: Modifier = Modifier, ads: List<AdItem
             items(state.overLog.size) { i -> OverLogRow(state.overLog[i]) }
         } else if (state.recentOvers.isNotEmpty()) {
             item { RecentOversCard(state.recentOvers.takeLast(3)) }
-        }
-
-        // Win chance bar (only when a probability can actually be known)
-        WinProbability.estimate(state)?.let { pct ->
-            item { WinChanceCard(state, pct) }
         }
 
         // Sponsor spot — the "match_live" sponsor, else the AdMob banner (both set in /control).
@@ -394,15 +396,20 @@ private fun LiveActionCard(state: MatchUiState) {
         // Batting header
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("BATTING", color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
-            Text("R (B)", color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(64.dp))
-            Text("SR", color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text("R (B)", color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(58.dp))
+            Text("4s", color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(26.dp))
+            Text("6s", color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(26.dp))
+            Text("SR", color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.width(44.dp))
         }
         Spacer(Modifier.height(10.dp))
 
-        BatterLine(state.striker, state.strikerStats, isStriker = true, avatar = liveAvatarFor(state, state.striker))
+        // The live feed's batter line is only "runs (balls)": the boundaries come from the
+        // live innings' scorecard, replayed from the same ball log.
+        val liveCard = state.inningsCards.maxByOrNull { it.number }
+        BatterLine(state.striker, withBoundaries(state.strikerStats, liveCard, state.striker), isStriker = true, avatar = liveAvatarFor(state, state.striker))
         if (state.nonStriker.isNotBlank()) {
             Spacer(Modifier.height(10.dp))
-            BatterLine(state.nonStriker, state.nonStrikerStats, isStriker = false, avatar = liveAvatarFor(state, state.nonStriker))
+            BatterLine(state.nonStriker, withBoundaries(state.nonStrikerStats, liveCard, state.nonStriker), isStriker = false, avatar = liveAvatarFor(state, state.nonStriker))
         }
 
         // Live partnership (real values only).
@@ -411,6 +418,32 @@ private fun LiveActionCard(state: MatchUiState) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Partnership", color = CrexColors.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Text("${p.runs} (${p.balls})", color = CrexColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        // Last wicket, small: the batter's innings and the team score when they fell.
+        state.lastWicket?.takeIf { it.name.isNotBlank() }?.let { w ->
+            val fow = liveCard?.fallOfWickets?.lastOrNull { it.batter.trim().equals(w.name.trim(), ignoreCase = true) }
+                ?: liveCard?.fallOfWickets?.lastOrNull()
+            Spacer(Modifier.height(6.dp))
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Last wkt", color = CrexColors.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(color = CrexColors.TextPrimary, fontWeight = FontWeight.SemiBold)) { append(w.name) }
+                        append("  ${w.runs} (${w.balls})")
+                    },
+                    color = CrexColors.TextSecondary, fontSize = 11.sp, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (fow != null) {
+                    Text(
+                        "${fow.score}-${fow.wicketNo}" + if (fow.over.isNotBlank()) " (${fow.over})" else "",
+                        color = CrexColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    )
+                }
             }
         }
 
@@ -462,6 +495,14 @@ private fun LiveActionCard(state: MatchUiState) {
     }
 }
 
+/** [stats] with the batter's fours and sixes filled in from the live innings card, by name. */
+private fun withBoundaries(stats: BatterStats?, card: com.haraan.app.ui.matches.InningsCard?, name: String): BatterStats? {
+    val key = name.trim().trimEnd('*').trim()
+    val row = card?.batters?.lastOrNull { it.name.trim().equals(key, ignoreCase = true) } ?: return stats
+    val base = stats ?: BatterStats(row.runs, row.balls, 0, 0)
+    return base.copy(fours = maxOf(base.fours, row.fours), sixes = maxOf(base.sixes, row.sixes))
+}
+
 @Composable
 private fun BatterLine(name: String, stats: BatterStats?, isStriker: Boolean, avatar: String = "") {
     val sr = if (stats != null && stats.balls > 0) String.format("%.1f", stats.runs.toFloat() / stats.balls * 100) else "0.0"
@@ -481,46 +522,85 @@ private fun BatterLine(name: String, stats: BatterStats?, isStriker: Boolean, av
         }
         Text(
             stats?.let { "${it.runs} (${it.balls})" } ?: "0 (0)",
-            color = CrexColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(64.dp)
+            color = CrexColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(58.dp)
         )
-        Text(sr, color = CrexColors.TextSecondary, fontSize = 13.sp)
+        Text("${stats?.fours ?: 0}", color = CrexColors.TextSecondary, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(26.dp))
+        Text("${stats?.sixes ?: 0}", color = CrexColors.TextSecondary, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(26.dp))
+        Text(sr, color = CrexColors.TextSecondary, fontSize = 13.sp, maxLines = 1, softWrap = false, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.width(44.dp))
     }
 }
 
+/**
+ * Team1's win chance (0..100) for the Live tab's bar. During play it is [WinProbability];
+ * once the match is over it is simply the result (100 / 0, 50 for a tie). Null when it
+ * can't honestly be known — the first innings, a match with no result.
+ */
+private fun liveWinPct(state: MatchUiState): Int? {
+    if (state.sport != "cricket") return null
+    if (state.isLive) return WinProbability.estimate(state)
+    val cards = state.inningsCards.sortedBy { it.number }
+    if (cards.size < 2) return null
+    val first = cards.first(); val chase = cards.last()
+    if (first.battingTeam == chase.battingTeam) return null
+    val winnerTeam = when {
+        chase.runs > first.runs -> chase.battingTeam
+        chase.runs < first.runs -> first.battingTeam
+        else -> return 50
+    }
+    return if (winnerTeam == 1) 100 else 0
+}
+
+/**
+ * "DC 19% ━━━━━━━━ 81% GG": team1 on the left in coral, team2 on the right in gold, the
+ * bar split at the win chance and sliding as each ball moves it.
+ */
 @Composable
-private fun WinChanceCard(state: MatchUiState, pct: Int) {
+private fun RealtimeWinBar(state: MatchUiState, pct: Int) {
+    val left = pct.coerceIn(0, 100)
+    val right = 100 - left
+    val frac by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = left / 100f,
+        animationSpec = androidx.compose.animation.core.tween(600),
+        label = "winFrac",
+    )
+    val leftColor = Color(0xFFE2626B)
+    val rightColor = Color(0xFFD6C27F)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(CrexColors.Surface)
-            .border(1.dp, CrexColors.Border, RoundedCornerShape(16.dp))
-            .padding(16.dp)
+            .border(1.dp, CrexColors.Border, RoundedCornerShape(14.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-            Text(
-                buildAnnotatedString {
-                    val winner = if (pct >= 50) state.team1 else state.team2
-                    val shown = if (pct >= 50) pct else 100 - pct
-                    withStyle(SpanStyle(color = CrexColors.AccentBlue, fontWeight = FontWeight.Black, fontSize = 18.sp)) { append("$shown%") }
-                    withStyle(SpanStyle(color = CrexColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)) { append("  $winner Win Chance") }
-                },
-                modifier = Modifier.weight(1f)
-            )
-            Text("After ${state.overs} ov", color = CrexColors.TextMuted, fontSize = 11.sp)
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(state.team1, color = CrexColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Icon(
+                    androidx.compose.material.icons.Icons.Outlined.Info, contentDescription = null,
+                    tint = CrexColors.TextMuted, modifier = Modifier.size(13.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(if (state.isLive) "Realtime Win %" else "Win %", color = CrexColors.TextMuted, fontSize = 12.sp)
+            }
+            Text(state.team2, color = CrexColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f))
         }
-        Spacer(Modifier.height(12.dp))
-        Box(
-            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(CrexColors.NormalBall)
-        ) {
-            val favoredFrac = maxOf(pct, 100 - pct) / 100f
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(favoredFrac)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Brush.horizontalGradient(listOf(CrexColors.AccentBlue, Color(0xFF1D4ED8))))
-            )
+        Spacer(Modifier.height(4.dp))
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("$left%", color = Color(0xFF7A2E34), fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.width(52.dp))
+            Row(
+                modifier = Modifier.weight(1f).height(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (frac > 0.005f) Box(Modifier.weight(frac).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(leftColor))
+                if (frac < 0.995f) Box(Modifier.weight(1f - frac).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(rightColor))
+            }
+            Text("$right%", color = Color(0xFF5C4F1E), fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.width(52.dp))
         }
     }
 }
