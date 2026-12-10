@@ -2289,23 +2289,16 @@ private fun GameHubTabScreen(
       remoteBlocks.isNotEmpty()
     val orderedBlocks: List<com.haraan.app.data.HomeBlock> =
       (if (useRemoteLayout) remoteBlocks
-      else listOf("actionboard", "leaderboard", "sports_chips", "venues", "top_players")
+      else listOf("actionboard", "leaderboard", "sports_chips", "venues")
         .map { com.haraan.app.data.HomeBlock(id = it, type = it, title = null) })
         // The "For You" curated rail was cut — it duplicated the Events "For You" and added
         // clutter without pulling its weight on GameHub. Drop any for_you feed_section from
         // either the remote or built-in layout so it never renders here.
         .filterNot { it.type == "feed_section" && (it.config["section"] ?: "for_you") == "for_you" }
-        // The sponsored ad strip is retired on GameHub — the slot carries real ranked
-        // players from the viewer's own district instead. Swapped IN PLACE rather than
-        // dropped, so the section keeps whatever position /control gave the ad strip.
-        .map { if (it.type == "ad_strip") it.copy(type = "top_players", title = null) else it }
-        // A remote layout that never had an ad_strip would otherwise lose the section
-        // entirely. Append it — it self-hides when there's no ranked player to show,
-        // so an appended block costs nothing when the board is empty.
-        .let { blocks ->
-          if (blocks.any { it.type == "top_players" }) blocks
-          else blocks + com.haraan.app.data.HomeBlock(id = "top_players", type = "top_players", title = null)
-        }
+        // The ranked-players cards were taken off Pulse (12-11): they crowded the page's
+        // sign-off. The retired ad strip goes with them, and a /control layout that still
+        // lists either is ignored. Top players stay on the leaderboard and the ActionBoard.
+        .filterNot { it.type == "top_players" || it.type == "ad_strip" }
         // "Games looking for players" no longer lives on Pulse — the venue list runs straight
         // into "All Venues". A /control layout saved while it existed may still carry the block;
         // drop it so it can never reappear between the venue sections. (Open games are still on
@@ -2652,7 +2645,9 @@ private fun GameHubTabScreen(
 
     // The page signs off like the website and the ActionBoard do.
     item(key = "pulse-made-with-love") {
-      Box(Modifier.overlapAbove(28.dp).padding(horizontal = 16.dp)) { MadeWithLoveMark(topPadding = 0.dp) }
+      // Its own breathing room under the venue cards (it used to tuck under the ranked
+      // players section, which has left Pulse).
+      Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp)) { MadeWithLoveMark(topPadding = 0.dp) }
     }
     item {
       Spacer(modifier = Modifier.height(16.dp))
