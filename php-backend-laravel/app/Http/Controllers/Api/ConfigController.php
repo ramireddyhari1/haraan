@@ -59,6 +59,9 @@ final class ConfigController extends Controller
             ],
             // /control → Marketing → Ad networks: the AdMob units for the ActionBoard. A spot is
             // null when it must stay empty (switched off, no unit, or the member's plan has no ads).
+            // True when the viewer's plan hides ads (/control → plans → ads.hidden). The app
+            // drops ad-shaped strips for them altogether instead of filling them with house slides.
+            'ad_free' => app(MemberEntitlements::class)->allows($user, MemberFeature::ADS_HIDDEN),
             'ads' => NetworkAds::appConfig($user),
             // /control → Finance → Membership settings: the plan banner at the top of the
             // Actionboard. Null for anyone already on a paid plan, or when it is switched off.

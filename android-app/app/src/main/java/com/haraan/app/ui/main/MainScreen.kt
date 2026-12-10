@@ -2458,27 +2458,32 @@ private fun GameHubTabScreen(
     // the venue + ActionBoard filtering is unchanged.
     // Scrolling banner strip, directly above the sport filters. /control banners win; with
     // none set it falls back to house banners built from real data on this screen.
-    item(key = "pulse-banners") {
-      val minPrice = allVenueItems.filter { it.bookable && it.price > 0 }.minOfOrNull { it.price }
+    // An ad-free plan gets no strip at all: with no ad allowed there, anything in its place
+    // reads as a promo they paid to be rid of.
+    if (!com.haraan.app.data.RemoteConfigStore.config.adFree) item(key = "pulse-banners") {
       val bannerPlace = (locationState as? com.haraan.app.data.LocationState.Resolved)
         ?.let { r -> r.area.split(' ').filterNot { '+' in it }.joinToString(" ").trim().ifBlank { r.city } }
         .orEmpty()
-      val firstLive = liveMatches.firstOrNull()
+      // With no paid banner running, the strip shows real places, never a made-up promo:
+      // the nearest bookable venues with their own photo, sport, distance and price. (The live
+      // match already has the ActionBoard card right above, so it is not repeated here.)
       val slides: List<PulseBannerSlide> = if (pulseBanners.isNotEmpty()) pulseBanners.map { PulseBannerSlide.Remote(it) }
-        else buildList<PulseBannerSlide> {
-          if (firstLive != null) add(PulseBannerSlide.House(
-            kicker = if (liveMatches.size == 1) "Live now" else "${liveMatches.size} live now",
-            title = "${firstLive.team1} vs ${firstLive.team2}",
-            subtitle = "Follow it ball by ball on ActionBoard",
-            onClick = onActionBoardClick,
-          ))
-          if (minPrice != null) add(PulseBannerSlide.House(
-            kicker = if (bannerPlace.isNotBlank()) "Near $bannerPlace" else "Near you",
-            title = "Book a court or turf",
-            subtitle = "Slots from ₹$minPrice/hr · pay online, play today",
-            onClick = { showAllVenues = true },
-          ))
-        }
+        else filteredVenues
+          .filter { it.bookable && it.price > 0 && it.imageUrl.isNotBlank() }
+          .distinctBy { it.id }
+          .take(3)
+          .map { v ->
+            PulseBannerSlide.Venue(
+              place = bannerPlace,
+              name = v.title,
+              photo = v.imageUrl,
+              sport = sportDisplayName(v.sports.firstOrNull() ?: v.category),
+              distance = v.distance,
+              price = v.price,
+              rating = v.rating,
+              onClick = { openVenue(v) },
+            )
+          }
       PulseBannerStrip(
         slides = slides,
         // Google fills the strip only when /control has no Haraan banner running.
@@ -4046,6 +4051,11 @@ private sealed interface PulseBannerSlide {
   data class Remote(val ad: com.haraan.app.data.AdItem) : PulseBannerSlide
   /** Haraan's own banner, written from real data on the screen (live match, venue prices). */
   data class House(val kicker: String, val title: String, val subtitle: String, val onClick: () -> Unit) : PulseBannerSlide
+  /** A real bookable venue near the user — its own photo and facts, opened on tap. */
+  data class Venue(
+    val place: String, val name: String, val photo: String, val sport: String,
+    val distance: String, val price: Int, val rating: String, val onClick: () -> Unit,
+  ) : PulseBannerSlide
 }
 
 private const val PULSE_BANNER_HEIGHT = 84
@@ -4098,12 +4108,17 @@ private fun PulseBannerPager(slides: List<PulseBannerSlide>, shape: androidx.com
   }
   Box(Modifier.fillMaxSize()) {
     HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), pageSpacing = 10.dp) { page ->
-      PulseBannerPage(slides[page % n], shape)
+      when (val s = slides[page % n]) {
+        is PulseBannerSlide.Venue -> PulseVenueSlide(s, shape)
+        else -> PulseBannerPage(s, shape)
+      }
     }
     if (n > 1) {
+      val onLight = slides.first() is PulseBannerSlide.Venue
       // Page marks: the current one stretches into a short bar, like a story strip.
       Row(
-        modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 9.dp),
+        modifier = Modifier.align(Alignment.BottomStart)
+          .padding(start = if (onLight) (VENUE_PHOTO_W + 12).dp else 16.dp, bottom = 9.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
       ) {
         val current = pager.currentPage % n
@@ -4113,7 +4128,10 @@ private fun PulseBannerPager(slides: List<PulseBannerSlide>, shape: androidx.com
             Modifier
               .size(width = w, height = 4.dp)
               .clip(CircleShape)
-              .background(Color.White.copy(alpha = if (i == current) 0.95f else 0.45f))
+              .background(
+                if (onLight) PulseGreen.copy(alpha = if (i == current) 0.9f else 0.22f)
+                else Color.White.copy(alpha = if (i == current) 0.95f else 0.45f)
+              )
           )
         }
       }
@@ -4146,6 +4164,7 @@ private fun PulseBannerPage(slide: PulseBannerSlide, shape: androidx.compose.ui.
     is PulseBannerSlide.House -> {
       kicker = slide.kicker; title = slide.title; subtitle = slide.subtitle; image = null; onClick = slide.onClick
     }
+    is PulseBannerSlide.Venue -> { PulseVenueSlide(slide, shape); return }
   }
   val haraanMark = painterResource(id = com.haraan.app.R.drawable.ic_haraan_ribbon_mark)
   Box(
@@ -4229,6 +4248,73 @@ private fun PulseBannerPage(slide: PulseBannerSlide, shape: androidx.compose.ui.
         tint = PulseGreen,
         modifier = Modifier.size(18.dp),
       )
+    }
+  }
+}
+
+private const val VENUE_PHOTO_W = 92
+
+/**
+ * A real venue in the strip: its own photo on the left, then what a player decides on —
+ * name, sport, how far, what an hour costs — and a plain Book button. Drawn like the venue
+ * cards below it, so it reads as a place you can go to, not as an advert.
+ */
+@Composable
+private fun PulseVenueSlide(slide: PulseBannerSlide.Venue, shape: androidx.compose.ui.graphics.Shape) {
+  Row(
+    modifier = Modifier
+      .fillMaxSize()
+      .clip(shape)
+      .background(Color.White)
+      .border(1.dp, Color(0xFFE3E8EF), shape)
+      .clickable(onClick = slide.onClick),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    AsyncImage(
+      model = slide.photo,
+      contentDescription = slide.name,
+      contentScale = ContentScale.Crop,
+      modifier = Modifier.width(VENUE_PHOTO_W.dp).fillMaxHeight().background(Color(0xFFEEF2F6)),
+    )
+    Column(
+      Modifier.weight(1f).padding(start = 12.dp, end = 8.dp, bottom = 8.dp),
+    ) {
+      val near = listOfNotNull(
+        slide.place.takeIf { it.isNotBlank() }?.let { "Near $it" } ?: "Near you",
+        slide.distance.takeIf { it.isNotBlank() },
+      ).joinToString(" · ")
+      Text(
+        near.uppercase(),
+        color = PulseGreen, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp,
+        maxLines = 1, overflow = TextOverflow.Ellipsis,
+      )
+      Text(
+        slide.name,
+        color = HaraanColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold, lineHeight = 19.sp,
+        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp),
+      )
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        val r = slide.rating.toDoubleOrNull()?.takeIf { it > 0 }
+        if (r != null) {
+          Icon(Icons.Filled.Star, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(12.dp))
+          Text(
+            " ${"%.1f".format(r)} · ", color = HaraanColors.TextSecondary, fontSize = 12.sp,
+          )
+        }
+        Text(
+          "${slide.sport} · ₹${slide.price}/hr",
+          color = HaraanColors.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+      }
+    }
+    Box(
+      Modifier
+        .padding(end = 12.dp)
+        .clip(RoundedCornerShape(10.dp))
+        .background(PulseGreenTint)
+        .padding(horizontal = 14.dp, vertical = 8.dp),
+    ) {
+      Text("Book", color = PulseGreenInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
     }
   }
 }

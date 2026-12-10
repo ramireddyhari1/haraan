@@ -102,6 +102,8 @@ data class RemoteConfig(
     val ads: NetworkAdsConfig = NetworkAdsConfig(),
     val maintenance: MaintenanceConfig = MaintenanceConfig(),
     val membershipPromo: MembershipPromoConfig? = null,
+    /** The viewer's plan hides ads (plan feature `ads.hidden`): ad-shaped strips are left out. */
+    val adFree: Boolean = false,
     /** /control → Platform → Launch splash, as sent. Saved on the phone for the NEXT launch. */
     val splashJson: String? = null,
 )
@@ -193,6 +195,7 @@ class RemoteConfigRepository(private val baseUrl: String = ApiConfig.BASE_URL) {
                     message = mtStr("message"),
                 ),
                 splashJson = root.optJSONObject("splash")?.toString(),
+                adFree = root.optBoolean("ad_free", false),
                 membershipPromo = root.optJSONObject("membership_promo")?.let { p ->
                     fun pStr(k: String) = p.optString(k).takeIf { it.isNotBlank() && it != "null" }
                     val code = pStr("plan_code")
