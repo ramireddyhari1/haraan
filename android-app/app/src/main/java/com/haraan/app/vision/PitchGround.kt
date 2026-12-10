@@ -141,6 +141,16 @@ class PitchGround private constructor(
     /** How high the lens is above the ground, metres — measured or assumed, see [heightMeasured]. */
     val heightM: Double get() = cameraHeightM
 
+    /** How far the camera looks down, degrees, as this ground has it. Debug readout. */
+    val tiltDeg: Double get() = Math.toDegrees(pitchRad)
+
+    /** The camera's roll, degrees, as this ground has it. Debug readout. */
+    val rollDeg: Double get() = Math.toDegrees(rollRad)
+
+    /** Which solve made this ground (set by [best]): for the camera screen's debug readout. */
+    var via: String = ""
+        private set
+
     /**
      * Where a point on the ground lands in the upright frame, in PIXELS, or null when it is
      * behind the camera.
@@ -642,14 +652,17 @@ class PitchGround private constructor(
         ): PitchGround? {
             // The pitch's own length with gravity's tilt beats everything: no width in it at all.
             if (bowlersEnd != null && tilt != null) {
-                fromTwoWicketsAndTilt(lock, camera, widthPx, heightPx, bowlersEnd, tilt)?.let { return it }
+                fromTwoWicketsAndTilt(lock, camera, widthPx, heightPx, bowlersEnd, tilt)?.let { return it.also { g -> g.via = "gravity + both sets" } }
             }
             // The pitch's own length beats both gravity and a guess, when it can be seen.
-            bowlersEnd?.let { fromTwoWickets(lock, camera, widthPx, heightPx, it) }?.let { return it }
-            val g = tilt?.let { fromWicketAndTilt(lock, camera, widthPx, heightPx, it) }
+            bowlersEnd?.let { fromTwoWickets(lock, camera, widthPx, heightPx, it) }?.let { return it.also { g -> g.via = "both sets, no gravity" } }
+            val fromTilt = tilt?.let { fromWicketAndTilt(lock, camera, widthPx, heightPx, it) }
+            val g = fromTilt
                 ?: fromWicket(lock, camera, widthPx, heightPx)
                 ?: return null
-            return bowlersEnd?.let { g.aimedAt(it.base.x * widthPx to it.base.y * heightPx) } ?: g
+            val base = if (fromTilt != null) "gravity + far set" else "far set, height guessed"
+            val aimed = bowlersEnd?.let { g.aimedAt(it.base.x * widthPx to it.base.y * heightPx) }
+            return (aimed ?: g).also { it.via = if (aimed != null) "$base, aimed at near" else if (bowlersEnd != null) "$base, near set ignored" else base }
         }
 
         private class Solved(val pitch: Double, val sX: Double, val sY: Double, val perspectiveSlope: Double)

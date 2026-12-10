@@ -98,6 +98,11 @@ object DeviceTilt {
         }
     }
 
+    /** The smoothed attitude right now, steady or not, and the shake (m/s²): debug readout only. */
+    fun debugNow(): Pair<Reading?, Double>? = synchronized(lock) {
+        if (samples == 0) null else reading(sx, sy, sz) to wobble
+    }
+
     private var lastSteady: Reading? = null
     private var lastSteadyMs = 0L
 

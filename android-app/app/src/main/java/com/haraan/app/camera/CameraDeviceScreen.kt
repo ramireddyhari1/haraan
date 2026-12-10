@@ -2404,6 +2404,45 @@ private fun CameraMode(
                 )
             }
         }
+        // Off unless switched on in haraan://vision-check; read when the screen opens.
+        val groundReadoutOn = remember { com.haraan.app.vision.GroundReadout.isOn(ctx) }
+        if (groundReadoutOn && granted && !setupAligning && !adjusting) {
+            /*
+             * GROUND READOUT (debug builds). Field test 2026-12-10: the creases leaned ~4° on a
+             * level phone and the bowler's crease sat a metre in front of the real stumps, and a
+             * screen recording could not say why. This names the solve the guide was drawn from,
+             * the tilt/roll it used against what gravity says now, and where each foot came from.
+             */
+            var groundReadout by remember { mutableStateOf("") }
+            LaunchedEffect(Unit) {
+                while (true) {
+                    groundReadout = groundDebugText(
+                        lock = wicketLock?.let { drawingLock(it, steadyDrawLock) },
+                        camera = cameraIntrinsics,
+                        frameW = uprightWidthPx,
+                        aspect = uprightAspect,
+                        near = bowlersEndBase,
+                        nearHand = bowlersEndHandPlaced,
+                        nearPinned = bowlersEndPinned,
+                    )
+                    delay(400)
+                }
+            }
+            if (groundReadout.isNotEmpty()) {
+                Text(
+                    groundReadout,
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 6.dp)
+                        .background(Color.Black.copy(alpha = 0.6f), androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                )
+            }
+        }
 
         /*
          * PLACING THE WICKET BY HAND.
@@ -2942,6 +2981,31 @@ private fun CameraMode(
                         .displayCutoutPadding()
                         .padding(start = 14.dp, top = if (landscape) 62.dp else 108.dp),
                 )
+            }
+
+            /*
+             * ZOOM, ON THE CAMERA ITSELF (user, 2026-12-10: "1x 2x zoom missing"). It lived only
+             * inside Setup. Top right, level with the last ball's panel, as Setup has it; hidden
+             * while filming, since a zoom mid-ball would move every point of the flight. Zooming
+             * moves the stumps in the picture, so with stumps already placed it reopens Setup to
+             * put them back on the real ones.
+             */
+            if (granted && !recording && !adjusting && !setupAligning && zoom.max > 1.05f) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .displayCutoutPadding()
+                        .padding(end = 14.dp, top = if (landscape) 62.dp else 108.dp),
+                ) {
+                    ZoomPill(zoom.ratio, zoom.max) { stop ->
+                        if (kotlin.math.abs(stop - zoom.ratio) < 0.01f) return@ZoomPill
+                        zoom.set(stop)
+                        val placed = bowlersEndPinned ||
+                            wicketTracker.lock()?.source == com.haraan.app.vision.WicketLockSource.MANUAL
+                        if (placed) setupAligning = true
+                    }
+                }
             }
 
             // ── The tools, in one bar across the bottom with the shutter in its middle ──
@@ -6193,6 +6257,48 @@ private fun drawingLock(
     val span = steady.anchor.span(1f).toDouble().coerceAtLeast(1e-4)
     val off = kotlin.math.hypot(live.anchor.base.x - steady.anchor.base.x, live.anchor.base.y - steady.anchor.base.y)
     return if (off > span * DRAW_STEADY_MAX_SPANS) live else live.copy(anchor = steady.anchor)
+}
+
+/** The debug ground readout's lines: see the camera screen's GROUND READOUT. */
+private fun groundDebugText(
+    lock: com.haraan.app.vision.WicketLock?,
+    camera: com.haraan.app.vision.CameraIntrinsics?,
+    frameW: Int,
+    aspect: Float,
+    near: com.haraan.app.vision.BowlersEnd?,
+    nearHand: Boolean,
+    nearPinned: Boolean,
+): String {
+    fun f1(v: Double) = String.format(java.util.Locale.US, "%.1f", v)
+    fun f3(v: Double) = String.format(java.util.Locale.US, "%.3f", v)
+    val lines = mutableListOf<String>()
+    val now = com.haraan.app.vision.DeviceTilt.debugNow()
+    val held = com.haraan.app.vision.DeviceTilt.held()
+    lines += "GRAVITY now " + (now?.first?.let { "tilt ${f1(Math.toDegrees(it.pitchRad))} roll ${f1(Math.toDegrees(it.rollRad))}" } ?: "-") +
+        (now?.let { " shake ${f3(it.second.takeIf { w -> w < 1e9 } ?: -1.0)}" } ?: "")
+    lines += "GRAVITY used " + (held?.let { "tilt ${f1(Math.toDegrees(it.pitchRad))} roll ${f1(Math.toDegrees(it.rollRad))}" } ?: "none")
+    lines += "LENS " + (camera?.let { "f ${f3(it.focalFw)}${if (it.assumed) " (guessed)" else ""}" } ?: "none")
+    if (lock == null) {
+        lines += "FAR set: none"
+    } else {
+        val b = lock.anchor.base
+        lines += "FAR ${lock.source.name.lowercase()} ${lock.kind.name.lowercase()} foot x${f3(b.x)} y${f3(b.y)}"
+    }
+    lines += "NEAR " + (near?.let {
+        (if (nearHand) "hand/box" else "detected") + (if (nearPinned) " pinned" else "") +
+            " foot x${f3(it.base.x)} y${f3(it.base.y)}"
+    } ?: "none")
+    val fh = if (frameW > 0 && aspect > 0f) (frameW / aspect).toInt() else 0
+    val g = if (lock != null && camera != null && fh > 0) com.haraan.app.vision.PitchGround.best(lock, camera, frameW, fh, bowlersEnd = near) else null
+    if (g == null) {
+        lines += "GROUND none"
+    } else {
+        lines += "GROUND ${g.via}"
+        lines += "  tilt ${f1(g.tiltDeg)} roll ${f1(g.rollDeg)} h ${f1(g.heightM)}m${if (g.heightMeasured) "" else " (guess)"}"
+        lines += "  far ${f1(g.stumpsDistanceM)}m" + (near?.let { n -> g.lengthTo(n.base.x * frameW to n.base.y * fh)?.let { " pitch ${f1(it)}m" } } ?: "") +
+            " set ${f1(com.haraan.app.vision.PitchGround.pitchLengthM)}m"
+    }
+    return lines.joinToString("\n")
 }
 
 /** How far (in the stumps' own widths) the live lock may sit from the steady one and still be drawn there. */

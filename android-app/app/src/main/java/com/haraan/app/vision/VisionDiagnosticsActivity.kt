@@ -65,10 +65,19 @@ class VisionDiagnosticsActivity : ComponentActivity() {
         val report = runDiagnostics() + ("Ball detector v1" to BallCheck.selfTest(this))
         setContent {
             var aiOn by remember { mutableStateOf(BallCheck.isOn(this)) }
-            DiagnosticsScreen(report, aiOn) { on ->
-                BallCheck.setOn(this, on)
-                aiOn = BallCheck.isOn(this) && BallCheck.installed != null
-            }
+            var readoutOn by remember { mutableStateOf(GroundReadout.isOn(this)) }
+            DiagnosticsScreen(
+                report, aiOn,
+                onAi = { on ->
+                    BallCheck.setOn(this, on)
+                    aiOn = BallCheck.isOn(this) && BallCheck.installed != null
+                },
+                readoutOn = readoutOn,
+                onReadout = { on ->
+                    GroundReadout.setOn(this, on)
+                    readoutOn = GroundReadout.isOn(this)
+                },
+            )
         }
     }
 
@@ -239,7 +248,13 @@ class VisionDiagnosticsActivity : ComponentActivity() {
 }
 
 @Composable
-private fun DiagnosticsScreen(report: List<Pair<String, String>>, aiOn: Boolean, onAi: (Boolean) -> Unit) {
+private fun DiagnosticsScreen(
+    report: List<Pair<String, String>>,
+    aiOn: Boolean,
+    onAi: (Boolean) -> Unit,
+    readoutOn: Boolean,
+    onReadout: (Boolean) -> Unit,
+) {
     Column(
         Modifier
             .fillMaxSize()
@@ -275,6 +290,18 @@ private fun DiagnosticsScreen(report: List<Pair<String, String>>, aiOn: Boolean,
             }
             Switch(checked = aiOn, onCheckedChange = onAi)
         }
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Ground readout", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "Shows on the camera screen which way the pitch was solved: gravity tilt and roll, lens, " +
+                        "where each set of stumps' foot is, the camera height. Off by default.",
+                    color = Color.White.copy(alpha = 0.5f),
+                    fontSize = 11.sp,
+                )
+            }
+            Switch(checked = readoutOn, onCheckedChange = onReadout)
+        }
         Spacer(Modifier.height(12.dp))
 
         report.forEach { (label, value) ->
@@ -299,5 +326,22 @@ private fun DiagnosticsScreen(report: List<Pair<String, String>>, aiOn: Boolean,
                 )
             }
         }
+    }
+}
+
+/**
+ * The camera screen's ground readout (debug builds, haraan://vision-check), off by default so
+ * the camera looks as users see it; turned on only to diagnose where the pitch was drawn.
+ */
+object GroundReadout {
+    private const val PREFS = "vision_debug"
+    private const val KEY_ON = "ground_readout"
+
+    fun isOn(context: android.content.Context): Boolean =
+        BuildConfig.DEBUG && context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getBoolean(KEY_ON, false)
+
+    fun setOn(context: android.content.Context, on: Boolean) {
+        if (!BuildConfig.DEBUG) return
+        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit().putBoolean(KEY_ON, on).apply()
     }
 }

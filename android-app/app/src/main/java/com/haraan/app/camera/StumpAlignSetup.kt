@@ -2,6 +2,10 @@ package com.haraan.app.camera
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -413,39 +417,77 @@ internal fun StumpAlignSetup(
  * while a pinch is between stops ("1.6×").
  */
 @Composable
-private fun ZoomPill(zoom: Float, maxZoom: Float, onZoom: (Float) -> Unit) {
+internal fun ZoomPill(zoom: Float, maxZoom: Float, onZoom: (Float) -> Unit) {
     val stops = listOf(1f, 2f, 3f, 4f).filter { it <= maxZoom + 0.01f }
     val current = stops.lastOrNull { it <= zoom + 0.05f } ?: 1f
-    Row(
+    val index = stops.indexOf(current).coerceAtLeast(0)
+    val view = androidx.compose.ui.platform.LocalView.current
+    val stop = 40.dp
+    val gap = 2.dp
+    val pad = 3.dp
+    val shape = RoundedCornerShape(999.dp)
+    // The lit disc slides to the chosen stop, as a phone's own camera does, rather than blinking.
+    val litX by androidx.compose.animation.core.animateDpAsState(
+        (stop + gap) * index,
+        androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 520f),
+        label = "zoomLit",
+    )
+    Box(
         Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(Color(0x990A1120))
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .clip(shape)
+            .background(Color(0xB3070B14))
+            .border(1.dp, Color.White.copy(alpha = 0.10f), shape)
+            .padding(pad),
     ) {
-        for (stop in stops) {
-            val on = stop == current
-            val label = if (on) {
-                val shown = (Math.round(zoom * 10f) / 10f)
-                if (kotlin.math.abs(shown - Math.round(shown)) < 0.05f) "${Math.round(shown)}×" else "$shown×"
-            } else {
-                "${stop.toInt()}"
-            }
-            Box(
-                Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(if (on) Color.White.copy(alpha = 0.16f) else Color.Transparent)
-                    .clickable { onZoom(stop) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label,
-                    color = if (on) Color.White else Color.White.copy(alpha = 0.7f),
-                    fontSize = if (on) 12.sp else 11.sp,
-                    fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+        Box(
+            Modifier
+                .offset(x = litX)
+                .size(stop)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.18f))
+                .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
+            for (s in stops) {
+                val on = s == current
+                val label = if (on) {
+                    val shown = Math.round(zoom * 10f) / 10f
+                    if (kotlin.math.abs(shown - Math.round(shown)) < 0.05f) "${Math.round(shown)}×" else "$shown×"
+                } else {
+                    "${s.toInt()}"
+                }
+                val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                val pressed by press.collectIsPressedAsState()
+                val scale by androidx.compose.animation.core.animateFloatAsState(
+                    if (pressed) 0.86f else 1f,
+                    androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 800f),
+                    label = "zoomPress",
                 )
+                val textSize by androidx.compose.animation.core.animateFloatAsState(
+                    if (on) 13f else 11.5f,
+                    androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 600f),
+                    label = "zoomText",
+                )
+                Box(
+                    Modifier
+                        .size(stop)
+                        .graphicsLayer { scaleX = scale; scaleY = scale }
+                        .clip(CircleShape)
+                        .clickable(interactionSource = press, indication = null) {
+                            if (!on || kotlin.math.abs(zoom - s) > 0.05f) {
+                                view.performHapticFeedback(com.haraan.app.ui.Feel.SELECT)
+                                onZoom(s)
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        color = if (on) Color.White else Color.White.copy(alpha = 0.62f),
+                        fontSize = textSize.sp,
+                        fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold,
+                    )
+                }
             }
         }
     }
