@@ -736,6 +736,14 @@ class LiveMatchController extends Controller
             'commentary' => $commentary,
             // Impact ranking (MVP tab) derived from the same replayed cards.
             'mvp' => $this->buildMvp($match, $cards, $viewer),
+            // Which side won: 1 = team1/home, 2 = team2/away, 0 = live, tied or unknown.
+            // Same reading the XP ledger uses, so the MVP tab's Player of the Match always
+            // comes from the side the ledger paid the win to.
+            'winnerTeam' => match (\App\Services\Stats\MatchPlayerStatsCalculator::resultFor($match)) {
+                'home' => 1,
+                'away' => 2,
+                default => 0,
+            },
             // Current partnership + last wicket, derived from the live innings — real
             // values (no "0(0)" / "N/A" placeholders) or null when there's nothing yet.
             'partnership' => $partnership,

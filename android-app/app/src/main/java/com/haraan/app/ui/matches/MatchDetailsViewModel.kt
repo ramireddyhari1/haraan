@@ -160,6 +160,26 @@ class MatchDetailsViewModel : ViewModel() {
         return runCatching { parse(json) }.getOrNull()
     }
 
+    /**
+     * Older servers don't send `winnerTeam`; read it from the cricket result line
+     * ("KDW won by 3 wickets" / "KDW won · ended early"), the same way the server does.
+     */
+    private fun winnerFromStatus(o: JSONObject): Int {
+        if (o.optBoolean("isLive", false)) return 0
+        // The detail payload carries the result line in `inningsLabel`; `status` there is the score.
+        val re = Regex("^(.*?) won(?: by | · )")
+        val m = listOf("inningsLabel", "status").firstNotNullOfOrNull { k ->
+            re.find(o.optString(k).trim().lowercase())
+        } ?: return 0
+        val who = m.groupValues[1].trim()
+        fun named(vararg keys: String) = keys.any { o.optString(it).trim().lowercase().let { n -> n.isNotEmpty() && n == who } }
+        return when {
+            named("team1Full", "team1") -> 1
+            named("team2Full", "team2") -> 2
+            else -> 0
+        }
+    }
+
     /** Map the flat detail JSON from /api/live-matches/{id|code} onto [MatchUiState]. */
     private fun parse(body: String): MatchUiState {
         val o = JSONObject(body)
@@ -180,6 +200,7 @@ class MatchDetailsViewModel : ViewModel() {
             status = o.optString("status"),
             resultLabel = o.optString("inningsLabel").takeUnless { it == "null" }.orEmpty(),
             isLive = o.optBoolean("isLive", false),
+            winnerTeam = o.optInt("winnerTeam", -1).takeIf { it >= 0 } ?: winnerFromStatus(o),
             // Was never parsed, so MatchUiState.sport always fell back to "cricket" and
             // every match — football included — opened the cricket scorecard.
             sport = o.optString("sport", "cricket").ifBlank { "cricket" },

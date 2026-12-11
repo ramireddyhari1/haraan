@@ -12,6 +12,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.res.painterResource
+import androidx.compose.material.icons.automirrored.outlined.Reply
+import androidx.compose.ui.graphics.graphicsLayer
 import com.haraan.app.R
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -75,7 +77,7 @@ import kotlin.math.roundToInt
  *    silhouette, and never the team crest standing in for a person.
  */
 @Composable
-fun MvpTab(state: MatchUiState, modifier: Modifier = Modifier) {
+fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modifier) {
     val players = state.mvp
 
     if (players.isEmpty()) {
@@ -84,6 +86,10 @@ fun MvpTab(state: MatchUiState, modifier: Modifier = Modifier) {
     }
 
     val leader = players.first()
+    // The award being shared, if the sheet is open.
+    var sharing by remember { mutableStateOf<AwardShare?>(null) }
+    sharing?.let { AwardShareSheet(state, matchId, it, onDismiss = { sharing = null }) }
+    val sharer: (String, MvpPlayer) -> Unit = { award, p -> sharing = AwardShare(award, p) }
     val topPoints = leader.points.coerceAtLeast(1)
     val chasing = players.drop(1)
 
@@ -93,7 +99,7 @@ fun MvpTab(state: MatchUiState, modifier: Modifier = Modifier) {
             .background(CrexColors.Background)
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
-        contentPadding = PaddingValues(top = 14.dp, bottom = 28.dp)
+        contentPadding = PaddingValues(top = 14.dp, bottom = 110.dp) // clears the floating "Your match rewards" pill
     ) {
         // ── The awards ──
         //
@@ -105,34 +111,62 @@ fun MvpTab(state: MatchUiState, modifier: Modifier = Modifier) {
         val bestBowl = players.filter { it.didBowl }.maxByOrNull { it.bowlPoints }
             ?.takeIf { it.bowlPoints > 0 }
 
+        // Player of the match goes to the WINNING side — the best player on a side that
+        // lost is honoured below as the Lone Warrior instead. Live, tied or unknown result:
+        // the overall leader, because there is no winner to pick from yet.
+        val winner = if (state.isLive) 0 else state.winnerTeam
+        val potm = if (winner == 0) leader
+            else players.filter { it.team == winner }.maxByOrNull { it.points } ?: leader
+        val warrior = if (winner == 0) null
+            else players.filter { it.team != winner && it.points > 0 }.maxByOrNull { it.points }
+        val share: (String, MvpPlayer) -> Unit = { award, p -> sharer(award, p) }
+
         item(key = "heroes-label") {
             SectionLabel(if (state.isLive) "LEADING THE MATCH" else "HEROES OF THE MATCH")
         }
         item(key = "hero") {
             MvpHero(
                 state = state,
-                p = leader,
+                p = potm,
                 live = state.isLive,
+                onShare = { share(if (state.isLive) "Leading the match" else "Player of the match", potm) },
                 // When the best batter or bowler IS the player of the match, say so on
                 // their one card rather than printing the same face again further down.
                 // The obvious version of this screen shows a matchwinning all-rounder
                 // three times over and calls it three awards.
                 alsoBest = listOfNotNull(
-                    "batter".takeIf { bestBat?.name == leader.name },
-                    "bowler".takeIf { bestBowl?.name == leader.name },
+                    "batter".takeIf { bestBat?.name == potm.name },
+                    "bowler".takeIf { bestBowl?.name == potm.name },
                 ),
             )
         }
 
-        if (bestBat != null && bestBat.name != leader.name) {
-            item(key = "award-bat") { AwardCard(state, bestBat, Award.BATTER, players) }
+        // An award the Lone Warrior also won folds onto their card, like the hero's does.
+        if (bestBat != null && bestBat.name != potm.name && bestBat.name != warrior?.name) {
+            item(key = "award-bat") {
+                AwardCard(state, bestBat, Award.BATTER, players, onShare = { share("Best batter", bestBat) })
+            }
         }
-        if (bestBowl != null && bestBowl.name != leader.name) {
-            item(key = "award-bowl") { AwardCard(state, bestBowl, Award.BOWLER, players) }
+        if (bestBowl != null && bestBowl.name != potm.name && bestBowl.name != warrior?.name) {
+            item(key = "award-bowl") {
+                AwardCard(state, bestBowl, Award.BOWLER, players, onShare = { share("Best bowler", bestBowl) })
+            }
+        }
+        if (warrior != null) {
+            item(key = "award-warrior") {
+                AwardCard(
+                    state, warrior, Award.WARRIOR, players,
+                    alsoBest = listOfNotNull(
+                        "batter".takeIf { bestBat?.name == warrior.name },
+                        "bowler".takeIf { bestBowl?.name == warrior.name },
+                    ),
+                    onShare = { share("Lone Warrior", warrior) },
+                )
+            }
         }
 
         // ── Everyone else who did something ──
-        val named = setOfNotNull(leader.name, bestBat?.name, bestBowl?.name)
+        val named = setOfNotNull(potm.name, bestBat?.name, bestBowl?.name, warrior?.name)
         val rest = players.filter { it.name !in named }
         if (rest.isNotEmpty()) {
             item(key = "star-label") { SectionLabel("STAR PERFORMANCES") }
@@ -142,7 +176,7 @@ fun MvpTab(state: MatchUiState, modifier: Modifier = Modifier) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     pair.forEach { player ->
-                        StarCard(state, player, Modifier.weight(1f))
+                        StarCard(state, player, Modifier.weight(1f), onShare = { share("Star performance", player) })
                     }
                     // A lone odd player keeps its half-width rather than stretching across
                     // the row and pretending to be a different kind of card.
@@ -168,6 +202,7 @@ private fun MvpHero(
     live: Boolean,
     /** "batter" / "bowler" — awards this player ALSO won, folded in rather than repeated. */
     alsoBest: List<String> = emptyList(),
+    onShare: (() -> Unit)? = null,
 ) {
     val accent = teamColor(state, p.team)
     val logoUrl = if (p.team == 2) state.team2Logo else state.team1Logo
@@ -220,6 +255,7 @@ private fun MvpHero(
             // crowning anyone early.
             label = if (live) "Leading the match" else "Player of the match",
             height = 210.dp,
+            onShare = onShare,
         )
 
         Column(modifier = Modifier.padding(18.dp)) {
@@ -666,6 +702,8 @@ private fun AwardPhotoPanel(
     labelSize: TextUnit = 19.sp,
     scrimHeight: Dp = 74.dp,
     initialsSize: TextUnit = 64.sp,
+    onShare: (() -> Unit)? = null,
+    shareSize: Dp = 40.dp,
 ) {
     Box(
         modifier = Modifier
@@ -745,13 +783,47 @@ private fun AwardPhotoPanel(
                 .align(Alignment.BottomStart)
                 .padding(start = 12.dp, end = 10.dp, bottom = 10.dp)
         )
+
+        if (onShare != null) {
+            ShareDot(
+                onClick = onShare,
+                size = shareSize,
+                modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
+            )
+        }
+    }
+}
+
+/** The round share button that sits on a photo panel's top-right corner. */
+@Composable
+private fun ShareDot(onClick: () -> Unit, size: Dp, modifier: Modifier = Modifier) {
+    val view = LocalView.current
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.92f))
+            .border(1.dp, Color.Black.copy(alpha = 0.08f), CircleShape)
+            .clickable {
+                view.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+                onClick()
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        // The thin curved forward arrow — the share glyph people now expect, not the old three-node one.
+        androidx.compose.material3.Icon(
+            ForwardShareIcon,
+            contentDescription = "Share",
+            tint = Color(0xFF1A1A1A),
+            modifier = Modifier.size(size * 0.55f),
+        )
     }
 }
 
 // ─────────────────────────── Awards ───────────────────────────
 
 /** The two awards handed out beside the player of the match. */
-private enum class Award { BATTER, BOWLER }
+private enum class Award { BATTER, BOWLER, WARRIOR }
 
 @Composable
 private fun SectionLabel(text: String) {
@@ -780,12 +852,22 @@ private fun AwardCard(
     p: MvpPlayer,
     award: Award,
     all: List<MvpPlayer>,
+    /** "batter" / "bowler" — awards the Lone Warrior also won, folded onto their card. */
+    alsoBest: List<String> = emptyList(),
+    onShare: (() -> Unit)? = null,
 ) {
     val accent = teamColor(state, p.team)
     val topRuns = all.maxOfOrNull { it.runs } ?: 0
     val topWkts = all.maxOfOrNull { it.wickets } ?: 0
 
-    val label = if (award == Award.BATTER) "Best batter" else "Best bowler"
+    val label = when (award) {
+        Award.BATTER -> "Best batter"
+        Award.BOWLER -> "Best bowler"
+        Award.WARRIOR -> "Lone Warrior"
+    }
+    // The warrior's own lane is whichever earned them more — an all-rounder in defeat
+    // still leads with the bigger of the two.
+    val batLane = award == Award.BATTER || (award == Award.WARRIOR && (p.batPoints >= p.bowlPoints || !p.didBowl))
     // Derived, never canned. "Top score of the match" is only printed when they actually
     // scored the most; a fixed line like "the bat did all the talking" reads well once and
     // is wrong by the second match.
@@ -796,9 +878,18 @@ private fun AwardCard(
         Award.BOWLER ->
             if (p.wickets > 0 && p.wickets == topWkts) "Best figures of the match"
             else "Highest impact with the ball"
+        Award.WARRIOR -> buildString {
+            append("Top performer for ${p.teamName.ifBlank { "their side" }} in defeat")
+            if (alsoBest.isNotEmpty()) {
+                append("  ·  also best ${alsoBest.joinToString(" & ")}")
+            }
+        }
     }
-    val figure = if (award == Award.BATTER) p.batLine else p.bowlLine
-    val support = if (award == Award.BATTER) {
+    val figure = if (batLane) p.batLine else p.bowlLine
+    val support = if (award == Award.WARRIOR && p.didBat && p.didBowl) {
+        // Both lanes for an all-rounder — the other one rides as the support line.
+        if (batLane) p.bowlLine else p.batLine
+    } else if (batLane) {
         buildString {
             append("SR ${p.strikeRate}")
             if (p.fours > 0) append("  ·  ${p.fours}x4")
@@ -818,7 +909,7 @@ private fun AwardCard(
             .background(CrexColors.Surface)
             .border(1.dp, CrexColors.Border, RoundedCornerShape(18.dp))
     ) {
-        AwardPhotoPanel(name = p.name, photoUrl = p.photoUrl, accent = accent, label = label)
+        AwardPhotoPanel(name = p.name, photoUrl = p.photoUrl, accent = accent, label = label, onShare = onShare)
 
         // Caption strip, in the award's colour — the band that makes the panel above read
         // as a card rather than a photo with text on it.
@@ -889,7 +980,12 @@ private fun AwardCard(
  * performance and its sixth-best.
  */
 @Composable
-private fun StarCard(state: MatchUiState, p: MvpPlayer, modifier: Modifier = Modifier) {
+private fun StarCard(
+    state: MatchUiState,
+    p: MvpPlayer,
+    modifier: Modifier = Modifier,
+    onShare: (() -> Unit)? = null,
+) {
     val accent = teamColor(state, p.team)
     val lines = listOfNotNull(
         p.batLine.takeIf { it.isNotBlank() },
@@ -913,6 +1009,8 @@ private fun StarCard(state: MatchUiState, p: MvpPlayer, modifier: Modifier = Mod
             labelSize = 14.sp,
             scrimHeight = 56.dp,
             initialsSize = 40.sp,
+            onShare = onShare,
+            shareSize = 32.dp,
         )
         Column(Modifier.padding(horizontal = 12.dp, vertical = 11.dp)) {
             lines.forEachIndexed { i, line ->

@@ -47,6 +47,12 @@
         <package android:name="in.amazon.mShop.android.shopping" />
         <package android:name="com.whatsapp" />
         <package android:name="com.cred.club" />
+        <!-- Share targets on the match award card: their real icons, only when installed. -->
+        <package android:name="com.whatsapp.w4b" />
+        <package android:name="com.instagram.android" />
+        <package android:name="com.facebook.katana" />
+        <package android:name="org.telegram.messenger" />
+        <package android:name="com.twitter.android" />
     </queries>
 
     <application

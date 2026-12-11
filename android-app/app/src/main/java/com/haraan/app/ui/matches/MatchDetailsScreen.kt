@@ -349,7 +349,7 @@ fun MatchDetailsScreen(
                                     1 -> CommentaryTab(state = state.data)
                                     2 -> LiveTab(state = state.data, ads = liveAds)
                                     3 -> ScorecardTab(state = state.data)
-                                    4 -> MvpTab(state = state.data)
+                                    4 -> MvpTab(state = state.data, matchId = matchId)
                                     5 -> InsightsTab(matchId = matchId, state = state.data)
                                     6 -> SquadsTab(state = state.data, onOpenPlayer = { openPlayer = it })
                                 }

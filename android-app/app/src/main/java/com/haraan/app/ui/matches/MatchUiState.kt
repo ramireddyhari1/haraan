@@ -160,6 +160,8 @@ data class MatchUiState(
     /** The server's line for where the match stands, e.g. "Seethapuram won by 5 wickets". */
     val resultLabel: String = "",
     val isLive: Boolean = true,
+    /** Which side won: 1 = team1, 2 = team2, 0 = live, tied or unknown. */
+    val winnerTeam: Int = 0,
     /** Sport code, e.g. "cricket", "football", "badminton". Drives which scorer/view opens. */
     val sport: String = "cricket",
     /**
