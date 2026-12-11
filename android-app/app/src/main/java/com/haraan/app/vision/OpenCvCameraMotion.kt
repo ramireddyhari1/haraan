@@ -70,6 +70,18 @@ class OpenCvCameraMotion(
     @Volatile var sinceKeyframe: FrameMotion? = null
         private set
 
+    /** When the last fit from the kept frame came out usable (elapsedRealtime); 0 = never. */
+    @Volatile var keyframeFitAtMs: Long = 0L
+        private set
+
+    /**
+     * The picture still lines up with the frame the stumps were set on: a usable fit from it in
+     * the last [withinMs]. While it does, the hand-placed stumps are being carried with the
+     * picture (ScenePins), so a tilted phone has not left them behind.
+     */
+    fun followingKeyframe(nowMs: Long = android.os.SystemClock.elapsedRealtime(), withinMs: Long = 2_000L): Boolean =
+        sinceKeyframe != null && keyframeFitAtMs > 0L && nowMs - keyframeFitAtMs <= withinMs
+
     /** Keep the next frame as the one the stumps were set on. */
     fun pinKeyframe() {
         keyRequested = true
@@ -92,6 +104,7 @@ class OpenCvCameraMotion(
     private fun dropKeyframe() {
         keyClearRequested = false
         sinceKeyframe = null
+        keyframeFitAtMs = 0L
         synchronized(recentKey) { recentKey.clear() }
         keyframe?.release()
         keyframe = null
@@ -139,6 +152,7 @@ class OpenCvCameraMotion(
                 sinceKeyFrames = 0
                 synchronized(recentKey) { recentKey.clear() }
                 sinceKeyframe = FrameMotion(0f, 0f, 1f, 0f, inliers = KEY_TRUSTED, total = KEY_TRUSTED)
+                keyframeFitAtMs = android.os.SystemClock.elapsedRealtime()
             } else {
                 keyframe?.let { key -> if (++sinceKeyFrames % KEY_EVERY == 0) measureFromKey(key, gray) }
             }
@@ -187,6 +201,7 @@ class OpenCvCameraMotion(
             } ?: m
         }
         sinceKeyframe = steadied
+        keyframeFitAtMs = android.os.SystemClock.elapsedRealtime()
     }
 
     private fun fit(prev: Mat, next: Mat, aspect: Float): FrameMotion {

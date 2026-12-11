@@ -4072,7 +4072,7 @@ private fun CameraMode(
                 picture = { loupeFrame.get() },
             )
         }
-        SetupMovedWatch(setupWatch, setupTilt) {
+        SetupMovedWatch(setupWatch, setupTilt, pictureHolds = { scenePins.get() != null && cameraMotion.followingKeyframe() }) {
             /*
              * HAND-PLACED STUMPS ARE KEPT, AND THE PERSON IS TOLD. They used to be let go here,
              * which handed the wicket back to a detector that was failing too, ball after ball
@@ -4248,24 +4248,46 @@ private fun CameraAccessNeeded(
 /**
  * THE TRIPOD WAS KNOCKED. After Setup the stumps are held even when nobody can see them, so the
  * one thing that must undo it is the phone itself moving: its tilt, from gravity, settling more
- * than [SETUP_MOVED_DEG] from where Setup left it. Small bumps are followed by the camera-motion
- * carry; a re-aimed phone is not, and calls [onMoved] once. No reading (no sensor, or a video
- * standing in for the lens) never calls it.
+ * than [SETUP_MOVED_DEG] from where Setup left it, and staying there [SETUP_MOVED_HOLD_MS].
+ * A re-aimed phone calls [onMoved] once. No reading (no sensor, or a video standing in for the
+ * lens) never calls it.
+ *
+ * NOT WHILE THE PICTURE STILL LINES UP ([pictureHolds]). The hand-placed stumps ride the
+ * picture's own move since Done (ScenePins), so a nudge they followed is not a problem: the
+ * new tilt simply becomes the one to compare with. Before this (field test 2026-12-11) a 2°
+ * settle after a ball — the phone picked up for the replay, a net the ball shook — showed
+ * CHECK STUMPS though the stumps sat exactly on the real ones.
  */
 @Composable
-private fun SetupMovedWatch(armed: Int, setupTilt: com.haraan.app.vision.DeviceTilt.Reading?, onMoved: () -> Unit) {
+private fun SetupMovedWatch(
+    armed: Int,
+    setupTilt: com.haraan.app.vision.DeviceTilt.Reading?,
+    pictureHolds: () -> Boolean,
+    onMoved: () -> Unit,
+) {
     // Armed by each Done (not by the tilt it caught): Done tapped with the phone in a hand
     // caught no steady tilt, and the watch never ran at all (2026-11-20).
     LaunchedEffect(armed) {
         if (armed == 0) return@LaunchedEffect
         var at = setupTilt
         val limit = Math.toRadians(SETUP_MOVED_DEG)
+        var movedSince = 0L
         while (true) {
             kotlinx.coroutines.delay(500)
             val now = com.haraan.app.vision.DeviceTilt.steady() ?: continue
             // No steady reading at Done: the first steady one is where it was set up.
             if (at == null) { at = now; continue }
-            if (kotlin.math.abs(now.pitchRad - at.pitchRad) > limit || kotlin.math.abs(now.rollRad - at.rollRad) > limit) {
+            val moved = kotlin.math.abs(now.pitchRad - at.pitchRad) > limit || kotlin.math.abs(now.rollRad - at.rollRad) > limit
+            if (!moved) { movedSince = 0L; continue }
+            if (pictureHolds()) {
+                // Followed: the stumps went with the picture. Compare from here on.
+                at = now
+                movedSince = 0L
+                continue
+            }
+            val t = android.os.SystemClock.elapsedRealtime()
+            if (movedSince == 0L) movedSince = t
+            if (t - movedSince >= SETUP_MOVED_HOLD_MS) {
                 onMoved()
                 return@LaunchedEffect
             }
@@ -4273,8 +4295,11 @@ private fun SetupMovedWatch(armed: Int, setupTilt: com.haraan.app.vision.DeviceT
     }
 }
 
-/** How far the phone's tilt may settle from Setup's before the held stumps are let go. */
+/** How far the phone's tilt may settle from Setup's before the person is told to check the stumps. */
 private const val SETUP_MOVED_DEG = 2.0
+
+/** ...and for how long, unbroken: a phone lifted to watch the replay and put back is not moved. */
+private const val SETUP_MOVED_HOLD_MS = 3_000L
 
 /** The one commitment on the screen: solid brand blue, and it dips under a thumb. */
 @Composable
