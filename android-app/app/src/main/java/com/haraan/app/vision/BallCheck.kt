@@ -51,8 +51,9 @@ interface BallCheck {
         var installed: BallCheck? = null
             private set
 
+        /** On by default in debug builds (tester builds carry detector v2); the switch can still turn it off. */
         fun isOn(context: Context): Boolean =
-            BuildConfig.DEBUG && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ON, false)
+            BuildConfig.DEBUG && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ON, true)
 
         /** Turn the check on or off (debug builds), remembered across launches. */
         fun setOn(context: Context, on: Boolean) {
