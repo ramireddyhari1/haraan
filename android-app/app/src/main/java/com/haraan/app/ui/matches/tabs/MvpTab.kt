@@ -37,6 +37,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,6 +91,16 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
     var sharing by remember { mutableStateOf<AwardShare?>(null) }
     sharing?.let { AwardShareSheet(state, matchId, it, onDismiss = { sharing = null }) }
     val sharer: (String, MvpPlayer) -> Unit = { award, p -> sharing = AwardShare(award, p) }
+    // Congratulating: the sheet, and who has already been sent one this visit.
+    var congratulating by remember { mutableStateOf<AwardShare?>(null) }
+    val congratulated = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    congratulating?.let { c ->
+        CongratulateSheet(
+            state, matchId, c.award, c.player,
+            onSent = { congratulated += c.player.name },
+            onDismiss = { congratulating = null },
+        )
+    }
     val topPoints = leader.points.coerceAtLeast(1)
     val chasing = players.drop(1)
 
@@ -99,7 +110,7 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
             .background(CrexColors.Background)
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
-        contentPadding = PaddingValues(top = 14.dp, bottom = 110.dp) // clears the floating "Your match rewards" pill
+        contentPadding = PaddingValues(top = 14.dp, bottom = 140.dp) // clears the floating "Your match rewards" pill
     ) {
         // ── The awards ──
         //
@@ -124,46 +135,70 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
         item(key = "heroes-label") {
             SectionLabel(if (state.isLive) "LEADING THE MATCH" else "HEROES OF THE MATCH")
         }
+        fun congratulate(award: String, p: MvpPlayer) {
+            if (p.canBeMessaged()) congratulating = AwardShare(award, p) else sharing = AwardShare(award, p)
+        }
+        val potmLabel = if (state.isLive) "Leading the match" else "Player of the match"
         item(key = "hero") {
-            MvpHero(
-                state = state,
-                p = potm,
-                live = state.isLive,
-                onShare = { share(if (state.isLive) "Leading the match" else "Player of the match", potm) },
-                // When the best batter or bowler IS the player of the match, say so on
-                // their one card rather than printing the same face again further down.
-                // The obvious version of this screen shows a matchwinning all-rounder
-                // three times over and calls it three awards.
-                alsoBest = listOfNotNull(
-                    "batter".takeIf { bestBat?.name == potm.name },
-                    "bowler".takeIf { bestBowl?.name == potm.name },
-                ),
+            val also = listOfNotNull(
+                "batter".takeIf { bestBat?.name == potm.name },
+                "bowler".takeIf { bestBowl?.name == potm.name },
+            )
+            AwardHeroCard(
+                state = state, p = potm, label = potmLabel, tag = TagPotm,
+                caption = also.takeIf { it.isNotEmpty() }?.let { "Also best ${it.joinToString(" & ")} of the match" },
+                congratsLabel = if (state.isLive) null else "Congratulate",
+                sent = potm.name in congratulated,
+                onCongratulate = { congratulate(potmLabel, potm) },
+                onShare = { share(potmLabel, potm) },
             )
         }
-
-        // An award the Lone Warrior also won folds onto their card, like the hero's does.
+        val topRuns = players.maxOfOrNull { it.runs } ?: 0
+        val topWkts = players.maxOfOrNull { it.wickets } ?: 0
         if (bestBat != null && bestBat.name != potm.name && bestBat.name != warrior?.name) {
             item(key = "award-bat") {
-                AwardCard(state, bestBat, Award.BATTER, players, onShare = { share("Best batter", bestBat) })
+                AwardHeroCard(
+                    state = state, p = bestBat, label = "Best batter", tag = TagBat,
+                    caption = if (bestBat.runs > 0 && bestBat.runs == topRuns) "Top score of the match" else null,
+                    congratsLabel = if (state.isLive) null else "Congratulate",
+                    sent = bestBat.name in congratulated,
+                    onCongratulate = { congratulate("Best batter", bestBat) },
+                    onShare = { share("Best batter", bestBat) },
+                )
             }
         }
         if (bestBowl != null && bestBowl.name != potm.name && bestBowl.name != warrior?.name) {
             item(key = "award-bowl") {
-                AwardCard(state, bestBowl, Award.BOWLER, players, onShare = { share("Best bowler", bestBowl) })
+                AwardHeroCard(
+                    state = state, p = bestBowl, label = "Best bowler", tag = TagBowl,
+                    caption = if (bestBowl.wickets > 0 && bestBowl.wickets == topWkts) "Best figures of the match" else null,
+                    congratsLabel = if (state.isLive) null else "Congratulate",
+                    sent = bestBowl.name in congratulated,
+                    onCongratulate = { congratulate("Best bowler", bestBowl) },
+                    onShare = { share("Best bowler", bestBowl) },
+                )
             }
         }
         if (warrior != null) {
             item(key = "award-warrior") {
-                AwardCard(
-                    state, warrior, Award.WARRIOR, players,
-                    alsoBest = listOfNotNull(
-                        "batter".takeIf { bestBat?.name == warrior.name },
-                        "bowler".takeIf { bestBowl?.name == warrior.name },
-                    ),
+                val also = listOfNotNull(
+                    "batter".takeIf { bestBat?.name == warrior.name },
+                    "bowler".takeIf { bestBowl?.name == warrior.name },
+                )
+                AwardHeroCard(
+                    state = state, p = warrior, label = "Lone Warrior", tag = TagWarrior,
+                    caption = buildString {
+                        append("Top performer for ${warrior.teamName.ifBlank { "their side" }} in defeat")
+                        if (also.isNotEmpty()) append(" · also best ${also.joinToString(" & ")}")
+                    },
+                    congratsLabel = "Show respect",
+                    sent = warrior.name in congratulated,
+                    onCongratulate = { congratulate("Lone Warrior", warrior) },
                     onShare = { share("Lone Warrior", warrior) },
                 )
             }
         }
+
 
         // ── Everyone else who did something ──
         val named = setOfNotNull(potm.name, bestBat?.name, bestBowl?.name, warrior?.name)
@@ -194,179 +229,6 @@ private fun teamColor(state: MatchUiState, team: Int): Color =
     if (team == 2) state.team2Color else state.team1Color
 
 // ─────────────────────────── Hero (rank 1) ───────────────────────────
-
-@Composable
-private fun MvpHero(
-    state: MatchUiState,
-    p: MvpPlayer,
-    live: Boolean,
-    /** "batter" / "bowler" — awards this player ALSO won, folded in rather than repeated. */
-    alsoBest: List<String> = emptyList(),
-    onShare: (() -> Unit)? = null,
-) {
-    val accent = teamColor(state, p.team)
-    val logoUrl = if (p.team == 2) state.team2Logo else state.team1Logo
-    val teamCode = if (p.team == 2) state.team2 else state.team1
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .opensPlayer(p.name)
-            .clip(RoundedCornerShape(22.dp))
-            .background(CrexColors.Surface)
-            .border(1.dp, accent.copy(alpha = 0.22f), RoundedCornerShape(22.dp))
-    ) {
-        // The team colour arrives as light from the top-left and falls away, rather than
-        // as a flat panel. A tint you notice is a tint that has taken over the card.
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(
-                    Brush.linearGradient(
-                        0f to accent.copy(alpha = 0.16f),
-                        0.55f to accent.copy(alpha = 0.03f),
-                        1f to Color.Transparent
-                    )
-                )
-        )
-
-        // Impact, as a watermark. It is the ranking key, so it belongs on the card — but a
-        // number the sport does not use has not earned the headline, and at 7% it reads
-        // only once you look for it.
-        Text(
-            "${p.points}",
-            color = accent.copy(alpha = 0.07f),
-            fontSize = 96.sp,
-            fontWeight = FontWeight.Black,
-            style = TextStyle(fontFeatureSettings = "tnum"),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(end = 8.dp)
-        )
-
-        Column {
-        // The headline award gets the same photo panel as the other two — it would be odd
-        // for the biggest one to be the only card without a face.
-        AwardPhotoPanel(
-            name = p.name,
-            photoUrl = p.photoUrl,
-            accent = accent,
-            // Live, the lead can still change hands, so it says who is ahead rather than
-            // crowning anyone early.
-            label = if (live) "Leading the match" else "Player of the match",
-            height = 210.dp,
-            onShare = onShare,
-        )
-
-        Column(modifier = Modifier.padding(18.dp)) {
-            // The panel above already names the award, so the body carries only what it
-            // does NOT say: which other awards this player also swept.
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.weight(1f))
-                Text(
-                    // "BEST BATTER · BEST BOWLER" beats "ALL-ROUND" when they actually
-                    // took both awards — the role label is a category, this is an honour.
-                    if (alsoBest.isEmpty()) p.roleLabel
-                    else alsoBest.joinToString("  ·  ") { "BEST ${it.uppercase()}" },
-                    color = if (alsoBest.isEmpty()) CrexColors.TextMuted else accent,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.9.sp
-                )
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        p.name,
-                        color = CrexColors.TextPrimary,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Black,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(5.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TeamLogo(team = teamCode, logoUrl = logoUrl, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            p.teamName.ifBlank { teamCode },
-                            color = CrexColors.TextSecondary,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-            Hairline()
-            Spacer(Modifier.height(14.dp))
-
-            // The innings itself, at display size. Two lanes only for a genuine
-            // all-rounder, split by a rule rather than boxed into two panels.
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                if (p.didBat) {
-                    HeroFigure(
-                        modifier = Modifier.weight(1f),
-                        label = "BATTING",
-                        figure = p.batLine,
-                        detail = "SR ${p.strikeRate}",
-                        accent = CrexColors.TextPrimary
-                    )
-                }
-                if (p.didBat && p.didBowl) {
-                    Box(
-                        Modifier
-                            .padding(horizontal = 14.dp)
-                            .width(1.dp)
-                            .height(46.dp)
-                            .background(CrexColors.Border)
-                    )
-                }
-                if (p.didBowl) {
-                    HeroFigure(
-                        modifier = Modifier.weight(1f),
-                        label = "BOWLING",
-                        figure = p.bowlLine,
-                        detail = buildString {
-                            append("ECON ${p.econ}")
-                            if (p.maidens > 0) append("  ·  ${p.maidens} MDN")
-                        },
-                        accent = CrexColors.TextPrimary
-                    )
-                }
-            }
-
-            // What they actually hit, drawn. Only for an innings with boundaries in it.
-            if (p.didBat && (p.fours > 0 || p.sixes > 0)) {
-                Spacer(Modifier.height(14.dp))
-                BoundaryPips(fours = p.fours, sixes = p.sixes)
-            }
-
-            val context = contributionLine(state, p)
-            if (context != null) {
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    context,
-                    color = CrexColors.TextSecondary,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-
-            if (p.canFollow) {
-                Spacer(Modifier.height(16.dp))
-                FollowPill(player = p)
-            }
-        }
-        }
-    }
-}
 
 @Composable
 private fun HeroFigure(
@@ -714,22 +576,12 @@ private fun AwardPhotoPanel(
             .background(accent.copy(alpha = 0.22f))
     ) {
         if (photoUrl.isNotBlank()) {
-            // Backdrop: same image, blown up, blurred and dimmed so the frame is never
-            // empty at the edges and the subject still reads.
-            coil.compose.AsyncImage(
-                model = photoUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .matchParentSize()
-                    .blur(22.dp)
-                    .alpha(0.55f),
-            )
-            // Subject: the whole photo, uncropped.
+            // The photo fills the frame, cropped from the top so faces stay in.
             coil.compose.AsyncImage(
                 model = photoUrl,
                 contentDescription = name,
-                contentScale = ContentScale.Fit,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
                 modifier = Modifier.matchParentSize(),
             )
         } else {
@@ -837,137 +689,159 @@ private fun SectionLabel(text: String) {
     )
 }
 
+/** The corner tag's two colours, light end first. */
+private val TagPotm = Color(0xFFE0243A) to Color(0xFF8E0F22)
+private val TagBat = Color(0xFFEB6A1E) to Color(0xFF8A3510)
+private val TagBowl = Color(0xFF2E6BE6) to Color(0xFF183E8C)
+private val TagWarrior = Color(0xFF14998B) to Color(0xFF0D4F48)
+
 /**
- * Best batter / best bowler.
+ * One award: the player's photo filling the frame, the award as a tag in its corner, then
+ * the name, team, figures and impact, and a Congratulate button.
  *
- * The caption is DERIVED, never decorative. "Most runs in the match" is only printed when
- * they actually scored the most; otherwise it falls back to the weaker but still true
- * "highest impact with the bat". Writing "the bat did all the talking" under whoever
- * happened to rank first is the kind of copy that reads well once and is wrong by the
- * second match.
+ * The photo is CROPPED to fill, anchored at the top so faces stay in — the earlier version
+ * letterboxed it between blurred copies of itself, which is the look that read as fake.
  */
 @Composable
-private fun AwardCard(
+private fun AwardHeroCard(
     state: MatchUiState,
     p: MvpPlayer,
-    award: Award,
-    all: List<MvpPlayer>,
-    /** "batter" / "bowler" — awards the Lone Warrior also won, folded onto their card. */
-    alsoBest: List<String> = emptyList(),
-    onShare: (() -> Unit)? = null,
+    label: String,
+    tag: Pair<Color, Color>,
+    caption: String?,
+    /** Null hides the button (live match, or the viewer's own card). */
+    congratsLabel: String?,
+    sent: Boolean,
+    onCongratulate: () -> Unit,
+    onShare: () -> Unit,
 ) {
     val accent = teamColor(state, p.team)
-    val topRuns = all.maxOfOrNull { it.runs } ?: 0
-    val topWkts = all.maxOfOrNull { it.wickets } ?: 0
-
-    val label = when (award) {
-        Award.BATTER -> "Best batter"
-        Award.BOWLER -> "Best bowler"
-        Award.WARRIOR -> "Lone Warrior"
-    }
-    // The warrior's own lane is whichever earned them more — an all-rounder in defeat
-    // still leads with the bigger of the two.
-    val batLane = award == Award.BATTER || (award == Award.WARRIOR && (p.batPoints >= p.bowlPoints || !p.didBowl))
-    // Derived, never canned. "Top score of the match" is only printed when they actually
-    // scored the most; a fixed line like "the bat did all the talking" reads well once and
-    // is wrong by the second match.
-    val caption = when (award) {
-        Award.BATTER ->
-            if (p.runs > 0 && p.runs == topRuns) "Top score of the match"
-            else "Highest impact with the bat"
-        Award.BOWLER ->
-            if (p.wickets > 0 && p.wickets == topWkts) "Best figures of the match"
-            else "Highest impact with the ball"
-        Award.WARRIOR -> buildString {
-            append("Top performer for ${p.teamName.ifBlank { "their side" }} in defeat")
-            if (alsoBest.isNotEmpty()) {
-                append("  ·  also best ${alsoBest.joinToString(" & ")}")
-            }
-        }
-    }
-    val figure = if (batLane) p.batLine else p.bowlLine
-    val support = if (award == Award.WARRIOR && p.didBat && p.didBowl) {
-        // Both lanes for an all-rounder — the other one rides as the support line.
-        if (batLane) p.bowlLine else p.batLine
-    } else if (batLane) {
-        buildString {
-            append("SR ${p.strikeRate}")
-            if (p.fours > 0) append("  ·  ${p.fours}x4")
-            if (p.sixes > 0) append("  ·  ${p.sixes}x6")
-        }
-    } else {
-        buildString {
-            append("ER ${p.econ}")
-            if (p.maidens > 0) append("  ·  ${p.maidens} mdn")
-        }
-    }
+    val tier = memberTierOf(p.name, p.playerId)
+    val ink = Color(0xFF14161A)
+    val muted = Color(0xFF6B7280)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(CrexColors.Surface)
-            .border(1.dp, CrexColors.Border, RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color.White)
+            .border(1.dp, Color(0xFFE6E8EB), RoundedCornerShape(22.dp))
+            .padding(8.dp)
     ) {
-        AwardPhotoPanel(name = p.name, photoUrl = p.photoUrl, accent = accent, label = label, onShare = onShare)
-
-        // Caption strip, in the award's colour — the band that makes the panel above read
-        // as a card rather than a photo with text on it.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(accent.copy(alpha = 0.10f))
-                .padding(horizontal = 16.dp, vertical = 11.dp)
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(16.dp))
+                .background(accent.copy(alpha = 0.18f))
+                .opensPlayer(p.name)
         ) {
-            Text(
-                caption, color = CrexColors.TextPrimary, fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold
+            if (p.photoUrl.isNotBlank()) {
+                coil.compose.AsyncImage(
+                    model = p.photoUrl,
+                    contentDescription = p.name,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
+                    modifier = Modifier.matchParentSize(),
+                )
+            } else {
+                Text(
+                    initialsOf(p.name),
+                    color = accent,
+                    fontSize = 88.sp,
+                    fontWeight = FontWeight.Black,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+            // The award, as a tab cut into the photo's corner.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .clip(RoundedCornerShape(bottomEnd = 24.dp))
+                    .background(Brush.horizontalGradient(listOf(tag.first, tag.second)))
+                    .padding(start = 14.dp, end = 22.dp, top = 10.dp, bottom = 10.dp)
+            ) {
+                Text(label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+            ShareDot(
+                onClick = onShare,
+                size = 40.dp,
+                modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
             )
         }
 
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        p.name, color = accent, fontSize = 18.sp,
-                        fontWeight = FontWeight.Black, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        p.teamName.ifBlank { if (p.team == 2) state.team2 else state.team1 },
-                        color = CrexColors.TextSecondary, fontSize = 12.sp,
-                        fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        "${p.points}", color = CrexColors.TextPrimary, fontSize = 20.sp,
-                        fontWeight = FontWeight.Black,
-                        style = TextStyle(fontFeatureSettings = "tnum")
-                    )
-                    Text(
-                        "IMPACT", color = CrexColors.TextMuted, fontSize = 8.5.sp,
-                        fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp
-                    )
+        Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    p.name, color = ink, fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false).opensPlayer(p.name),
+                )
+                if (tier.isMember) {
+                    Spacer(Modifier.width(8.dp))
+                    MemberTierChip(tier, compact = true)
                 }
             }
-
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    p.teamName.ifBlank { if (p.team == 2) state.team2FullName else state.team1FullName },
+                    color = muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text("Impact", color = muted, fontSize = 13.sp)
+            }
+            Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
-                    figure, color = CrexColors.TextPrimary, fontSize = 25.sp,
-                    fontWeight = FontWeight.Black,
-                    style = TextStyle(fontFeatureSettings = "tnum")
+                    figuresLine(p),
+                    color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(bottom = 3.dp),
                 )
-                Spacer(Modifier.width(10.dp))
                 Text(
-                    support, color = CrexColors.TextSecondary, fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(bottom = 4.dp)
+                    "${p.points}", color = Color(0xFF0F8A7E), fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold, style = TextStyle(fontFeatureSettings = "tnum"),
                 )
             }
+            if (!caption.isNullOrBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(caption, color = muted, fontSize = 12.5.sp)
+            }
+            if (congratsLabel != null && p.showCongratulate()) {
+                Spacer(Modifier.height(14.dp))
+                CongratulateButton(label = congratsLabel, sent = sent, onClick = onCongratulate)
+            }
+            Spacer(Modifier.height(6.dp))
+        }
+    }
+}
+
+/**
+ * "50(33) 5 4s 3 6s | 3-6 (2.0)" — big numbers, small units, the way a scorecard app sets
+ * them. The lane that earned the impact leads.
+ */
+private fun figuresLine(p: MvpPlayer): androidx.compose.ui.text.AnnotatedString {
+    val big = androidx.compose.ui.text.SpanStyle(fontSize = 19.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
+    val small = androidx.compose.ui.text.SpanStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color(0xFF6B7280))
+    return androidx.compose.ui.text.buildAnnotatedString {
+        fun bat() {
+            withStyle(big) { append("${p.runs}") }
+            withStyle(small) { append("(${p.ballsFaced})") }
+            if (p.fours > 0 || p.sixes > 0) {
+                append("  "); withStyle(big) { append("${p.fours}") }; withStyle(small) { append("4s") }
+                append("  "); withStyle(big) { append("${p.sixes}") }; withStyle(small) { append("6s") }
+            }
+        }
+        fun bowl() { withStyle(big) { append(p.bowlLine) } }
+        val bowlFirst = p.didBowl && (!p.didBat || p.bowlPoints > p.batPoints)
+        when {
+            p.didBat && p.didBowl -> {
+                if (bowlFirst) bowl() else bat()
+                withStyle(small) { append("   |   ") }
+                if (bowlFirst) bat() else bowl()
+            }
+            p.didBat -> bat()
+            p.didBowl -> bowl()
         }
     }
 }
