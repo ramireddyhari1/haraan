@@ -375,6 +375,13 @@ internal fun StumpAlignSetup(
                 color = Color.White.copy(alpha = 0.85f),
                 fontSize = 13.sp,
             )
+            Spacer(Modifier.height(4.dp))
+            // Hand-placed boxes are a full lock (WicketTracker MANUAL): a tin, a bat or stones do.
+            Text(
+                "No stumps? Put each box where they would stand: bottom on the ground, as tall as a stump.",
+                color = Color.White.copy(alpha = 0.85f),
+                fontSize = 13.sp,
+            )
             Spacer(Modifier.height(10.dp))
             Status("Batter's stumps — small box", farOk, farMoved)
             Spacer(Modifier.height(4.dp))
