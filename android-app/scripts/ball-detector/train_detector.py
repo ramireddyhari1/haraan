@@ -28,20 +28,27 @@ EPOCHS = int(os.environ.get("EPOCHS", 40))
 BATCH = 128
 # clip ids to hold out, comma-separated (HOLDOUT=m1203c_796,m1031_402); unset = last clip in the file
 HOLDOUT = [h for h in os.environ.get("HOLDOUT", "").split(",") if h]
+# an older model to score on the very same held-out crops (BASELINE=D:/haraan-ml/v1/ball_detector.keras)
+BASELINE = os.environ.get("BASELINE")
 
 
-def load(path):
-    d = np.load(path)
-    x, y, clip = d["x"], d["y"], d["clip"]
+def load(paths):
+    """One or more make_dataset.py sets (comma-separated), joined."""
+    parts = [np.load(p) for p in paths.split(",")]
+    x = np.concatenate([d["x"] for d in parts])
+    y = np.concatenate([d["y"] for d in parts])
+    clip = np.concatenate([d["clip"] for d in parts])
+    kind = np.concatenate([d["kind"] if "kind" in d.files else np.full(len(d["y"]), "old") for d in parts])
     clips = list(dict.fromkeys(clip.tolist()))
     hold = HOLDOUT or [clips[-1]]
     missing = [h for h in hold if h not in clips]
     if missing:
-        sys.exit(f"HOLDOUT names clips not in {path}: {missing}")
+        sys.exit(f"HOLDOUT names clips not in {paths}: {missing}")
     va = np.isin(clip, hold); tr = ~va
     hold = ",".join(hold)
     print(f"clips {clips}; holding out {hold}: train {tr.sum()} / val {va.sum()} crops")
-    return (x[tr], y[tr]), (x[va], y[va]), hold
+    # the training rows stay inside x (by index), so the big array is never copied
+    return (x, y, np.flatnonzero(tr)), (x[va], y[va], kind[va]), hold
 
 
 def augment(x, y):
@@ -86,10 +93,23 @@ def loss(y, p):
     return bce + 4.0 * y[:, 0] * huber
 
 
-def report(m, x, y, hold):
+def by_kind(p, y, kind):
+    """Recall and false alarms at 0.5 for each kind of crop (60 / 30 fps, streaked)."""
+    rows = []
+    for k in sorted(set(kind.tolist())):
+        sel = kind == k
+        has = sel & (y[:, 0] == 1); empty = sel & (y[:, 0] == 0)
+        said = p[:, 0] >= 0.5
+        rec = (said & has).sum() / max(1, has.sum())
+        fa = (said & empty).sum() / max(1, empty.sum())
+        rows.append(f"  {k:>4}: recall {rec:6.1%} of {has.sum():5d} balls   false alarms {fa:6.2%} of {empty.sum():5d} empties")
+    return rows
+
+
+def report(m, x, y, hold, kind=None, name="model"):
     p = m.predict(x.astype(np.float32) / 255.0, batch_size=256, verbose=0)
     has = y[:, 0] == 1
-    lines = [f"held-out clip: {hold}  ({has.sum()} ball crops, {(~has).sum()} empty crops)"]
+    lines = [f"[{name}] held-out clip: {hold}  ({has.sum()} ball crops, {(~has).sum()} empty crops)"]
     for t in (0.5, 0.7, 0.9):
         said = p[:, 0] >= t
         tp, fp = (said & has).sum(), (said & ~has).sum()
@@ -98,15 +118,31 @@ def report(m, x, y, hold):
     err = np.hypot(*(((p[has, 1:] - y[has, 1:]) * 48).T))
     lines.append(f"centre error on ball crops: median {np.median(err):.1f} px, p90 {np.percentile(err, 90):.1f} px"
                  " (720x1280 analysis frame)")
+    if kind is not None:
+        lines.append("by kind (gap in ms; s = streaked):")
+        lines += by_kind(p, y, kind)
     return "\n".join(lines)
 
 
 def main(data, out):
     out = Path(out); out.mkdir(parents=True, exist_ok=True)
-    (xt, yt), (xv, yv), hold = load(data)
-    tr = (tf.data.Dataset.from_tensor_slices((xt, yt)).shuffle(len(xt), seed=7)
-          .map(augment, num_parallel_calls=tf.data.AUTOTUNE).batch(BATCH).prefetch(2))
-    va = tf.data.Dataset.from_tensor_slices((xv, yv)).map(plain).batch(256)
+    (xt, yt, tri), (xv, yv, kv), hold = load(data)
+    # Fed from the numpy arrays batch by batch: from_tensor_slices would copy the whole set
+    # into the graph, and a v2-sized set does not fit twice in an 8 GB laptop.
+    order = np.random.default_rng(7)
+
+    def train_rows():
+        for i in order.permutation(tri):
+            yield xt[i], yt[i]
+
+    def val_rows():
+        for i in range(len(xv)):
+            yield xv[i], yv[i]
+
+    sig = (tf.TensorSpec((96, 96, 3), tf.uint8), tf.TensorSpec((3,), tf.float32))
+    tr = (tf.data.Dataset.from_generator(train_rows, output_signature=sig)
+          .map(augment, num_parallel_calls=tf.data.AUTOTUNE).batch(BATCH).prefetch(4))
+    va = tf.data.Dataset.from_generator(val_rows, output_signature=sig).map(plain).batch(256)
     m = model()
     m.summary(print_fn=lambda s: print(s) if "params" in s else None)
     m.compile(tf.keras.optimizers.Adam(2e-3), loss=loss)
@@ -115,13 +151,16 @@ def main(data, out):
         tf.keras.callbacks.EarlyStopping(patience=10, restore_best_weights=True)])
     m.save(out / "ball_detector.keras")
 
-    text = report(m, xv, yv, hold)
+    text = report(m, xv, yv, hold, kv, "new")
+    if BASELINE:
+        base = tf.keras.models.load_model(BASELINE, compile=False)
+        text += "\n\n" + report(base, xv, yv, hold, kv, "baseline " + BASELINE)
     (out / "report.txt").write_text(text + "\n")
     print(text)
 
     # int8 TFLite for the phone; calibrated on real crops so the scale fits camera frames
     def rep():
-        for i in np.random.default_rng(1).choice(len(xt), 300, replace=False):
+        for i in np.random.default_rng(1).choice(tri, 300, replace=False):
             yield [xt[i:i + 1].astype(np.float32) / 255.0]
     conv = tf.lite.TFLiteConverter.from_keras_model(m)
     conv.optimizations = [tf.lite.Optimize.DEFAULT]

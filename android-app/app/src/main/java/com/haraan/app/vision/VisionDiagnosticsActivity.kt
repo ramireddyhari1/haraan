@@ -62,7 +62,7 @@ class VisionDiagnosticsActivity : ComponentActivity() {
             finish()
             return
         }
-        val report = runDiagnostics() + ("Ball detector v1" to BallCheck.selfTest(this))
+        val report = runDiagnostics() + ("Ball detector v2" to BallCheck.selfTest(this))
         setContent {
             var aiOn by remember { mutableStateOf(BallCheck.isOn(this)) }
             var readoutOn by remember { mutableStateOf(GroundReadout.isOn(this)) }
@@ -283,7 +283,7 @@ private fun DiagnosticsScreen(
                 Text("AI ball check", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 Text(
                     "The trained detector scores the tracker's candidates and keeps a track it calls " +
-                        "\"not a ball\" from becoming the ball. Recorded videos only (Track-a-clip, vision replay); live tracking and bowling sessions never use it.",
+                        "\"not a ball\" from becoming the ball. Live camera (up to 6 candidates a frame), the clip re-read after each ball, and recorded videos.",
                     color = Color.White.copy(alpha = 0.5f),
                     fontSize = 11.sp,
                 )

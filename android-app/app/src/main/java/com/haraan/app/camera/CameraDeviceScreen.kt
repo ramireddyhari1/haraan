@@ -836,7 +836,15 @@ private fun CameraMode(
      * native allocation is the expensive part.
      */
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
-    val vision = remember { OpenCvBallTracker().also { it.setDetail(BALL_DETAIL) } }
+    val vision = remember {
+        OpenCvBallTracker().also {
+            it.setDetail(BALL_DETAIL)
+            // The trained detector vets live tracks too (debug builds, switch on haraan://vision-check).
+            it.useBallCheck = true
+            it.ballCheckPerFrame = LIVE_BALL_CHECKS_PER_FRAME
+        }
+    }
+    LaunchedEffect(Unit) { analysisExecutor.execute { com.haraan.app.vision.BallCheck.sync(ctx.applicationContext) } }
     // The ball step the clip screen and the scoreboard run too; see BallStep.
     val ballStep = remember { com.haraan.app.vision.BallStep(vision, keepLooking = true) }
 
@@ -6505,6 +6513,9 @@ private const val CORRIDOR_REFRESH_MS = 1_000L
 
 /** The finer ball analysis asked for at start; see [OpenCvBallTracker.setDetail]. */
 private const val BALL_DETAIL = 1.5
+
+/** Candidates the trained ball detector scores per live frame (~1 ms each on the Motorola). */
+private const val LIVE_BALL_CHECKS_PER_FRAME = 6
 
 /**
  * Average ball-tracker milliseconds per frame above which the detail steps back to 1. A

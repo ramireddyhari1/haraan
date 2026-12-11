@@ -42,7 +42,7 @@ class ClipFlightAnalyzer {
         uprightAspect: Float,
     ): Result? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !clip.isFile) return null
-        val tracker = OpenCvBallTracker()
+        val tracker = OpenCvBallTracker().also { it.useBallCheck = true }
         val sizer = BallSizer()
         if (!tracker.available) return null
         val retriever = MediaMetadataRetriever()

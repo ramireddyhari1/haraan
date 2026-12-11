@@ -235,11 +235,17 @@ class OpenCvBallTracker(
     private var aiRunner: BallCheckRunner? = null
 
     /**
-     * Ask the trained detector ([BallCheck]) before a track becomes the ball. Only for a
-     * recorded video (Track-a-clip, replay), which has time to spare; live tracking and
-     * bowling sessions leave it off and run on the motion rules alone.
+     * Ask the trained detector ([BallCheck]) before a track becomes the ball. Recorded videos
+     * and, in debug builds with the switch on, the live camera. Without [BallCheck.installed]
+     * (every release build) it changes nothing.
      */
     var useBallCheck = false
+
+    /**
+     * Most candidates scored a frame. ~1 ms each on the Motorola, so the live camera asks for
+     * fewer than a recorded video, and those nearest a track in progress go first.
+     */
+    var ballCheckPerFrame = BallCheckRunner.MAX_PER_FRAME
     private var totalProcessingMs = 0L
     private var maxProcessingMs = 0L
     private var released = false
@@ -319,7 +325,7 @@ class OpenCvBallTracker(
             if (check == null) {
                 aiRunner = null
             } else {
-                val runner = aiRunner?.takeIf { it.check === check } ?: BallCheckRunner(check).also { aiRunner = it }
+                val runner = aiRunner?.takeIf { it.check === check } ?: BallCheckRunner(check, ballCheckPerFrame).also { aiRunner = it }
                 runner.addFrame(luma, width, height, rowStride, turn, timestampMs)
                 runner.scoreReady()
             }
@@ -806,7 +812,14 @@ class OpenCvBallTracker(
             return null
         }
 
-        aiRunner?.submit(timestampMs, candidates.map { c -> BallCheckRunner.Item(c.x, c.y) { p, _, _ -> c.aiProb = p } })
+        aiRunner?.let { runner ->
+            // Only the veto at promotion reads the scores, so when not every candidate can be
+            // scored, those beside a track in progress go first.
+            val ends = tentativeTracks.map { it.lastPoint } + listOfNotNull(confirmedTrack?.lastPoint)
+            val order = if (candidates.size <= ballCheckPerFrame || ends.isEmpty()) candidates else
+                candidates.sortedBy { c -> ends.minOf { e -> (c.x - e.x) * (c.x - e.x) + (c.y - e.y) * (c.y - e.y) } }
+            runner.submit(timestampMs, order.map { c -> BallCheckRunner.Item(c.x, c.y) { p, _, _ -> c.aiProb = p } })
+        }
         debug?.invoke(
             "t=$timestampMs cands=" + candidates.joinToString { "(%.3f,%.3f a=%.0f c=%.2f)".format(it.x, it.y, it.area, it.circularity) },
         )
@@ -1297,7 +1310,7 @@ class OpenCvBallTracker(
 
     /*
      * THE TRAINED DETECTOR HAS A SAY IN WHAT BECOMES "THE BALL". Only when it is switched on
-     * (debug builds, haraan://vision-check) and on a recorded video ([useBallCheck]), and only at promotion: a track whose scored points
+     * (debug builds, haraan://vision-check) and the tracker asks ([useBallCheck]), and only at promotion: a track whose scored points
      * are mostly "no ball" stays tentative — a knee, an arm, a shadow that moves like a ball —
      * and is looked at again next frame with one more point scored. Points are scored a frame
      * late (the detector needs t+1), so the newest point never counts; with fewer than two

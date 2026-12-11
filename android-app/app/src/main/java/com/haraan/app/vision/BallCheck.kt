@@ -8,12 +8,15 @@ import com.haraan.app.BuildConfig
  * A second opinion on a ball candidate: the trained ball detector (scripts/ball-detector).
  *
  * The motion tracker finds things that move like a ball; this looks at one and says whether
- * it IS a ball. It was trained on 533 hand-checked deliveries from phone net sessions
- * (detector v1, 2026-12-04): 99 % recall at 97.5 % precision on held-out deliveries,
- * scored crop by crop, not yet on whole live sessions.
+ * it IS a ball. Detector v2 (2026-12-11): the same hand-checked balls as v1 (phone night
+ * nets + iPhone day), now also seen at 30 fps spacing, smeared into night-style streaks, and
+ * shown v1's own mistakes. Held-out deliveries at [BALL_PROB] 0.7: 97.9 % of balls (v1 91.4 %),
+ * streaked 30 fps balls 97.9 % (v1 70.3 %), false alarms 4.0 % of empty crops (v1 4.4 %).
+ * Scored crop by crop, not yet on whole live sessions.
  *
- * RECORDED VIDEOS ONLY (Track-a-clip, vision replay): a tracker asks it only when told to
- * ([OpenCvBallTracker.useBallCheck]). Live tracking and bowling sessions never do.
+ * A tracker asks it only when told to ([OpenCvBallTracker.useBallCheck]): recorded videos
+ * (Track-a-clip, vision replay, the post-ball clip re-read) and, since 2026-12-11, the live
+ * camera too, which scores fewer candidates a frame ([OpenCvBallTracker.ballCheckPerFrame]).
  *
  * DEBUG BUILDS ONLY while it is proven. The runtime and the model sit in src/debug
  * ([BallDetectorAi] there); this file is all main code knows, and in a release build
@@ -91,7 +94,7 @@ interface BallCheck {
  *
  * Pure Kotlin on raw luma so the crop maths is unit-tested; no OpenCV.
  */
-internal class BallCheckRunner(val check: BallCheck) {
+internal class BallCheckRunner(val check: BallCheck, private val maxPerFrame: Int = MAX_PER_FRAME) {
 
     /** One candidate to be scored; [onScored] gets probability and refined upright normalised x, y. */
     class Item(val x: Float, val y: Float, val onScored: (prob: Float, x: Float, y: Float) -> Unit)
@@ -135,10 +138,10 @@ internal class BallCheckRunner(val check: BallCheck) {
         while (frames.size > 1 && ts - frames.first().ts > KEEP_MS) frames.removeFirst()
     }
 
-    /** Queue frame [ts]'s candidates; at most [MAX_PER_FRAME] are scored. */
+    /** Queue frame [ts]'s candidates; the first [maxPerFrame] are scored. */
     fun submit(ts: Long, items: List<Item>) {
         if (items.isEmpty()) return
-        pending.addLast(Batch(ts, items.take(MAX_PER_FRAME)))
+        pending.addLast(Batch(ts, items.take(maxPerFrame)))
         while (pending.size > MAX_PENDING) pending.removeFirst()
     }
 
@@ -176,8 +179,8 @@ internal class BallCheckRunner(val check: BallCheck) {
     }
 
     companion object {
-        /** A candidate at or above this is called a ball (the threshold the v1 scores were read at). */
-        const val BALL_PROB = 0.5f
+        /** A candidate at or above this is called a ball. v2 at 0.7 beats v1 at 0.5 on both found balls and false alarms. */
+        const val BALL_PROB = 0.7f
         const val MAX_PER_FRAME = 16
         private const val MAX_FRAMES = 8
         private const val MAX_PENDING = 6

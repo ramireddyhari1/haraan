@@ -6,7 +6,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * The trained ball detector v1 (scripts/ball-detector/train_detector.py) on LiteRT.
+ * The trained ball detector v2 (scripts/ball-detector/train_detector.py) on LiteRT.
  * DEBUG BUILDS ONLY: reached from main code by name, through [BallCheck].
  *
  * 59 KB int8 model: uint8 96x96x3 in, float32 [prob, offX, offY] out.
@@ -29,7 +29,7 @@ class BallDetectorAi private constructor(private val interpreter: Interpreter) :
     override fun close() = interpreter.close()
 
     companion object {
-        private const val MODEL = "ball-detector/v1.tflite"
+        private const val MODEL = "ball-detector/v2.tflite"
 
         @JvmStatic
         fun load(context: Context): BallCheck {
