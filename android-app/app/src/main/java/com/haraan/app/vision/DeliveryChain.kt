@@ -87,6 +87,13 @@ class DeliveryChain(
      */
     fun rearm() = ballStep.reset()
 
+    /** Debug trace: the stumps lock in a line — where, what kind, and why. */
+    internal fun stumpsLine(): String {
+        val d = wickets.diagnostics()
+        val l = lock
+        return "stumps ${l?.let { "%.3f,%.3f %s %s".format(it.anchor.base.x, it.anchor.base.y, it.kind, it.state) } ?: "none"} note=${d.note}"
+    }
+
     /** Bench hook: the ball tracker's per-frame candidates and tracks ([OpenCvBallTracker.debug]). */
     internal var ballDebug: ((String) -> Unit)?
         get() = ball.debug

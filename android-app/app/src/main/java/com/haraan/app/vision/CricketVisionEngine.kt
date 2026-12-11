@@ -157,6 +157,8 @@ data class VisionDiagnostics(
     val aiBalls: Int = 0,
     /** Tracks it kept from becoming "the ball". */
     val aiVetoed: Int = 0,
+    /** Frames where motion lost the ball and the trained detector found it where it should be. */
+    val aiRescued: Int = 0,
     /** Its average time per candidate, crop and inference. */
     val aiAverageMs: Double = 0.0,
 )

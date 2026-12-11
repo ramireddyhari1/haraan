@@ -515,6 +515,8 @@ class WicketTracker {
     private var rotations = 0
     private var motionUnresolved = 0
     private var lastMotion: FrameMotion = FrameMotion.STILL
+    /** How far the picture has moved since the lock was last seen (frame units, summed). */
+    private var movedSinceSeen = 0f
     private var note: String? = "nothing tracked yet"
 
     /** One sighting or none. See the list overload, which is what the camera screen calls. */
@@ -586,6 +588,7 @@ class WicketTracker {
     private fun applyMotion(motion: FrameMotion) {
         if (motion.isUsable) {
             blindFrames = 0
+            movedSinceSeen += motion.magnitude + kotlin.math.abs(motion.scale - 1f)
             /*
              * A hand-placed wicket ignores the motion estimate's NOISE — a pixel or two a frame
              * that bowlers and batters crossing the picture put into it, and that walked the
@@ -904,6 +907,7 @@ class WicketTracker {
         noteRoll(sighting)
         ageFrames = 0
         lastSeenMs = timestampMs
+        movedSinceSeen = 0f
 
         when (state) {
             WicketTrackState.TEMPORARILY_LOST -> {
@@ -1043,7 +1047,19 @@ class WicketTracker {
         val held = anchor
         val besideLock = held != null &&
             distance(best.anchor.base, held.base) <= held.span(aspect) * OCCLUDER_SPANS
-        val outright = lockUnseenSinceItAppeared && best.hits >= DISSENT_FRAMES && !besideLock
+        /*
+         * NOT A FLOODLIGHT WHILE THE BOWLER WALKS PAST (night net clip, 2026-12-11). The bowler
+         * hid the real stumps for half a second; in the same frames the light on its pole at the
+         * top of the picture was seen five times, and it took the lock outright — every ball
+         * after that was searched for around the light. A wicket does not move while the phone
+         * stands still: far from the lock, a challenger now wins outright only once the picture
+         * has moved since the lock was last seen (the phone repointed), or the lock has been
+         * unseen for [STILL_TAKEOVER_MS].
+         */
+        val repointed = movedSinceSeen >= REPOINTED_MOVE
+        val longGone = lastSeen == null || timestampMs - lastSeen >= STILL_TAKEOVER_MS
+        val outright = lockUnseenSinceItAppeared && best.hits >= DISSENT_FRAMES && !besideLock &&
+            (held == null || repointed || longGone)
         val onMerit = best.hits >= DISSENT_FRAMES * 3 && best.scoreEma > scoreEma + CHALLENGER_SCORE_MARGIN
         if (!outright && !onMerit) return null
 
@@ -1073,6 +1089,7 @@ class WicketTracker {
         ageFrames = 0
         heldFrames = 0
         lastSeenMs = null
+        movedSinceSeen = 0f
         residuals.clear()
         scoreEma = 0f
     }
@@ -1663,6 +1680,10 @@ class WicketTracker {
 
         /** Agreeing sightings away from the lock before the lock is the thing that is wrong. */
         const val DISSENT_FRAMES = 5
+        /** With the phone still, a wicket far from the lock replaces it only after the lock has been unseen this long. */
+        const val STILL_TAKEOVER_MS = 3_000L
+        /** The picture moved at least this much (frame units, summed) since the lock was seen: the phone was repointed. */
+        const val REPOINTED_MOVE = 0.08f
 
         /** Within this many of the lock's own spans a challenger is taken for whoever is hiding it. */
         const val OCCLUDER_SPANS = 3f

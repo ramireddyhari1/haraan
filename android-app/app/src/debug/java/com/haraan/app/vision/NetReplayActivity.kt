@@ -91,6 +91,14 @@ class NetReplayActivity : ComponentActivity() {
         val from = intent?.getIntExtra("from", 0) ?: 0
         val to = intent?.getIntExtra("to", Int.MAX_VALUE) ?: Int.MAX_VALUE
         val every = intent?.getIntExtra("every", 1) ?: 1
+        OpenCvBallTracker.aiRescue = intent?.getBooleanExtra("rescue", false) ?: false
+        // As Track a clip does: the trained detector, if switched on (it is by default in debug).
+        BallCheck.sync(applicationContext)
+        // --ez trace true: the tracker's per-frame lines into files/trace.txt.
+        ClipDeliveryAnalyzer.debugTrace = if (intent?.getBooleanExtra("trace", false) == true) {
+            val out = java.io.File(filesDir, "trace.txt").bufferedWriter()
+            ({ line: String -> synchronized(out) { out.write(line); out.newLine(); out.flush() } })
+        } else null
         ClipDeliveryAnalyzer.forceSlowSampling = intent?.getBooleanExtra("slow", false) ?: false
         VideoFrameStream.debugToneMap = intent?.getBooleanExtra("tonemap", false) ?: false
         ClipDeliveryAnalyzer.debugMaxLayer = intent?.getIntExtra("layer", -1)?.takeIf { it >= 0 }

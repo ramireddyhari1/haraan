@@ -231,6 +231,8 @@ class OpenCvBallTracker(
     private var rejectedCluster = 0
     /** Promotions held back because the trained detector did not see a ball ([aiAgrees]). */
     private var rejectedAi = 0
+    /** Missed frames the trained detector filled in ([askAiWhereBallShouldBe]). */
+    private var rescuedAi = 0
     /** The trained detector's feed, while [useBallCheck] and [BallCheck.installed]. */
     private var aiRunner: BallCheckRunner? = null
 
@@ -1031,6 +1033,7 @@ class OpenCvBallTracker(
                     missedConfirmedFrames++
                     if (!coastOver(timestampMs)) {
                         trackingState = TrackingState.TEMPORARILY_LOST
+                        askAiWhereBallShouldBe(timestampMs)
                     } else {
                         confirmedTrack = null
                         trackingState = TrackingState.LOST
@@ -1288,6 +1291,7 @@ class OpenCvBallTracker(
             missedConfirmedFrames++
             if (!coastOver(timestampMs)) {
                 trackingState = TrackingState.TEMPORARILY_LOST
+                askAiWhereBallShouldBe(timestampMs)
             } else {
                 confirmedTrack = null
                 trackingState = TrackingState.LOST
@@ -1316,6 +1320,64 @@ class OpenCvBallTracker(
      * late (the detector needs t+1), so the newest point never counts; with fewer than two
      * scored the motion rules decide alone, exactly as before.
      */
+    /*
+     * THE AI LOOKS FOR THE BALL, NOT ONLY AT WHAT MOTION FOUND (night net, 2026-12-11).
+     *
+     * The trained detector used to be a veto only: it could throw a motion candidate out but
+     * never find a ball the motion rules missed — and at night the ball goes dim and small by
+     * the batter, motion loses it, and the flight ended a few frames after release (no speed).
+     * Now a frame where a followed ball is missed asks the detector to look where the track
+     * says the ball should be. Its crop is 96 px of a 720 px picture and it says where in the
+     * crop the ball is, so one look covers the prediction's error. It is scored a frame late
+     * (it needs the frame after), which lands before the next frame is matched, so the track
+     * goes on from the found point. Only a sure ball ([BallCheckRunner.BALL_PROB]) inside the
+     * gate around the prediction is taken.
+     */
+    private fun askAiWhereBallShouldBe(timestampMs: Long) {
+        if (!aiRescue) return
+        val runner = aiRunner ?: return
+        val track = confirmedTrack ?: return
+        if (track.points.size < AI_RESCUE_MIN_POINTS) return
+        val last = track.lastPoint
+        val dt = (timestampMs - last.timestampMs).coerceAtLeast(1)
+        val px = last.x + track.velocityX * dt
+        val py = last.y + track.velocityY * dt
+        if (px < 0f || px > 1f || py < 0f || py > 1f) return
+        /*
+         * ONLY ON THE WAY TO THE BATTER, AND ONLY A FEW FRAMES (the first night replay). Left
+         * to itself the AI followed the ball on after it reached the batter — hit away, rolling,
+         * thrown back — and those overlong tracks kept the next delivery out (3 of 5 found
+         * instead of 4). It fills at most [AI_RESCUE_MAX_RUN] missed frames in a row, and none
+         * once the ball is level with the batter's stumps.
+         */
+        if (track.points.takeLast(AI_RESCUE_MAX_RUN).count { it.rescued } >= AI_RESCUE_MAX_RUN) return
+        target?.let { tg -> if (py >= tg.y - AI_RESCUE_STOP_ABOVE_TARGET) return }
+        val speed = sqrt((track.velocityX * track.velocityX + track.velocityY * track.velocityY).toDouble()).toFloat()
+        val gate = (AI_RESCUE_GATE_FLOOR + AI_RESCUE_GATE_SPEED_SHARE * speed * dt).coerceAtMost(AI_RESCUE_GATE_MAX)
+        runner.submit(timestampMs, listOf(BallCheckRunner.Item(px, py) { p, x, y ->
+            if (p < BallCheckRunner.BALL_PROB) return@Item
+            // Still the same flight, and nothing newer has joined it since.
+            if (confirmedTrack !== track || track.lastPoint !== last) return@Item
+            val dx = x - px
+            val dy = y - py
+            if (sqrt((dx * dx + dy * dy).toDouble()) > gate) return@Item
+            val found = Candidate(x, y, last.area, last.circularity, last.aspect, timestampMs).also { it.aiProb = p; it.rescued = true }
+            val vx = (x - last.x) / dt
+            val vy = (y - last.y) / dt
+            track.points.add(found)
+            track.velocityX = 0.75f * vx + 0.25f * track.velocityX
+            track.velocityY = 0.75f * vy + 0.25f * track.velocityY
+            missedConfirmedFrames = 0
+            trackingState = TrackingState.CONFIRMED
+            rescuedAi++
+            if (sightings.isEmpty() || sightings.last().timestampMs < timestampMs) {
+                sightings.add(BallSighting(timestampMs = timestampMs, x = x, y = y, trackingConfidence = p, areaPx = last.area.toInt()))
+            }
+            debug?.invoke("t=$timestampMs AI FOUND %.3f,%.3f p=%.2f (predicted %.3f,%.3f)".format(x, y, p, px, py))
+            runCatching { Log.i(TAG, "ai found ball t=$timestampMs p=%.2f, ${track.points.size} pts".format(p)) }
+        }))
+    }
+
     private fun aiAgrees(track: TrackHypothesis): Boolean {
         if (aiRunner == null) return true
         val scored = track.points.filter { !it.aiProb.isNaN() }
@@ -1370,6 +1432,7 @@ class OpenCvBallTracker(
         aiScored = aiRunner?.scored ?: 0,
         aiBalls = aiRunner?.ballsSeen ?: 0,
         aiVetoed = rejectedAi,
+        aiRescued = rescuedAi,
         aiAverageMs = aiRunner?.averageMs ?: 0.0,
     )
 
@@ -1529,6 +1592,7 @@ class OpenCvBallTracker(
         rejectedStationary = 0
         rejectedCluster = 0
         rejectedAi = 0
+        rescuedAi = 0
         aiRunner = null
         totalProcessingMs = 0
         maxProcessingMs = 0
@@ -1556,6 +1620,8 @@ class OpenCvBallTracker(
     ) {
         /** The trained detector's probability that this is the ball; NaN until scored (or when it is off). */
         var aiProb: Float = Float.NaN
+        /** Put on the track by the AI's own search, not found by motion. */
+        var rescued = false
     }
 
     private class TrackHypothesis(seed: Candidate) {
@@ -1568,6 +1634,25 @@ class OpenCvBallTracker(
 
     companion object {
         private const val TAG = "OpenCvBallTracker"
+
+        /**
+         * The AI looks for a lost ball ([askAiWhereBallShouldBe]). OFF: on the 12-03 night net
+         * clip (5 deliveries) it found 3 with 3 wrong calls, against 4 with 2 without it — it
+         * kept false tracks alive as well as real ones. Kept for tuning: haraan://net-replay
+         * --ez rescue true.
+         */
+        @Volatile var aiRescue = false
+
+        /** A flight is followed by the AI once it has this many points. */
+        private const val AI_RESCUE_MIN_POINTS = 3
+        /** At most this many AI-found points in a row. */
+        private const val AI_RESCUE_MAX_RUN = 3
+        /** No AI search once the ball is within this much (frame heights) above the batter's stumps' foot. */
+        private const val AI_RESCUE_STOP_ABOVE_TARGET = 0.01f
+        /** Where the AI's ball may be, around the prediction: a floor, plus a share of a frame's travel. */
+        private const val AI_RESCUE_GATE_FLOOR = 0.025f
+        private const val AI_RESCUE_GATE_SPEED_SHARE = 0.6f
+        private const val AI_RESCUE_GATE_MAX = 0.08f
 
         /**
          * Loaded once per process. When this fails — an ABI without the native library,

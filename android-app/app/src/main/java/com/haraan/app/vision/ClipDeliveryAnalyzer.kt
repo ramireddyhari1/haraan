@@ -178,6 +178,7 @@ object ClipDeliveryAnalyzer {
         val farSpans = java.util.concurrent.ConcurrentLinkedQueue<Double>()
         val farMeter = FastFrameSampler()
         val chain = DeliveryChain(farSpans = { farSpans }, log = { line -> runCatching { android.util.Log.i(TAG, line) } }, ballCheck = true)
+        debugTrace?.let { trace -> chain.ballDebug = trace }
         val pictures = java.util.concurrent.Executors.newFixedThreadPool(PICTURE_THREADS)
         fun measureFar(stream: VideoFrameStream, index: Int, image: android.media.Image) {
             val at = chain.farStumpsAt ?: return
@@ -363,6 +364,7 @@ object ClipDeliveryAnalyzer {
                         for (d in deliveries) if (ts > d.calledMs && ts <= d.tailUntilMs) d.frames += ts.toDouble() to thumb
                     }
 
+                    if (debugTrace != null && analysed % 10 == 0) debugTrace?.invoke("t=$ts corridor=${chain.currentCorridor?.joinToString(",") { "%.3f".format(it) }} ${chain.stumpsLine()}")
                     for (called in chain.frame(y, u, ts)) {
                         deliveryOf(called)?.let { d ->
                             d.frames += recentFrames.filter { it.first >= d.startMs - REPLAY_LEAD_MS }
@@ -430,6 +432,11 @@ object ClipDeliveryAnalyzer {
                     "stumps=${ms(chain.stumpsNs)} ball=${ms(chain.ballNs)} warm=${ms(tWarm)}",
             )
         }
+        runCatching {
+            for (d in deliveries) {
+                android.util.Log.i(TAG, "delivery start=%.0f called=%.0f speed=%s bounce=%s pts=${d.path.points.size}".format(d.startMs, d.calledMs, d.speedKmh?.let { "%.1f".format(it) }, d.bounceM?.let { "%.1f".format(it) }))
+            }
+        }
         progress.update(1f, deliveries.size, null)
         return ClipAnalysis(
             deliveries = deliveries.filter { it.frames.size > 1 },
@@ -466,6 +473,9 @@ object ClipDeliveryAnalyzer {
     /** Debug only: the highest temporal layer analysed in a layered clip, in place of [LAYERED_MAX_LAYER]. */
     @Volatile
     var debugMaxLayer: Int? = null
+
+    /** Debug replays: every frame's ball candidates and tracks, and the corridor each second. */
+    @Volatile var debugTrace: ((String) -> Unit)? = null
 
     const val REPLAY_LEAD_MS = 450.0
     const val REPLAY_TAIL_MS = 700.0

@@ -361,7 +361,16 @@ class WicketTrackerTest {
         repeat(WicketTracker.DISSENT_FRAMES) { i ->
             last = tracker.onFrame(stumps(x = 0.75f), steady(), aspect, 200L + i * 33L)
         }
+        // The phone has not moved: a few frames elsewhere is the bowler hiding the stumps
+        // and a floodlight seen meanwhile (night net clip, 2026-12-11), not a new wicket.
+        assertEquals(0.3, last!!.base.x, 0.01)
 
+        // Unseen for the still-camera wait, the sightings that kept agreeing win.
+        var ts = 200L + WicketTracker.DISSENT_FRAMES * 33L
+        while (ts <= 200L + WicketTracker.STILL_TAKEOVER_MS + 100L && last?.state != WicketTrackState.TENTATIVE) {
+            last = tracker.onFrame(stumps(x = 0.75f), steady(), aspect, ts)
+            ts += 33L
+        }
         assertEquals(WicketTrackState.TENTATIVE, last!!.state)
         assertEquals(0.75, last!!.base.x, 0.01)
     }

@@ -1147,8 +1147,16 @@ private fun CameraMode(
      * [autoSegment] says whether the clip now recording is one of those segments; it is
      * set by the auto loop at the moment it arms, never by the scorer's cue or the button.
      */
-    var autoMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    // On from the start where nobody will tap BALL: a bowling session or the field-test camera.
+    // Night net 2026-12-11: Auto was off, every ball was bowled with the camera not filming, and
+    // the tracker (which only runs while a clip records) never saw one. A match with a scorer
+    // still films on the scorer's BALL.
+    var autoMode by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(practiceId != null || session.sessionToken == "debug_token")
+    }
     var autoSegment by remember { mutableStateOf(false) }
+    /** Which way the phone pointed when this Auto segment started; see PHONE MOVED below. */
+    var segmentTilt by remember { mutableStateOf<com.haraan.app.vision.DeviceTilt.Reading?>(null) }
     var armingAuto by remember { mutableStateOf(false) }
     var deliveryFlash by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var stumpCalTaps by remember { mutableStateOf<List<com.haraan.app.vision.Point2>>(emptyList()) }
@@ -3356,6 +3364,28 @@ private fun CameraMode(
                 // Only a pitch a PERSON marked can judge that: a detected one on a tiled or
                 // lined floor threw real deliveries away as false alarms.
                 val calibrated = found?.takeIf { it.source == com.haraan.app.vision.QuadSource.TAPPED }
+                /*
+                 * PHONE MOVED (night net, 2026-12-11). Somebody lifted the bucket the phone sat
+                 * on with the ball in his hand; the whole picture moved, his hand was tracked,
+                 * and Auto said "Delivery detected" and kept the clip as a ball. A delivery is
+                 * filmed by a phone that stays put: one shaking now, or turned since the segment
+                 * started, has not seen one.
+                 */
+                val tiltNow = com.haraan.app.vision.DeviceTilt.held()
+                val startTilt = segmentTilt
+                val turnedDeg = if (tiltNow != null && startTilt != null) {
+                    Math.toDegrees(maxOf(kotlin.math.abs(tiltNow.pitchRad - startTilt.pitchRad), kotlin.math.abs(tiltNow.rollRad - startTilt.rollRad)))
+                } else 0.0
+                if ((startTilt != null && tiltNow == null) || turnedDeg > AUTO_PHONE_TURNED_DEG) {
+                    android.util.Log.i(ANALYSIS_TAG, "auto: call dropped, the phone moved (turned %.1f°, steady ${tiltNow != null})".format(turnedDeg))
+                    ballStep.reset()
+                    ballTrail = emptyList()
+                    latestBall = null
+                    trackedPoints = 0
+                    calledFlight = null
+                    segmentTilt = com.haraan.app.vision.DeviceTilt.held()
+                    return@LaunchedEffect
+                }
                 if (calibrated != null) {
                     val trial = com.haraan.app.vision.FlightMetrics.of(flight, uprightAspect, calibrated, wicketLock)
                     if (trial.flight3d == null) {
@@ -3417,6 +3447,7 @@ private fun CameraMode(
             val wasAuto = armingAuto
             armingAuto = false
             autoSegment = wasAuto
+            segmentTilt = com.haraan.app.vision.DeviceTilt.held()
             val filmedBefore = lastFilmedSeq
             if (ballSeq != null) lastFilmedSeq = ballSeq
             clipBallSeq = ballSeq
@@ -5647,6 +5678,9 @@ private fun ReadingBallChip(since: Long) {
 /** The pause before the next Auto segment starts. */
 private const val AUTO_REARM_MS = 400L
 
+/** An Auto call is dropped when the phone has turned more than this since the segment began. */
+private const val AUTO_PHONE_TURNED_DEG = 3.0
+
 /** How long a 3D replay stays up in Auto once it has played. */
 private const val AUTO_REPLAY_HOLD_MS = 2_500L
 
@@ -6237,7 +6271,21 @@ internal class FrameRateMeter {
      * 30. The gap between two frames handed over back to back is still one camera frame, so
      * the rate is read off the SHORT gaps (a low percentile): at 30 no gap is under 33 ms.
      */
+    @Volatile private var restartRequested = false
+
+    /** Time again from the next frame (a second look; see the ladder's re-time). Any thread. */
+    fun restart() {
+        restartRequested = true
+    }
+
     fun note(timestampNs: Long) {
+        if (restartRequested) {
+            restartRequested = false
+            first = -1L
+            last = -1L
+            gaps.clear()
+            done = false
+        }
         if (done) return
         if (first < 0) { first = timestampNs + SETTLE_NS; return }
         if (timestampNs < first) return
@@ -6261,6 +6309,9 @@ internal class FrameRateMeter {
         const val KEEP_SHARE = 0.75
     }
 }
+
+/** A short first frame-rate reading is timed again this long after: past ShutterControl's metering. */
+private const val RETIME_AFTER_MS = 2_500L
 
 /** "Highest" never asks above this: what a session with preview, analysis and video can run. */
 private const val HIGHEST_MAX_FPS = 60
@@ -6840,12 +6891,28 @@ private fun bindCamera(
                 shutter.attach(b.second, rung.fps)
                 zoom.attach(b.second)
                 analysis?.let { onReady(b.first, it, rung.fps, sizeName(rung.quality)) }
+                /*
+                 * A SECOND LOOK BEFORE GIVING UP 60 (night net, 2026-12-11). The first timing
+                 * runs while auto-exposure is still metering, and under floodlights it stretches
+                 * the shutter and the camera runs ~30 for that moment. Stepping down on it lost
+                 * 60 for the whole session (1080p30 at 1/31 s: a long streak, every ball missed).
+                 * A moment later ShutterControl takes the shutter by hand and pins the frame to
+                 * 1/60, so a short first reading is timed once more after that; only a second
+                 * short one steps down.
+                 */
+                var retimed = false
                 meter?.onMeasured = { measured ->
                     ContextCompat.getMainExecutor(context).execute {
                         android.util.Log.i(ANALYSIS_TAG, "frame rate measured: %.1f fps for %s%d".format(measured, sizeName(rung.quality), rung.fps))
                         if (measured < rung.fps * FrameRateMeter.KEEP_SHARE) {
-                            android.util.Log.i(ANALYSIS_TAG, "camera stepping down: ${sizeName(rung.quality)}${rung.fps} was not delivered")
-                            climb(i + 1)
+                            if (!retimed) {
+                                retimed = true
+                                android.util.Log.i(ANALYSIS_TAG, "camera re-timing ${sizeName(rung.quality)}${rung.fps} once the shutter is set")
+                                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ meter?.restart() }, RETIME_AFTER_MS)
+                            } else {
+                                android.util.Log.i(ANALYSIS_TAG, "camera stepping down: ${sizeName(rung.quality)}${rung.fps} was not delivered")
+                                climb(i + 1)
+                            }
                         }
                     }
                 }
