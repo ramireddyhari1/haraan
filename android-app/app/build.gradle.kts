@@ -183,6 +183,9 @@ dependencies {
 
   // ML Kit Pose Detection (fast real-time on-device skeleton tracking)
   implementation("com.google.mlkit:pose-detection:18.0.0-beta5")
+  // Face finder for framing player photos (MVP award cards, star tiles). The Play-services
+  // build: the model comes with Google Play services, so it adds next to nothing to the APK.
+  implementation("com.google.android.gms:play-services-mlkit-face-detection:17.1.0")
 
   // The trained ball detector (scripts/ball-detector), DEBUG BUILDS ONLY while it is being
   // proven on real sessions: the runtime and the model live in src/debug, the tracker in main

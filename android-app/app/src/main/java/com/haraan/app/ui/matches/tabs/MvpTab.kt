@@ -735,11 +735,9 @@ private fun AwardHeroCard(
                 .opensPlayer(p.name)
         ) {
             if (p.photoUrl.isNotBlank()) {
-                coil.compose.AsyncImage(
-                    model = p.photoUrl,
+                FaceCropImage(
+                    url = p.photoUrl,
                     contentDescription = p.name,
-                    contentScale = ContentScale.Crop,
-                    alignment = Alignment.TopCenter,
                     modifier = Modifier.matchParentSize(),
                 )
             } else {
@@ -794,7 +792,7 @@ private fun AwardHeroCard(
                     modifier = Modifier.weight(1f).padding(bottom = 3.dp),
                 )
                 Text(
-                    "${p.points}", color = Color(0xFF0F8A7E), fontSize = 28.sp,
+                    "${p.points}", color = Color(0xFF2563EB), fontSize = 28.sp,
                     fontWeight = FontWeight.Bold, style = TextStyle(fontFeatureSettings = "tnum"),
                 )
             }
@@ -1200,30 +1198,69 @@ private fun StarCard(
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(CrexColors.Surface)
-            .border(1.dp, CrexColors.Border, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color.White)
+            .border(1.dp, Color(0xFFE6E8EB), RoundedCornerShape(18.dp))
+            .padding(6.dp)
     ) {
-        // Same panel as the awards, one scale down — the player's face with their name on
-        // the scrim, so a tile is recognisably the same object as the card above it.
-        AwardPhotoPanel(
-            name = p.name,
-            photoUrl = p.photoUrl,
-            accent = accent,
-            label = p.name,
-            height = 148.dp,
-            labelSize = 14.sp,
-            scrimHeight = 56.dp,
-            initialsSize = 40.sp,
-            onShare = onShare,
-            shareSize = 32.dp,
-        )
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 11.dp)) {
+        // Same build as the award cards, one size down: the photo inset and framed on the
+        // face, the name under it rather than over it.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(13.dp))
+                .background(accent.copy(alpha = 0.16f))
+                .opensPlayer(p.name)
+        ) {
+            if (p.photoUrl.isNotBlank()) {
+                FaceCropImage(
+                    url = p.photoUrl,
+                    contentDescription = p.name,
+                    modifier = Modifier.matchParentSize(),
+                )
+            } else {
+                // No photo: the player's initials, sized to sit inside the frame.
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.linearGradient(listOf(accent.copy(alpha = 0.30f), accent.copy(alpha = 0.10f)))
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        initialsOf(p.name),
+                        color = accent,
+                        fontSize = 40.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.sp,
+                    )
+                }
+            }
+            com.haraan.app.ui.membership.MemberPlate(
+                memberTierOf(p.name),
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
+            )
+            if (onShare != null) {
+                ShareDot(
+                    onClick = onShare,
+                    size = 32.dp,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                )
+            }
+        }
+        Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 9.dp, bottom = 6.dp)) {
+            Text(
+                p.name, color = CrexColors.TextPrimary, fontSize = 15.sp,
+                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(4.dp))
             lines.forEachIndexed { i, line ->
-                if (i > 0) Spacer(Modifier.height(4.dp))
+                if (i > 0) Spacer(Modifier.height(2.dp))
                 Text(
-                    line, color = CrexColors.TextPrimary, fontSize = 14.sp,
-                    fontWeight = FontWeight.Black,
+                    line, color = CrexColors.TextPrimary, fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
                     style = TextStyle(fontFeatureSettings = "tnum")
                 )
             }

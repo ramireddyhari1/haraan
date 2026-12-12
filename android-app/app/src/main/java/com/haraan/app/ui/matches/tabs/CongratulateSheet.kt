@@ -36,10 +36,14 @@ import com.haraan.app.data.SharedCard
 import com.haraan.app.data.TokenStore
 import com.haraan.app.ui.matches.MatchUiState
 import com.haraan.app.ui.matches.MvpPlayer
+import androidx.compose.material.icons.outlined.Handshake
+import androidx.compose.material.icons.outlined.Celebration
+import androidx.compose.ui.draw.shadow
 import kotlinx.coroutines.launch
 
-private val Teal = Color(0xFF0F8A7E)
-private val TealWash = Color(0xFFDDF1EE)
+// Haraan blue — every action in the app is this colour.
+private val Teal = Color(0xFF2563EB)
+private val TealWash = Color(0xFFEFF4FF)
 private val Ink = Color(0xFF14161A)
 
 /** Who can actually receive a message: a real account that isn't the viewer themselves. */
@@ -60,13 +64,20 @@ internal fun CongratulateButton(
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
+    val shape = RoundedCornerShape(14.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(46.dp)
-            .clip(RoundedCornerShape(23.dp))
-            .background(if (sent) Color.White else TealWash)
-            .border(1.5.dp, Teal, RoundedCornerShape(23.dp))
+            .height(48.dp)
+            .then(
+                if (sent) Modifier
+                    .clip(shape)
+                    .background(TealWash)
+                else Modifier
+                    .shadow(6.dp, shape, ambientColor = Teal, spotColor = Teal)
+                    .clip(shape)
+                    .background(Teal)
+            )
             .clickable(enabled = !sent) {
                 view.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
                 onClick()
@@ -74,17 +85,22 @@ internal fun CongratulateButton(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val icon = when {
+            sent -> Icons.Outlined.Check
+            label == "Show respect" -> Icons.Outlined.Handshake
+            else -> Icons.Outlined.Celebration
+        }
         Icon(
-            if (sent) Icons.Outlined.Check else Icons.Outlined.ChatBubbleOutline,
+            icon,
             contentDescription = null,
-            tint = if (sent) Teal else Ink,
-            modifier = Modifier.size(18.dp),
+            tint = if (sent) Teal else Color.White,
+            modifier = Modifier.size(19.dp),
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(9.dp))
         Text(
             if (sent) "Sent" else label,
-            color = if (sent) Teal else Ink,
-            fontSize = 14.sp,
+            color = if (sent) Teal else Color.White,
+            fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
         )
     }
