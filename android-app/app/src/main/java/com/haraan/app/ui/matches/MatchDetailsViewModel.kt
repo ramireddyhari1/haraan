@@ -201,6 +201,22 @@ class MatchDetailsViewModel : ViewModel() {
             resultLabel = o.optString("inningsLabel").takeUnless { it == "null" }.orEmpty(),
             isLive = o.optBoolean("isLive", false),
             winnerTeam = o.optInt("winnerTeam", -1).takeIf { it >= 0 } ?: winnerFromStatus(o),
+            milestones = o.optJSONArray("milestones")?.let { arr ->
+                (0 until arr.length()).mapNotNull { i ->
+                    val m = arr.optJSONObject(i) ?: return@mapNotNull null
+                    MatchMilestone(
+                        playerId = m.optString("playerId"),
+                        name = m.optString("name"),
+                        kind = m.optString("kind"),
+                        stat = m.optString("stat"),
+                        mark = m.optInt("mark"),
+                        total = m.optInt("total"),
+                        next = if (m.isNull("next")) null else m.optInt("next"),
+                        avatar = m.optString("avatar").takeUnless { it == "null" }.orEmpty(),
+                        avatarCut = m.optString("avatarCut").takeUnless { it == "null" }.orEmpty(),
+                    )
+                }
+            },
             // Was never parsed, so MatchUiState.sport always fell back to "cricket" and
             // every match — football included — opened the cricket scorecard.
             sport = o.optString("sport", "cricket").ifBlank { "cricket" },

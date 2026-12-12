@@ -744,6 +744,9 @@ class LiveMatchController extends Controller
                 'away' => 2,
                 default => 0,
             },
+            // Milestones this match produced: career marks crossed (1,000 runs, 50 wickets,
+            // 25 matches...) and the feats of the day (fifty, five-for). Finished matches only.
+            'milestones' => $this->buildMilestones($match),
             // Current partnership + last wicket, derived from the live innings — real
             // values (no "0(0)" / "N/A" placeholders) or null when there's nothing yet.
             'partnership' => $partnership,
@@ -1612,6 +1615,204 @@ class LiveMatchController extends Controller
      * bowlers to the other one — so batting and bowling spells across both innings
      * aggregate onto one row. Keyed by display name, exactly like the replay itself.
      */
+    /** Career marks worth announcing, per stat. */
+    private const MILESTONE_MARKS = [
+        'runs' => [50, 100, 250, 500, 750, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 7500, 10000],
+        'wickets' => [5, 10, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500],
+        'matches' => [5, 10, 25, 50, 100, 150, 200, 250, 300, 400, 500],
+        'sixes' => [10, 25, 50, 100, 150, 200, 300, 500],
+    ];
+
+    /**
+     * What this match meant beyond its scorecard: the career marks each player crossed in it
+     * (their totals from every finished match up to and including this one, against the
+     * same totals without it) and the single-match feats they hit (fifty, hundred, three-
+     * and five-wicket hauls, hat-trick).
+     *
+     * Read straight from `player_match_stats` - the same rows the profile's career numbers
+     * are summed from - so a "1,500 career runs" card can never disagree with the profile.
+     * One query for every player in the match, not one per player.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function buildMilestones(LiveMatch $match): array
+    {
+        if ($match->completed_at === null) {
+            return [];
+        }
+        // Box cricket (6 overs or fewer, which is most of what is played on Haraan): a fifty
+        // or a three-for barely happens in 36 balls, so the day's feats are cut to its size.
+        // Unknown length counts as box, because that is what an unlabelled match nearly is.
+        $overs = (int) ($match->sport_state['format']['overs'] ?? 0);
+        if ($overs <= 0 && preg_match('/(\d+)\s*Over/i', (string) $match->competition, $om) === 1) {
+            $overs = (int) $om[1];
+        }
+        $box = $overs <= 6;
+        try {
+            $here = \App\Models\PlayerMatchStat::query()
+                ->where('match_id', $match->id)
+                ->where('sport', 'cricket')
+                ->whereNotNull('player_id')
+                ->get();
+            if ($here->isEmpty()) {
+                return [];
+            }
+            $pids = $here->pluck('player_id')->map(fn ($p) => (string) $p)->unique()->values()->all();
+
+            $rows = \App\Models\PlayerMatchStat::query()
+                ->join('live_matches', 'live_matches.id', '=', 'player_match_stats.match_id')
+                ->whereNotNull('live_matches.completed_at')
+                ->where('player_match_stats.sport', 'cricket')
+                ->whereIn('player_match_stats.player_id', $pids)
+                ->where(function ($q) use ($match) {
+                    $q->where('live_matches.completed_at', '<', $match->completed_at)
+                        ->orWhere('live_matches.id', $match->id);
+                })
+                ->get(['player_match_stats.*']);
+
+            $sum = static function ($row): array {
+                $s = (array) $row->stats;
+                $t = ['runs' => 0, 'wickets' => 0, 'sixes' => 0, 'matches' => (bool) ($row->played ?? true) ? 1 : 0];
+                foreach ($s['batting']['innings'] ?? [] as $inn) {
+                    $t['runs'] += (int) ($inn['runs'] ?? 0);
+                    $t['sixes'] += (int) ($inn['sixes'] ?? 0);
+                }
+                foreach ($s['bowling']['innings'] ?? [] as $inn) {
+                    $t['wickets'] += (int) ($inn['wickets'] ?? 0);
+                }
+
+                return $t;
+            };
+
+            $after = [];
+            $thisMatch = [];
+            foreach ($rows as $row) {
+                $pid = (string) $row->player_id;
+                $t = $sum($row);
+                foreach ($t as $k => $v) {
+                    $after[$pid][$k] = ($after[$pid][$k] ?? 0) + $v;
+                }
+                if ((int) $row->match_id === (int) $match->id) {
+                    $thisMatch[$pid] = ['t' => $t, 'row' => $row];
+                }
+            }
+
+            $out = [];
+            foreach ($thisMatch as $pid => $m) {
+                $name = (string) ($m['row']->player_name ?? '');
+                // Career marks crossed in this match; only the highest one per stat.
+                foreach (self::MILESTONE_MARKS as $stat => $marks) {
+                    $total = (int) ($after[$pid][$stat] ?? 0);
+                    $before = $total - (int) ($m['t'][$stat] ?? 0);
+                    $crossed = null;
+                    foreach ($marks as $mark) {
+                        if ($before < $mark && $total >= $mark) {
+                            $crossed = $mark;
+                        }
+                    }
+                    if ($crossed === null) {
+                        continue;
+                    }
+                    $next = null;
+                    foreach ($marks as $mark) {
+                        if ($mark > $total) {
+                            $next = $mark;
+                            break;
+                        }
+                    }
+                    $out[] = [
+                        'playerId' => $pid, 'name' => $name, 'kind' => 'career', 'stat' => $stat,
+                        'mark' => $crossed, 'total' => $total, 'next' => $next,
+                    ];
+                }
+                // Feats of the day, from this match's own innings.
+                $s = (array) $m['row']->stats;
+                $bestRuns = 0;
+                $bestBalls = 0;
+                $matchSixes = 0;
+                foreach ($s['batting']['innings'] ?? [] as $inn) {
+                    $matchSixes += (int) ($inn['sixes'] ?? 0);
+                    if ((int) ($inn['runs'] ?? 0) > $bestRuns) {
+                        $bestRuns = (int) $inn['runs'];
+                        $bestBalls = (int) ($inn['balls'] ?? 0);
+                    }
+                }
+                $feat = static fn (string $stat, int $mark, int $total): array => [
+                    'playerId' => $pid, 'name' => $name, 'kind' => 'feat',
+                    'stat' => $stat, 'mark' => $mark, 'total' => $total, 'next' => null,
+                ];
+                $batFeat = false;
+                if ($bestRuns >= 50) {
+                    $out[] = $feat($bestRuns >= 100 ? 'hundred' : 'fifty', $bestRuns, $bestBalls);
+                    $batFeat = true;
+                } elseif ($box && $bestRuns >= 25) {
+                    $out[] = $feat('box_25', $bestRuns, $bestBalls);
+                    $batFeat = true;
+                }
+                // A blitz only when it isn't already the 25 above: 15+ at 200 or better.
+                if ($box && ! $batFeat && $bestRuns >= 15 && $bestBalls > 0 && $bestRuns >= 2 * $bestBalls) {
+                    $out[] = $feat('blitz', $bestRuns, $bestBalls);
+                }
+                if ($box && $matchSixes >= 3) {
+                    $out[] = $feat('sixes', $matchSixes, $bestRuns);
+                }
+                $bestW = 0;
+                $bestR = 0;
+                $hattricks = 0;
+                foreach ($s['bowling']['innings'] ?? [] as $inn) {
+                    $hattricks += (int) ($inn['hattricks'] ?? 0);
+                    if ((int) ($inn['wickets'] ?? 0) > $bestW) {
+                        $bestW = (int) $inn['wickets'];
+                        $bestR = (int) ($inn['runs'] ?? 0);
+                    }
+                }
+                if ($hattricks > 0) {
+                    $out[] = [
+                        'playerId' => $pid, 'name' => $name, 'kind' => 'feat', 'stat' => 'hattrick',
+                        'mark' => 3, 'total' => $bestR, 'next' => null,
+                    ];
+                } elseif ($bestW >= 3) {
+                    $out[] = $feat($bestW >= 5 ? 'five_for' : 'three_for', $bestW, $bestR);
+                } elseif ($box && $bestW >= 2) {
+                    $out[] = $feat('box_two', $bestW, $bestR);
+                }
+            }
+
+            // Biggest news first: career marks by size, then the day's feats.
+            usort($out, function (array $a, array $b): int {
+                $rank = fn (array $m): int => match ($m['kind'] . ':' . $m['stat']) {
+                    'feat:hundred' => 950, 'feat:five_for' => 940, 'feat:hattrick' => 935,
+                    'feat:fifty' => 500, 'feat:three_for' => 490,
+                    'feat:box_25' => 470, 'feat:box_two' => 460, 'feat:sixes' => 450, 'feat:blitz' => 440,
+                    default => min(990, 300 + (int) $m['mark'] / ($m['stat'] === 'runs' ? 5 : 1)),
+                };
+
+                return $rank($b) <=> $rank($a);
+            });
+
+            $out = array_slice($out, 0, 12);
+
+            // The player's Haraan AI avatar, and its background-free cut-out, which the
+            // milestone card stands on the badge's colour. Blank when they haven't made one.
+            $avatars = User::whereIn('player_id', array_values(array_unique(array_column($out, 'playerId'))))
+                ->where('is_guest', false)
+                ->pluck('player_avatar', 'player_id');
+            foreach ($out as &$row) {
+                $av = (string) ($avatars[$row['playerId']] ?? '');
+                $cut = $av !== '' ? AvatarCutout::existing($av) : '';
+                $row['avatar'] = (string) (\App\Support\MediaUrl::resolve($av) ?? '');
+                $row['avatarCut'] = (string) (\App\Support\MediaUrl::resolve($cut) ?? '');
+            }
+            unset($row);
+
+            return $out;
+        } catch (\Throwable $e) {
+            report($e);
+
+            return [];
+        }
+    }
+
     private function buildMvp(LiveMatch $match, array $cards, ?User $viewer = null): array
     {
         if (empty($cards)) {

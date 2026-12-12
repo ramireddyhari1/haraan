@@ -99,7 +99,6 @@ internal fun matchShareUrl(matchId: String): String =
  * image that will be sent, and every target sends that image — the link rides along as the
  * caption so the chat can still tap through to the full scorecard.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AwardShareSheet(
     state: MatchUiState,
@@ -107,13 +106,6 @@ internal fun AwardShareSheet(
     share: AwardShare,
     onDismiss: () -> Unit,
 ) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val clipboard = LocalClipboardManager.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val layer = rememberGraphicsLayer()
-    var busy by remember { mutableStateOf(false) }
-
     val p = share.player
     val url = if (matchId.isNotBlank()) matchShareUrl(matchId) else ""
     val caption = buildString {
@@ -124,6 +116,36 @@ internal fun AwardShareSheet(
         if (!state.isLive && state.resultLabel.isNotBlank()) append(". ${state.resultLabel}")
         if (url.isNotBlank()) append("\nFull scorecard on Haraan: $url")
     }
+    ShareCardSheet(
+        chooserTitle = "Share ${share.award}",
+        caption = caption,
+        url = url,
+        fileStem = "Haraan_${share.award.replace(' ', '_')}_${p.name.replace(' ', '_')}",
+        onDismiss = onDismiss,
+    ) { AwardShareCard(state, share, url) }
+}
+
+/**
+ * The sheet every match share uses: the card exactly as it will be sent, then the phone's
+ * own apps and the plain actions. [card] is drawn once and captured from that same drawing.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ShareCardSheet(
+    chooserTitle: String,
+    caption: String,
+    url: String,
+    fileStem: String,
+    onDismiss: () -> Unit,
+    cardWidth: androidx.compose.ui.unit.Dp = 260.dp,
+    card: @Composable () -> Unit,
+) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val layer = rememberGraphicsLayer()
+    var busy by remember { mutableStateOf(false) }
 
     fun run(block: suspend () -> Unit) {
         if (busy) return
@@ -145,7 +167,7 @@ internal fun AwardShareSheet(
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         if (pkg == null) {
-            ctx.startActivity(Intent.createChooser(send, "Share ${share.award}"))
+            ctx.startActivity(Intent.createChooser(send, chooserTitle))
         } else {
             try {
                 ctx.startActivity(send.setPackage(pkg))
@@ -169,12 +191,12 @@ internal fun AwardShareSheet(
             // Exactly what is drawn here is what is sent.
             Box(
                 Modifier
-                    .width(260.dp)
+                    .width(cardWidth)
                     .drawWithContent {
                         layer.record { this@drawWithContent.drawContent() }
                         drawLayer(layer)
                     }
-            ) { AwardShareCard(state, share, url) }
+            ) { card() }
 
             Spacer(Modifier.height(22.dp))
             Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFEDEEF0)))
@@ -197,7 +219,7 @@ internal fun AwardShareSheet(
                 }
                 ShareTarget("Save image", onClick = {
                     run {
-                        saveToGallery(ctx, layer, "Haraan_${share.award.replace(' ', '_')}_${p.name.replace(' ', '_')}")
+                        saveToGallery(ctx, layer, fileStem)
                         Toast.makeText(ctx, "Saved to Pictures/Haraan", Toast.LENGTH_SHORT).show()
                     }
                 }) { LineAction(Icons.Outlined.Download) }

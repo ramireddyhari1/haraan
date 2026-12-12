@@ -119,6 +119,8 @@ internal fun CongratulateSheet(
     p: MvpPlayer,
     onSent: () -> Unit,
     onDismiss: () -> Unit,
+    /** Ready-made lines to offer instead of the award's own (milestones bring theirs). */
+    suggested: List<String>? = null,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -127,7 +129,7 @@ internal fun CongratulateSheet(
 
     val first = p.name.trim().split(Regex("\\s+")).firstOrNull().orEmpty().ifBlank { p.name }
     val inDefeat = award == "Lone Warrior"
-    val lines = buildList {
+    val lines = suggested?.takeIf { it.isNotEmpty() } ?: buildList {
         if (inDefeat) add("Fought hard today, $first. Respect.") else add("Well played, $first!")
         val batLed = p.didBat && (p.batPoints >= p.bowlPoints || !p.didBowl)
         if (batLed) add("What a knock — ${p.runs} off ${p.ballsFaced}!")

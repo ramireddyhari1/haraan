@@ -109,6 +109,19 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
             onDismiss = { congratulating = null },
         )
     }
+    // Milestones: the one being shared, and the one being congratulated.
+    var sharingMilestone by remember { mutableStateOf<com.haraan.app.ui.matches.MatchMilestone?>(null) }
+    sharingMilestone?.let { MilestoneShareSheet(state, matchId, it, onDismiss = { sharingMilestone = null }) }
+    var cheering by remember { mutableStateOf<Pair<com.haraan.app.ui.matches.MatchMilestone, MvpPlayer>?>(null) }
+    cheering?.let { (m, p) ->
+        val look = remember(m) { m.look() }
+        CongratulateSheet(
+            state, matchId, look.title, p,
+            onSent = { congratulated += "${m.playerId}|${m.stat}|${m.mark}" },
+            onDismiss = { cheering = null },
+            suggested = look.cheers,
+        )
+    }
     val topPoints = leader.points.coerceAtLeast(1)
     val chasing = players.drop(1)
 
@@ -139,6 +152,23 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
         val warrior = if (winner == 0) null
             else players.filter { it.team != winner && it.points > 0 }.maxByOrNull { it.points }
         val share: (String, MvpPlayer) -> Unit = { award, p -> sharer(award, p) }
+
+        // ── Milestones: career marks crossed and the day's feats ──
+        val milestones = state.milestones.orEmpty()
+        if (!state.isLive && milestones.isNotEmpty()) {
+            item(key = "milestones-label") { SectionLabel("MILESTONES") }
+            item(key = "milestones") {
+                MilestonesRow(
+                    state = state,
+                    milestones = milestones,
+                    congratulated = congratulated,
+                    onShare = { sharingMilestone = it },
+                    onCongratulate = { m, p ->
+                        if (p.canBeMessaged()) cheering = m to p else sharingMilestone = m
+                    },
+                )
+            }
+        }
 
         item(key = "heroes-label") {
             SectionLabel(if (state.isLive) "LEADING THE MATCH" else "HEROES OF THE MATCH")
@@ -1529,3 +1559,4 @@ private fun initials(name: String): String {
         else -> (parts[0].take(1) + parts[1].take(1)).uppercase()
     }
 }
+

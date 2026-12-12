@@ -95,6 +95,26 @@ data class InningsCard(
  * the player didn't bat / bowl. Fielding isn't included — the scorer never records the
  * fielder, so catches can't be credited to anyone.
  */
+/**
+ * One milestone from a finished match. [kind] "career": the player's career [stat] total
+ * ("runs" | "wickets" | "matches" | "sixes") went past [mark] in this match; [total] is the
+ * new total and [next] the next mark (null at the top). [kind] "feat": the day's [stat]
+ * ("fifty" | "hundred" | "three_for" | "five_for" | "hattrick"); [mark] is the runs or
+ * wickets and [total] the balls faced or runs conceded.
+ */
+data class MatchMilestone(
+    val playerId: String,
+    val name: String,
+    val kind: String,
+    val stat: String,
+    val mark: Int,
+    val total: Int,
+    val next: Int?,
+    /** Their Haraan AI player avatar, and the same with its background cut away. */
+    val avatar: String = "",
+    val avatarCut: String = "",
+)
+
 data class MvpPlayer(
     val name: String,
     /**
@@ -162,6 +182,11 @@ data class MatchUiState(
     val isLive: Boolean = true,
     /** Which side won: 1 = team1, 2 = team2, 0 = live, tied or unknown. */
     val winnerTeam: Int = 0,
+    /**
+     * What the match meant beyond its scorecard (MVP tab, Milestones): career marks crossed
+     * and the day's feats. Null when the server is too old to send them.
+     */
+    val milestones: List<MatchMilestone>? = null,
     /** Sport code, e.g. "cricket", "football", "badminton". Drives which scorer/view opens. */
     val sport: String = "cricket",
     /**
