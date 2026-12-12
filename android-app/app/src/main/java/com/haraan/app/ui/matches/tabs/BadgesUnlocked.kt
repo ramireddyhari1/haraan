@@ -48,13 +48,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -273,10 +270,26 @@ internal fun BadgeCelebration(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+        // A plain dim with the match page blurred behind it (Android 12+, where the phone
+        // allows it) - not a coloured wash over everything.
+        val dialogView = LocalView.current
+        LaunchedEffect(Unit) {
+            val window = (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+            if (window != null) {
+                window.setDimAmount(0f)
+                if (android.os.Build.VERSION.SDK_INT >= 31) {
+                    window.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    window.attributes = window.attributes.apply { blurBehindRadius = 70 }
+                }
+            }
+        }
+        val canBlur = android.os.Build.VERSION.SDK_INT >= 31 &&
+            (LocalContext.current.getSystemService(android.content.Context.WINDOW_SERVICE) as android.view.WindowManager)
+                .isCrossWindowBlurEnabled
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color(0xE60B1020))
+                .background(Color.Black.copy(alpha = if (canBlur) 0.5f else 0.62f))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDismiss() },
         ) {
             Confetti(accent, Modifier.fillMaxSize())
@@ -355,10 +368,12 @@ private fun CelebrationCard(
             pop.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow))
         }
     }
-    val shine = rememberInfiniteTransition(label = "shine")
-    val sweep by shine.animateFloat(
-        initialValue = -0.6f, targetValue = 1.6f,
-        animationSpec = infiniteRepeatable(tween(2200, delayMillis = 600, easing = LinearEasing)), label = "sweep",
+    // No painted-on shine (it read as fake): just a soft light behind the medal, breathing.
+    val glowAnim = rememberInfiniteTransition(label = "glow")
+    val glow by glowAnim.animateFloat(
+        initialValue = 0.55f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1800, easing = LinearEasing), androidx.compose.animation.core.RepeatMode.Reverse),
+        label = "glowAlpha",
     )
 
     Column(
@@ -396,24 +411,17 @@ private fun CelebrationCard(
                     .background(Brush.verticalGradient(listOf(Color.Transparent, dark)))
             )
             Box(
+                Modifier.align(Alignment.CenterStart).padding(start = 4.dp).size(170.dp)
+                    .graphicsLayer { alpha = glow * pop.value.coerceIn(0f, 1f) }
+                    .background(
+                        Brush.radialGradient(listOf(Color.White.copy(alpha = 0.38f), Color.White.copy(alpha = 0.10f), Color.Transparent))
+                    )
+            )
+            Box(
                 Modifier
                     .align(Alignment.CenterStart)
                     .padding(start = 14.dp)
-                    .graphicsLayer {
-                        scaleX = pop.value; scaleY = pop.value
-                        compositingStrategy = CompositingStrategy.Offscreen
-                    }
-                    .drawWithContent {
-                        drawContent()
-                        val w = size.width
-                        drawRect(
-                            Brush.linearGradient(
-                                listOf(Color.Transparent, Color.White.copy(alpha = 0.55f), Color.Transparent),
-                                start = Offset(w * sweep - w * 0.3f, 0f), end = Offset(w * sweep + w * 0.3f, size.height),
-                            ),
-                            blendMode = BlendMode.SrcAtop,
-                        )
-                    },
+                    .graphicsLayer { scaleX = pop.value; scaleY = pop.value },
             ) { BadgeArt(b, 150.dp) }
             Text(
                 tier.uppercase() + " BADGE",
