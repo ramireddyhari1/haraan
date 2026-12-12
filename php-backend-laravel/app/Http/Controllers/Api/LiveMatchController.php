@@ -747,6 +747,9 @@ class LiveMatchController extends Controller
             // Milestones this match produced: career marks crossed (1,000 runs, 50 wickets,
             // 25 matches...) and the feats of the day (fifty, five-for). Finished matches only.
             'milestones' => $this->buildMilestones($match),
+            // Badges the players unlocked with this match (the reward engine stamps each
+            // unlock with the match that earned it). Finished matches only.
+            'badgesUnlocked' => $this->buildBadgesUnlocked($match),
             // Current partnership + last wicket, derived from the live innings — real
             // values (no "0(0)" / "N/A" placeholders) or null when there's nothing yet.
             'partnership' => $partnership,
@@ -1615,6 +1618,55 @@ class LiveMatchController extends Controller
      * bowlers to the other one — so batting and bowling spells across both innings
      * aggregate onto one row. Keyed by display name, exactly like the replay itself.
      */
+    /**
+     * The badges this match unlocked, rarest tier first: who, which badge, and the faces to
+     * put beside it (profile photo, AI avatar and its cut-out).
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function buildBadgesUnlocked(LiveMatch $match): array
+    {
+        if ($match->completed_at === null) {
+            return [];
+        }
+        try {
+            $rows = \App\Models\PlayerBadge::query()
+                ->join('users', 'users.id', '=', 'player_badges.user_id')
+                ->join('badge_definitions', 'badge_definitions.key', '=', 'player_badges.badge_key')
+                ->where('player_badges.match_id', $match->id)
+                ->get([
+                    'player_badges.badge_key', 'player_badges.unlocked_at',
+                    'users.player_id', 'users.name', 'users.avatar', 'users.player_avatar',
+                    'badge_definitions.name as badge_name', 'badge_definitions.description',
+                    'badge_definitions.icon', 'badge_definitions.tier', 'badge_definitions.sort',
+                ]);
+            $tierRank = ['legend' => 5, 'platinum' => 4, 'gold' => 3, 'silver' => 2, 'bronze' => 1];
+            $out = $rows->map(function ($r) {
+                $av = (string) ($r->player_avatar ?? '');
+                $cut = $av !== '' ? AvatarCutout::existing($av) : '';
+
+                return [
+                    'playerId' => (string) $r->player_id,
+                    'name' => (string) $r->name,
+                    'photo' => (string) (\App\Support\MediaUrl::resolve($r->avatar) ?? ''),
+                    'avatar' => (string) (\App\Support\MediaUrl::resolve($av) ?? ''),
+                    'avatarCut' => (string) (\App\Support\MediaUrl::resolve($cut) ?? ''),
+                    'key' => (string) $r->badge_key,
+                    'label' => (string) $r->badge_name,
+                    'description' => (string) ($r->description ?? ''),
+                    'icon' => (string) $r->icon,
+                    'tier' => strtolower((string) $r->tier),
+                ];
+            })->sortByDesc(fn (array $b) => $tierRank[$b['tier']] ?? 0)->values()->all();
+
+            return array_slice($out, 0, 30);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return [];
+        }
+    }
+
     /** What this match meant beyond its scorecard — see CricketMilestones. */
     private function buildMilestones(LiveMatch $match): array
     {

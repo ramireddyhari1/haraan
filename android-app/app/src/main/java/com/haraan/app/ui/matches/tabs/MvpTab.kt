@@ -122,6 +122,29 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
             suggested = look.cheers,
         )
     }
+    // Badges unlocked: the celebration (which badge it opened on), its share and its message.
+    val badges = state.badgesUnlocked
+    var celebrating by remember { mutableStateOf<Int?>(null) }
+    var sharingBadge by remember { mutableStateOf<com.haraan.app.ui.matches.MatchBadge?>(null) }
+    var cheeringBadge by remember { mutableStateOf<Pair<com.haraan.app.ui.matches.MatchBadge, MvpPlayer>?>(null) }
+    celebrating?.let { start ->
+        BadgeCelebration(
+            state, matchId, badges, start, congratulated,
+            onCongratulate = { b, p -> if (p.canBeMessaged()) cheeringBadge = b to p else sharingBadge = b },
+            onShare = { sharingBadge = it },
+            onDismiss = { celebrating = null },
+        )
+    }
+    sharingBadge?.let { BadgeShareSheet(state, matchId, it, onDismiss = { sharingBadge = null }) }
+    cheeringBadge?.let { (b, p) ->
+        val first = b.name.trim().split(Regex("\\s+")).firstOrNull().orEmpty().ifBlank { b.name }
+        CongratulateSheet(
+            state, matchId, b.label, p,
+            onSent = { congratulated += "badge|${b.playerId}|${b.key}" },
+            onDismiss = { cheeringBadge = null },
+            suggested = listOf("Congrats on ${b.label}, $first!", "${b.label} — well earned!", "Great game today, $first!"),
+        )
+    }
     val topPoints = leader.points.coerceAtLeast(1)
     val chasing = players.drop(1)
 
@@ -245,6 +268,12 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
+        }
+
+        // ── Badges unlocked with this match ──
+        if (!state.isLive && badges.isNotEmpty()) {
+            item(key = "badges-label") { SectionLabel("BADGES UNLOCKED") }
+            item(key = "badges") { BadgesUnlockedRow(badges) { celebrating = it } }
         }
 
         item(key = "formula") { MvpFormula() }
@@ -1559,4 +1588,5 @@ private fun initials(name: String): String {
         else -> (parts[0].take(1) + parts[1].take(1)).uppercase()
     }
 }
+
 

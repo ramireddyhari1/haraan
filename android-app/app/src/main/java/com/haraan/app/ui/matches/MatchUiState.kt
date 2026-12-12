@@ -102,6 +102,20 @@ data class InningsCard(
  * ("fifty" | "hundred" | "three_for" | "five_for" | "hattrick"); [mark] is the runs or
  * wickets and [total] the balls faced or runs conceded.
  */
+/** One badge a player unlocked with this match. [icon] and [tier] pick the medal artwork. */
+data class MatchBadge(
+    val playerId: String,
+    val name: String,
+    val photo: String,
+    val avatar: String,
+    val avatarCut: String,
+    val key: String,
+    val label: String,
+    val description: String,
+    val icon: String,
+    val tier: String,
+)
+
 data class MatchMilestone(
     val playerId: String,
     val name: String,
@@ -191,6 +205,8 @@ data class MatchUiState(
      * and the day's feats. Null when the server is too old to send them.
      */
     val milestones: List<MatchMilestone>? = null,
+    /** Badges the players unlocked with this match (MVP tab, bottom). */
+    val badgesUnlocked: List<MatchBadge> = emptyList(),
     /** Sport code, e.g. "cricket", "football", "badminton". Drives which scorer/view opens. */
     val sport: String = "cricket",
     /**

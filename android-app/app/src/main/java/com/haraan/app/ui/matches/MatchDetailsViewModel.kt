@@ -201,6 +201,18 @@ class MatchDetailsViewModel : ViewModel() {
             resultLabel = o.optString("inningsLabel").takeUnless { it == "null" }.orEmpty(),
             isLive = o.optBoolean("isLive", false),
             winnerTeam = o.optInt("winnerTeam", -1).takeIf { it >= 0 } ?: winnerFromStatus(o),
+            badgesUnlocked = o.optJSONArray("badgesUnlocked")?.let { arr ->
+                fun JSONObject.s(k: String) = optString(k).takeUnless { it == "null" }.orEmpty()
+                (0 until arr.length()).mapNotNull { i ->
+                    val b = arr.optJSONObject(i) ?: return@mapNotNull null
+                    MatchBadge(
+                        playerId = b.s("playerId"), name = b.s("name"), photo = b.s("photo"),
+                        avatar = b.s("avatar"), avatarCut = b.s("avatarCut"), key = b.s("key"),
+                        label = b.s("label"), description = b.s("description"),
+                        icon = b.s("icon"), tier = b.s("tier"),
+                    )
+                }
+            }.orEmpty(),
             milestones = o.optJSONArray("milestones")?.let { arr ->
                 (0 until arr.length()).mapNotNull { i ->
                     val m = arr.optJSONObject(i) ?: return@mapNotNull null
