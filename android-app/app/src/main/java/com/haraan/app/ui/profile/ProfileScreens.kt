@@ -1174,6 +1174,19 @@ private fun ProfileContent(
         if (p.careerTabs.badges) repo.badges(token, p.playerId).let { badgesFailed = it == null; if (it != null) badgeBook = it }
     }
 
+    // ── Milestones (cricket) ─────────────────────────────────────────────
+    val showMilestones = mainSportKey(p) == "cricket" ||
+        p.careerBook?.sports.orEmpty().any { it.key.equals("cricket", true) && it.matches > 0 }
+    var milestones by remember(p.playerId) { mutableStateOf<PlayerMilestones?>(null) }
+    var milestonesFailed by remember(p.playerId) { mutableStateOf(false) }
+    LaunchedEffect(p.playerId, refreshing, showMilestones) {
+        if (refreshing || !showMilestones) return@LaunchedEffect
+        fetchPlayerMilestones(TokenStore.getToken(context), p.playerId).let {
+            milestonesFailed = it == null
+            if (it != null) milestones = it
+        }
+    }
+
     LaunchedEffect(p.playerId) { loadPosts() }
     // Re-read whenever a pull-to-refresh settles too: a tournament created a minute ago, or
     // one that just went live, should appear without leaving the screen.
@@ -1288,6 +1301,7 @@ private fun ProfileContent(
                 matchesIcon = sportIcon(mainSportKey(p)),
                 showTrophies = p.careerTabs.trophies,
                 showBadges = p.careerTabs.badges,
+                showMilestones = showMilestones,
             ) { selectedTab = it }
         }
 
@@ -1487,6 +1501,19 @@ private fun ProfileContent(
                     else -> item { BadgesContent(book) }
                 }
             }
+            // ── Milestones ───────────────────────────────────────────────────
+            TAB_MILESTONES -> {
+                val data = milestones
+                when {
+                    data == null && !milestonesFailed -> item {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 44.dp), Alignment.Center) {
+                            CircularProgressIndicator(color = BlueBright, modifier = Modifier.size(26.dp))
+                        }
+                    }
+                    data == null -> item { TabEmpty("Couldn't load milestones", "Check your connection and pull down to refresh.") }
+                    else -> item { ProfileMilestonesContent(data, p.avatar.orEmpty(), onOpenMatch) }
+                }
+            }
             // ── Insights ─────────────────────────────────────────────────────
             // This one player's own game, drawn from real figures only (ProfileInsights.kt).
             TAB_INSIGHTS -> item {
@@ -1642,6 +1669,7 @@ private fun ProfileTabs(
     matchesIcon: ImageVector = Icons.Filled.SportsScore,
     showTrophies: Boolean = true,
     showBadges: Boolean = true,
+    showMilestones: Boolean = false,
     onSelect: (Int) -> Unit,
 ) {
     // Display order; each tab keeps its stable id (the `when` in the list switches on it).
@@ -1654,6 +1682,7 @@ private fun ProfileTabs(
         add(Triple(TAB_MATCHES, "Matches", matchesIcon))
         add(Triple(TAB_INSIGHTS, "Insights", Icons.Filled.Insights))
         add(Triple(TAB_STATS, "Stats", Icons.Filled.BarChart))
+        if (showMilestones) add(Triple(TAB_MILESTONES, "Milestones", Icons.Filled.MilitaryTech))
         if (showTrophies) add(Triple(TAB_TROPHIES, "Trophies", Icons.Filled.EmojiEvents))
         if (showBadges) add(Triple(TAB_BADGES, "Badges", Icons.Filled.MilitaryTech))
         add(Triple(TAB_TOURNAMENTS, "Tournaments", Icons.Filled.Groups))
@@ -4169,3 +4198,4 @@ private const val TAB_ABOUT = 3
 private const val TAB_INSIGHTS = 4
 private const val TAB_TROPHIES = 5
 private const val TAB_BADGES = 6
+private const val TAB_MILESTONES = 7

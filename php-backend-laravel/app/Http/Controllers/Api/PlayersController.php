@@ -2189,6 +2189,20 @@ final class PlayersController extends Controller
     }
 
     /**
+     * GET /api/players/{player}/milestones — the profile's Milestones tab: every career mark
+     * and match feat this player has reached (newest first) and the road to each next mark.
+     */
+    public function milestones(string $playerId): JsonResponse
+    {
+        $target = $this->resolvePlayer($playerId);
+        if ($target === null) {
+            return response()->json(['error' => 'Player not found'], 404);
+        }
+
+        return response()->json(app(\App\Services\Stats\CricketMilestones::class)->forPlayer((string) $target->player_id));
+    }
+
+    /**
      * GET /api/players/{player}/badges — the profile's Badges tab: one milestone ladder per
      * sport and figure, with the player's real value against the next rung.
      */

@@ -516,6 +516,7 @@ Route::middleware('auth.jwt.optional')->get('players/{player}/tournaments', [Pla
 // rest of a profile; two-segment paths, so the players/{playerId} catch-all can't swallow them.
 Route::get('players/{player}/trophies', [PlayersController::class, 'trophies']);
 Route::get('players/{player}/badges', [PlayersController::class, 'badges']);
+Route::get('players/{player}/milestones', [PlayersController::class, 'milestones']);
 
 // Player-hosted tournaments, every sport. Creating one is a ranked action (complete profile +
 // trust gate in the controller); reading one is public.

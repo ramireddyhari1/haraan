@@ -113,6 +113,10 @@ data class MatchMilestone(
     /** Their Haraan AI player avatar, and the same with its background cut away. */
     val avatar: String = "",
     val avatarCut: String = "",
+    /** Profile list only: the match it happened in. */
+    val matchId: Long = 0L,
+    val date: String = "",
+    val matchTitle: String = "",
 )
 
 data class MvpPlayer(

@@ -187,7 +187,7 @@ private fun badgeRes(tier: String, icon: String): Int? {
 }
 
 @Composable
-private fun MilestoneBadge(look: MilestoneLook, size: Dp, modifier: Modifier = Modifier) {
+internal fun MilestoneBadge(look: MilestoneLook, size: Dp, modifier: Modifier = Modifier) {
     val res = badgeRes(look.tier, look.icon)
     if (res != null) {
         Image(painterResource(res), contentDescription = look.title, modifier = modifier.size(size))
@@ -262,9 +262,9 @@ internal fun MilestonesRow(
  * it when there is no cut-out, initials when there is nothing. The badge sits in its corner.
  */
 @Composable
-private fun AvatarStage(
+internal fun AvatarStage(
     m: MatchMilestone,
-    p: MvpPlayer?,
+    photoUrl: String,
     look: MilestoneLook,
     badge: Dp,
     modifier: Modifier = Modifier,
@@ -284,7 +284,7 @@ private fun AvatarStage(
                 Modifier.align(Alignment.TopCenter).padding(top = 6.dp).fillMaxWidth(0.95f)
                     .aspectRatio(1f).clip(CircleShape).background(Color.White.copy(alpha = 0.10f))
             )
-            val photo = p?.photoUrl.orEmpty()
+            val photo = photoUrl
             when {
                 m.avatarCut.isNotBlank() -> AsyncImage(
                     model = m.avatarCut, contentDescription = m.name, contentScale = ContentScale.Fit,
@@ -335,7 +335,7 @@ private fun MilestoneCard(
             Modifier.fillMaxWidth().padding(start = 8.dp, end = 14.dp, top = 8.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
-            AvatarStage(m, p, look, badge = 50.dp, modifier = Modifier.width(132.dp).height(164.dp))
+            AvatarStage(m, p?.photoUrl.orEmpty(), look, badge = 50.dp, modifier = Modifier.width(132.dp).height(164.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f).padding(bottom = 4.dp)) {
                 Text(
@@ -381,7 +381,7 @@ private fun MilestoneCard(
 }
 
 @Composable
-private fun ProgressRoad(progress: Float, accent: Color) {
+internal fun ProgressRoad(progress: Float, accent: Color) {
     Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFFEDEFF3))) {
         Box(
             Modifier.fillMaxWidth(progress).height(6.dp).clip(RoundedCornerShape(3.dp))
@@ -391,7 +391,7 @@ private fun ProgressRoad(progress: Float, accent: Color) {
 }
 
 @Composable
-private fun SmallCongrats(sent: Boolean, onClick: () -> Unit) {
+internal fun SmallCongrats(sent: Boolean, onClick: () -> Unit) {
     val view = LocalView.current
     Row(
         Modifier
@@ -415,7 +415,7 @@ private fun SmallCongrats(sent: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun RoundShare(onClick: () -> Unit) {
+internal fun RoundShare(onClick: () -> Unit) {
     val view = LocalView.current
     Box(
         Modifier
@@ -434,15 +434,38 @@ private fun RoundShare(onClick: () -> Unit) {
 
 @Composable
 internal fun MilestoneShareSheet(state: MatchUiState, matchId: String, m: MatchMilestone, onDismiss: () -> Unit) {
-    val look = remember(m) { m.look() }
-    val url = if (matchId.isNotBlank()) matchShareUrl(matchId) else ""
+    val p = state.playerFor(m)
     val t1 = state.team1FullName.ifBlank { state.team1 }
     val t2 = state.team2FullName.ifBlank { state.team2 }
+    MilestoneShareSheet(
+        m = m,
+        matchId = matchId,
+        photoUrl = p?.photoUrl.orEmpty(),
+        teamName = p?.teamName.orEmpty(),
+        matchTitle = "$t1 vs $t2",
+        result = if (state.isLive) "In progress" else state.resultLabel,
+        onDismiss = onDismiss,
+    )
+}
+
+/** The same share, from anywhere that knows the match only by its title (the profile). */
+@Composable
+internal fun MilestoneShareSheet(
+    m: MatchMilestone,
+    matchId: String,
+    photoUrl: String,
+    teamName: String,
+    matchTitle: String,
+    result: String,
+    onDismiss: () -> Unit,
+) {
+    val look = remember(m) { m.look() }
+    val url = if (matchId.isNotBlank()) matchShareUrl(matchId) else ""
     val caption = buildString {
         append("${m.name}: ${look.title}")
         if (look.kicker == "TODAY") append(" — ${look.line.trimEnd('.')}")
-        append(". $t1 vs $t2")
-        if (!state.isLive && state.resultLabel.isNotBlank()) append(", ${state.resultLabel}")
+        if (matchTitle.isNotBlank()) append(". $matchTitle")
+        if (result.isNotBlank()) append(", $result")
         if (url.isNotBlank()) append("\nOn Haraan: $url")
     }
     ShareCardSheet(
@@ -452,7 +475,7 @@ internal fun MilestoneShareSheet(state: MatchUiState, matchId: String, m: MatchM
         fileStem = "Haraan_milestone_${m.name.replace(' ', '_')}",
         onDismiss = onDismiss,
         cardWidth = 280.dp,
-    ) { MilestoneShareCard(state, m, look) }
+    ) { MilestoneShareCard(m, look, photoUrl, teamName, matchTitle, result) }
 }
 
 /**
@@ -461,8 +484,14 @@ internal fun MilestoneShareSheet(state: MatchUiState, matchId: String, m: MatchM
  * next mark, and the match it happened in.
  */
 @Composable
-private fun MilestoneShareCard(state: MatchUiState, m: MatchMilestone, look: MilestoneLook) {
-    val p = state.playerFor(m)
+private fun MilestoneShareCard(
+    m: MatchMilestone,
+    look: MilestoneLook,
+    photoUrl: String,
+    teamName: String,
+    matchTitle: String,
+    result: String,
+) {
     val accent = tierAccent(look.tier)
     val dark = Color(
         red = accent.red * 0.42f, green = accent.green * 0.42f, blue = accent.blue * 0.42f, alpha = 1f,
@@ -478,14 +507,14 @@ private fun MilestoneShareCard(state: MatchUiState, m: MatchMilestone, look: Mil
             look.kicker + " MILESTONE", color = accent, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold,
             letterSpacing = 1.6.sp, modifier = Modifier.padding(top = 16.dp, bottom = 10.dp),
         )
-        AvatarStage(m, p, look, badge = 74.dp, modifier = Modifier.padding(horizontal = 26.dp).fillMaxWidth().height(250.dp))
+        AvatarStage(m, photoUrl, look, badge = 74.dp, modifier = Modifier.padding(horizontal = 26.dp).fillMaxWidth().height(250.dp))
         Spacer(Modifier.height(12.dp))
         Column(
             Modifier.padding(horizontal = 18.dp).padding(bottom = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(m.name, color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val team = p?.teamName.orEmpty()
+            val team = teamName
             if (team.isNotBlank()) {
                 Text(team.uppercase(), color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, maxLines = 1)
             }
@@ -507,10 +536,8 @@ private fun MilestoneShareCard(state: MatchUiState, m: MatchMilestone, look: Mil
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    "${state.team1FullName.ifBlank { state.team1 }} vs ${state.team2FullName.ifBlank { state.team2 }}",
-                    color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    matchTitle, color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                val result = if (state.isLive) "In progress" else state.resultLabel
                 if (result.isNotBlank()) {
                     Text(result, color = Color(0xFF0F766E), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
