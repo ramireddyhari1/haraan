@@ -48,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -422,7 +423,7 @@ private fun CelebrationCard(
                     .align(Alignment.CenterStart)
                     .padding(start = 14.dp)
                     .graphicsLayer { scaleX = pop.value; scaleY = pop.value },
-            ) { BadgeArt(b, 150.dp) }
+            ) { GlintingMedal(b, 150.dp, active) }
             Text(
                 tier.uppercase() + " BADGE",
                 color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp,
@@ -539,4 +540,75 @@ private fun BadgeShareCard(b: MatchBadge, matchTitle: String, result: String) {
             }
         }
     }
+}
+
+/**
+ * The medal with a real metal glint: a thin, soft highlight that crosses it quickly at an
+ * angle, clipped to the medal itself, then rests for a few seconds; as it passes the rim,
+ * two small star sparkles flare and fade. Quick and rare is what makes metal look like
+ * metal — a wide band crawling across forever is what made the old one look painted on.
+ */
+@Composable
+private fun GlintingMedal(b: MatchBadge, medalSize: Dp, active: Boolean) {
+    val glint = remember { Animatable(-0.4f) }
+    LaunchedEffect(active) {
+        if (!active) return@LaunchedEffect
+        kotlinx.coroutines.delay(650)
+        while (true) {
+            glint.snapTo(-0.4f)
+            glint.animateTo(1.4f, tween(2400, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
+            kotlinx.coroutines.delay(2600)
+        }
+    }
+    Box(
+        Modifier
+            .size(medalSize)
+            .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                val g = glint.value
+                if (g > -0.35f && g < 1.35f) {
+                    val w = size.width
+                    val h = size.height
+                    // A narrow diagonal streak, brightest in its middle, only where the medal is.
+                    val cx = g * (w + h)
+                    drawRect(
+                        Brush.linearGradient(
+                            0f to Color.Transparent,
+                            0.42f to Color.White.copy(alpha = 0.0f),
+                            0.5f to Color(0xFFFFFBEA).copy(alpha = 0.62f),
+                            0.58f to Color.White.copy(alpha = 0.0f),
+                            1f to Color.Transparent,
+                            start = Offset(cx - w * 0.5f, cx - w * 0.5f - h * 0.5f),
+                            end = Offset(cx + w * 0.1f, cx + w * 0.1f - h * 0.5f),
+                        ),
+                        blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop,
+                    )
+                    // Sparkles where the streak catches the rim.
+                    listOf(Offset(0.30f, 0.20f), Offset(0.78f, 0.58f)).forEach { at ->
+                        val reach = (at.x + at.y) * 0.62f
+                        val k = (1f - kotlin.math.abs(g - reach) / 0.16f).coerceIn(0f, 1f)
+                        if (k > 0f) sparkle(Offset(at.x * w, at.y * h), 11.dp.toPx() * k, k)
+                    }
+                }
+            },
+    ) { BadgeArt(b, medalSize) }
+}
+
+/** A four-point star of light, the shape a glint makes on polished metal. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.sparkle(c: Offset, r: Float, alpha: Float) {
+    val path = androidx.compose.ui.graphics.Path().apply {
+        val t = r * 0.16f
+        moveTo(c.x, c.y - r)
+        quadraticTo(c.x + t, c.y - t, c.x + r, c.y)
+        quadraticTo(c.x + t, c.y + t, c.x, c.y + r)
+        quadraticTo(c.x - t, c.y + t, c.x - r, c.y)
+        quadraticTo(c.x - t, c.y - t, c.x, c.y - r)
+        close()
+    }
+    drawCircle(
+        Brush.radialGradient(listOf(Color.White.copy(alpha = 0.55f * alpha), Color.Transparent), center = c, radius = r * 0.9f),
+        radius = r * 0.9f, center = c,
+    )
+    drawPath(path, Color.White.copy(alpha = alpha))
 }
