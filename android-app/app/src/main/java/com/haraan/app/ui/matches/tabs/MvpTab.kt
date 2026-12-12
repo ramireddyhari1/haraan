@@ -735,9 +735,13 @@ private fun AwardHeroCard(
                 .opensPlayer(p.name)
         ) {
             if (p.photoUrl.isNotBlank()) {
-                FaceCropImage(
-                    url = p.photoUrl,
+                // The big card shows the whole photo as the player chose it — no face zoom
+                // here; that is only for the small star tiles.
+                coil.compose.AsyncImage(
+                    model = p.photoUrl,
                     contentDescription = p.name,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
                     modifier = Modifier.matchParentSize(),
                 )
             } else {
