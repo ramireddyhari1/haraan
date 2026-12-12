@@ -10,10 +10,17 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.material.icons.outlined.EmojiEvents
+import androidx.compose.material.icons.outlined.SportsCricket
+import androidx.compose.material.icons.outlined.SportsBaseball
+import androidx.compose.material.icons.outlined.Shield
 import com.haraan.app.R
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -140,13 +148,9 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
         }
         val potmLabel = if (state.isLive) "Leading the match" else "Player of the match"
         item(key = "hero") {
-            val also = listOfNotNull(
-                "batter".takeIf { bestBat?.name == potm.name },
-                "bowler".takeIf { bestBowl?.name == potm.name },
-            )
             AwardHeroCard(
-                state = state, p = potm, label = potmLabel, tag = TagPotm,
-                caption = also.takeIf { it.isNotEmpty() }?.let { "Also best ${it.joinToString(" & ")} of the match" },
+                state = state, p = potm, label = potmLabel, tag = TagPotm, icon = androidx.compose.material.icons.Icons.Outlined.EmojiEvents,
+                caption = null,
                 congratsLabel = if (state.isLive) null else "Congratulate",
                 sent = potm.name in congratulated,
                 onCongratulate = { congratulate(potmLabel, potm) },
@@ -155,10 +159,10 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
         }
         val topRuns = players.maxOfOrNull { it.runs } ?: 0
         val topWkts = players.maxOfOrNull { it.wickets } ?: 0
-        if (bestBat != null && bestBat.name != potm.name && bestBat.name != warrior?.name) {
+        if (bestBat != null) {
             item(key = "award-bat") {
                 AwardHeroCard(
-                    state = state, p = bestBat, label = "Best batter", tag = TagBat,
+                    state = state, p = bestBat, label = "Best batter", tag = TagBat, icon = androidx.compose.material.icons.Icons.Outlined.SportsCricket,
                     caption = if (bestBat.runs > 0 && bestBat.runs == topRuns) "Top score of the match" else null,
                     congratsLabel = if (state.isLive) null else "Congratulate",
                     sent = bestBat.name in congratulated,
@@ -167,10 +171,10 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
                 )
             }
         }
-        if (bestBowl != null && bestBowl.name != potm.name && bestBowl.name != warrior?.name) {
+        if (bestBowl != null) {
             item(key = "award-bowl") {
                 AwardHeroCard(
-                    state = state, p = bestBowl, label = "Best bowler", tag = TagBowl,
+                    state = state, p = bestBowl, label = "Best bowler", tag = TagBowl, icon = androidx.compose.material.icons.Icons.Outlined.SportsBaseball,
                     caption = if (bestBowl.wickets > 0 && bestBowl.wickets == topWkts) "Best figures of the match" else null,
                     congratsLabel = if (state.isLive) null else "Congratulate",
                     sent = bestBowl.name in congratulated,
@@ -181,16 +185,9 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
         }
         if (warrior != null) {
             item(key = "award-warrior") {
-                val also = listOfNotNull(
-                    "batter".takeIf { bestBat?.name == warrior.name },
-                    "bowler".takeIf { bestBowl?.name == warrior.name },
-                )
                 AwardHeroCard(
-                    state = state, p = warrior, label = "Lone Warrior", tag = TagWarrior,
-                    caption = buildString {
-                        append("Top performer for ${warrior.teamName.ifBlank { "their side" }} in defeat")
-                        if (also.isNotEmpty()) append(" · also best ${also.joinToString(" & ")}")
-                    },
+                    state = state, p = warrior, label = "Lone Warrior", tag = TagWarrior, icon = androidx.compose.material.icons.Icons.Outlined.Shield,
+                    caption = "Top performer for ${warrior.teamName.ifBlank { "their side" }} in defeat",
                     congratsLabel = "Show respect",
                     sent = warrior.name in congratulated,
                     onCongratulate = { congratulate("Lone Warrior", warrior) },
@@ -708,6 +705,7 @@ private fun AwardHeroCard(
     p: MvpPlayer,
     label: String,
     tag: Pair<Color, Color>,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     caption: String?,
     /** Null hides the button (live match, or the viewer's own card). */
     congratsLabel: String?,
@@ -753,16 +751,13 @@ private fun AwardHeroCard(
                     modifier = Modifier.align(Alignment.Center),
                 )
             }
-            // The award, as a tab cut into the photo's corner.
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .clip(RoundedCornerShape(bottomEnd = 24.dp))
-                    .background(Brush.horizontalGradient(listOf(tag.first, tag.second)))
-                    .padding(start = 14.dp, end = 22.dp, top = 10.dp, bottom = 10.dp)
-            ) {
-                Text(label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            }
+            // The award, as a medal ribbon hanging from the top edge of the photo.
+            AwardBadge(
+                label = label,
+                tag = tag,
+                icon = icon,
+                modifier = Modifier.align(Alignment.TopStart).padding(start = 6.dp, top = 6.dp),
+            )
             ShareDot(
                 onClick = onShare,
                 size = 40.dp,
@@ -813,6 +808,343 @@ private fun AwardHeroCard(
             }
             Spacer(Modifier.height(6.dp))
         }
+    }
+}
+
+/** The label plate follows the medal's colour (Lone Warrior's medal is purple, not teal). */
+private fun plateColors(tag: Pair<Color, Color>): List<Color> =
+    if (tag == TagWarrior) listOf(Color(0xFF3A1670), Color(0xFF7B3FC4)) else listOf(tag.second, tag.first)
+
+/** Medal artwork per award, if it has been added under res/drawable-nodpi. */
+private fun medalArtName(tag: Pair<Color, Color>): String = when (tag) {
+    TagPotm -> "medal_potm"
+    TagBat -> "medal_bat"
+    TagBowl -> "medal_bowl"
+    else -> "medal_warrior"
+}
+
+/**
+ * The award mark on the photo: the medal, and behind it a plate in the award's colour carrying
+ * its name. The medal is the artwork from res/drawable-nodpi when present, else the drawn one.
+ */
+@Composable
+private fun AwardBadge(
+    label: String,
+    tag: Pair<Color, Color>,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier,
+) {
+    val ctx = LocalContext.current
+    val art = remember(tag) {
+        ctx.resources.getIdentifier(medalArtName(tag), "drawable", ctx.packageName)
+    }
+    val gold = Color(0xFFE9C46A)
+    Box(modifier.height(84.dp)) {
+        // The label plate, starting under the medal's centre and running right.
+        Row(
+            Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 40.dp)
+                .shadow(6.dp, RoundedCornerShape(topEnd = 18.dp, bottomEnd = 18.dp))
+                .clip(RoundedCornerShape(topEnd = 18.dp, bottomEnd = 18.dp))
+                .background(Brush.horizontalGradient(plateColors(tag)))
+                .border(
+                    1.2.dp,
+                    Brush.horizontalGradient(listOf(gold.copy(alpha = 0.2f), gold)),
+                    RoundedCornerShape(topEnd = 18.dp, bottomEnd = 18.dp),
+                )
+                .padding(start = 50.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                label.uppercase(),
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.2.sp,
+                maxLines = 1,
+            )
+        }
+        if (art != 0) {
+            val shine by androidx.compose.animation.core.rememberInfiniteTransition(label = "medalArt")
+                .animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                        androidx.compose.animation.core.tween(3200, easing = androidx.compose.animation.core.LinearEasing),
+                    ),
+                    label = "shine",
+                )
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(art),
+                contentDescription = label,
+                modifier = Modifier
+                    .size(84.dp)
+                    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        // A band of light crosses the medal, then rests; SrcAtop keeps it on the medal.
+                        val t = (shine / 0.4f).coerceIn(0f, 1f)
+                        if (t in 0.001f..0.999f) {
+                            val w = size.width
+                            val x = -w * 0.6f + t * w * 2.2f
+                            drawRect(
+                                Brush.linearGradient(
+                                    0f to Color.Transparent,
+                                    0.42f to Color.White.copy(alpha = 0f),
+                                    0.5f to Color.White.copy(alpha = 0.7f),
+                                    0.58f to Color.White.copy(alpha = 0f),
+                                    1f to Color.Transparent,
+                                    start = androidx.compose.ui.geometry.Offset(x - w * 0.4f, 0f),
+                                    end = androidx.compose.ui.geometry.Offset(x + w * 0.4f, w * 0.5f),
+                                ),
+                                blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop,
+                            )
+                        }
+                    },
+            )
+        } else {
+            AwardMedal(style = medalFor(tag), icon = icon)
+        }
+    }
+}
+
+private class MedalStyle(
+    val light: Color, val mid: Color, val dark: Color,
+    val disc: Pair<Color, Color>,
+    val band: Pair<Color, Color>,
+    val crown: Boolean = false,
+    val glow: Color? = null,
+)
+
+private val GoldMetal = Triple(Color(0xFFFFF1B8), Color(0xFFF0C04A), Color(0xFF9C6A12))
+private val SilverMetal = Triple(Color(0xFFF7FAFD), Color(0xFFC6D1DD), Color(0xFF6F7D8D))
+private val BronzeMetal = Triple(Color(0xFFF8D3AE), Color(0xFFCB7F46), Color(0xFF6E3B1C))
+
+private fun medalFor(tag: Pair<Color, Color>): MedalStyle = when (tag) {
+    TagPotm -> MedalStyle(
+        GoldMetal.first, GoldMetal.second, GoldMetal.third,
+        disc = Color(0xFFD8283A) to Color(0xFF7A0D19),
+        band = Color(0xFFE0313F) to Color(0xFF8E1220), crown = true,
+    )
+    TagBat -> MedalStyle(
+        BronzeMetal.first, BronzeMetal.second, BronzeMetal.third,
+        disc = Color(0xFF9A5428) to Color(0xFF4A230E),
+        band = Color(0xFFB8662F) to Color(0xFF6A3415),
+    )
+    TagBowl -> MedalStyle(
+        SilverMetal.first, SilverMetal.second, SilverMetal.third,
+        disc = Color(0xFF2569B8) to Color(0xFF0D3264),
+        band = Color(0xFF3A86D6) to Color(0xFF15497F),
+    )
+    else -> MedalStyle(
+        GoldMetal.first, GoldMetal.second, GoldMetal.third,
+        disc = Color(0xFF8445D0) to Color(0xFF3A1670),
+        band = Color(0xFF8A4BD6) to Color(0xFF4A1F86), crown = true,
+        glow = Color(0xFFB57BFF),
+    )
+}
+
+/**
+ * The award as a medal: a bevelled metal starburst with gem points between the rays, a rim,
+ * a coloured centre carrying the award's icon, and a ribbon band with a gem across the foot.
+ * Drawn here rather than shipped as an image so it stays sharp at any size.
+ */
+@Composable
+private fun AwardMedal(
+    style: MedalStyle,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier,
+) {
+    // A band of light sweeps across the medal, then it rests, on a loop.
+    val shine by androidx.compose.animation.core.rememberInfiniteTransition(label = "medal")
+        .animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                androidx.compose.animation.core.tween(3200, easing = androidx.compose.animation.core.LinearEasing),
+            ),
+            label = "shine",
+        )
+    Box(modifier.size(84.dp), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.Canvas(
+            Modifier
+                .matchParentSize()
+                .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+        ) {
+            val w = size.width
+            val c = androidx.compose.ui.geometry.Offset(w / 2f, w * 0.48f)
+            val R = w * 0.44f
+            fun pt(r: Float, deg: Float): androidx.compose.ui.geometry.Offset {
+                val a = Math.toRadians(deg.toDouble())
+                return androidx.compose.ui.geometry.Offset(c.x + r * kotlin.math.cos(a).toFloat(), c.y + r * kotlin.math.sin(a).toFloat())
+            }
+            fun tri(a: androidx.compose.ui.geometry.Offset, b: androidx.compose.ui.geometry.Offset, d: androidx.compose.ui.geometry.Offset) =
+                androidx.compose.ui.graphics.Path().apply { moveTo(a.x, a.y); lineTo(b.x, b.y); lineTo(d.x, d.y); close() }
+            // One bevelled ray: lit left facet, shaded right facet.
+            fun ray(len: Float, deg: Float, half: Float, lit: Color, shade: Color, edge: Color) {
+                val tip = pt(len, deg)
+                val l = pt(R * 0.42f, deg - half)
+                val r = pt(R * 0.42f, deg + half)
+                drawPath(tri(c, l, tip), lit)
+                drawPath(tri(c, tip, r), shade)
+                val outline = androidx.compose.ui.graphics.Path().apply { moveTo(l.x, l.y); lineTo(tip.x, tip.y); lineTo(r.x, r.y) }
+                drawPath(outline, edge, style = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.012f))
+            }
+
+            style.glow?.let {
+                drawCircle(
+                    Brush.radialGradient(listOf(it.copy(alpha = 0.6f), Color.Transparent), c, R * 1.15f),
+                    R * 1.15f, c,
+                )
+            }
+            // Soft drop shadow so it lifts off any photo.
+            drawCircle(
+                Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent), c + androidx.compose.ui.geometry.Offset(0f, w * 0.03f), R * 1.0f),
+                R * 1.0f, c + androidx.compose.ui.geometry.Offset(0f, w * 0.03f),
+            )
+            // Gem points between the rays, in the award colour.
+            for (i in 0 until 8) {
+                ray(R * 0.74f, -90f + 22.5f + i * 45f, 9f, style.band.first, style.band.second, style.band.second)
+            }
+            // Medium diagonal rays, then the four long ones on top.
+            for (i in 0 until 4) ray(R * 0.86f, -45f + i * 90f, 13f, style.light, style.mid, style.dark)
+            for (i in 0 until 4) ray(R, -90f + i * 90f, 15f, style.light, style.mid, style.dark)
+
+            // Rim.
+            val rim = R * 0.58f
+            drawCircle(
+                Brush.linearGradient(listOf(style.light, style.mid, style.dark), c - androidx.compose.ui.geometry.Offset(rim, rim), c + androidx.compose.ui.geometry.Offset(rim, rim)),
+                rim, c,
+            )
+            drawCircle(style.dark, rim, c, style = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.014f))
+            // Centre disc with a stitched inner ring.
+            val disc = R * 0.47f
+            drawCircle(
+                Brush.radialGradient(listOf(style.disc.first, style.disc.second), c - androidx.compose.ui.geometry.Offset(disc * 0.3f, disc * 0.35f), disc * 1.3f),
+                disc, c,
+            )
+            drawCircle(style.dark.copy(alpha = 0.8f), disc, c, style = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.012f))
+            for (i in 0 until 30) drawCircle(style.light.copy(alpha = 0.55f), w * 0.0075f, pt(disc * 0.86f, i * 12f))
+
+            // Crown over the top ray.
+            if (style.crown) {
+                val cy = c.y - R * 0.98f
+                val cw = R * 0.42f
+                val crown = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(c.x - cw / 2f, cy + cw * 0.42f)
+                    lineTo(c.x - cw / 2f, cy - cw * 0.05f)
+                    lineTo(c.x - cw / 4f, cy + cw * 0.16f)
+                    lineTo(c.x, cy - cw * 0.26f)
+                    lineTo(c.x + cw / 4f, cy + cw * 0.16f)
+                    lineTo(c.x + cw / 2f, cy - cw * 0.05f)
+                    lineTo(c.x + cw / 2f, cy + cw * 0.42f)
+                    close()
+                }
+                drawPath(crown, Brush.verticalGradient(listOf(style.light, style.mid, style.dark), cy - cw * 0.3f, cy + cw * 0.45f))
+                drawPath(crown, style.dark, style = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.01f))
+                drawCircle(style.band.first, w * 0.014f, androidx.compose.ui.geometry.Offset(c.x, cy + cw * 0.18f))
+            }
+
+            // Ribbon band across the foot: tails behind, then the band, then its gem.
+            val by = c.y + R * 0.52f
+            val bh = R * 0.26f
+            val left = c.x - R * 0.82f
+            val right = c.x + R * 0.82f
+            for (side in listOf(-1f, 1f)) {
+                val x0 = if (side < 0) left else right
+                val tail = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(x0, by + bh * 0.15f)
+                    lineTo(x0 + side * R * 0.3f, by + bh * 0.35f)
+                    lineTo(x0 + side * R * 0.18f, by + bh * 0.85f)
+                    lineTo(x0 + side * R * 0.32f, by + bh * 1.35f)
+                    lineTo(x0 - side * R * 0.05f, by + bh * 1.15f)
+                    close()
+                }
+                drawPath(tail, style.band.second)
+            }
+            val band = androidx.compose.ui.graphics.Path().apply {
+                moveTo(left, by)
+                quadraticBezierTo(c.x, by + bh * 0.55f, right, by)
+                lineTo(right, by + bh)
+                quadraticBezierTo(c.x, by + bh * 1.55f, left, by + bh)
+                close()
+            }
+            drawPath(band, Brush.verticalGradient(listOf(style.band.first, style.band.second), by, by + bh * 1.4f))
+            drawPath(band, style.dark, style = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.012f))
+            val g = bh * 0.62f
+            val gc = androidx.compose.ui.geometry.Offset(c.x, by + bh * 0.78f)
+            drawRect(style.dark, gc - androidx.compose.ui.geometry.Offset(g * 0.72f, g * 0.72f), androidx.compose.ui.geometry.Size(g * 1.44f, g * 1.44f))
+            drawRect(
+                Brush.linearGradient(listOf(style.band.first.copy(alpha = 1f), Color.White.copy(alpha = 0.9f), style.band.second), gc - androidx.compose.ui.geometry.Offset(g / 2, g / 2), gc + androidx.compose.ui.geometry.Offset(g / 2, g / 2)),
+                gc - androidx.compose.ui.geometry.Offset(g / 2, g / 2), androidx.compose.ui.geometry.Size(g, g),
+            )
+
+            // The shine: first 40% of each cycle it crosses corner to corner; it only lands on
+            // the medal's own pixels (SrcAtop), so the photo behind never gets a white streak.
+            val t = (shine / 0.4f).coerceIn(0f, 1f)
+            if (t in 0.001f..0.999f) {
+                val x = -w * 0.6f + t * w * 2.2f
+                drawRect(
+                    Brush.linearGradient(
+                        0f to Color.Transparent,
+                        0.42f to Color.White.copy(alpha = 0f),
+                        0.5f to Color.White.copy(alpha = 0.75f),
+                        0.58f to Color.White.copy(alpha = 0f),
+                        1f to Color.Transparent,
+                        start = androidx.compose.ui.geometry.Offset(x - w * 0.4f, 0f),
+                        end = androidx.compose.ui.geometry.Offset(x + w * 0.4f, w * 0.5f),
+                    ),
+                    blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop,
+                )
+            }
+        }
+        androidx.compose.material3.Icon(
+            icon,
+            contentDescription = null,
+            tint = Color(0xFFFFF3D6),
+            modifier = Modifier.offset(y = (-4).dp).size(22.dp),
+        )
+    }
+}
+
+/**
+ * A medal ribbon hanging off the top edge of the photo: a strip with a swallowtail notch,
+ * a darker fold where it meets the edge, and the award's line icon. It marks the card the
+ * way a medal marks a player, without a label stuck over their photo.
+ */
+@Composable
+private fun AwardRibbon(
+    color: Color,
+    fold: Color,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier,
+) {
+    val notch = androidx.compose.foundation.shape.GenericShape { size, _ ->
+        val n = size.width * 0.32f
+        moveTo(0f, 0f)
+        lineTo(size.width, 0f)
+        lineTo(size.width, size.height)
+        lineTo(size.width / 2f, size.height - n)
+        lineTo(0f, size.height)
+        close()
+    }
+    Box(
+        modifier = modifier
+            .size(width = 46.dp, height = 66.dp)
+            .shadow(6.dp, notch, clip = false)
+            .clip(notch)
+            .background(Brush.verticalGradient(listOf(fold, color, color))),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        // The fold: a thin darker band where the ribbon goes over the edge.
+        Box(Modifier.fillMaxWidth().height(5.dp).background(fold))
+        androidx.compose.material3.Icon(
+            icon,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.padding(top = 15.dp).size(22.dp),
+        )
     }
 }
 
