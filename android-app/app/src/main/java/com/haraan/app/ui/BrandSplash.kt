@@ -98,11 +98,11 @@ internal fun easeInOutCubic(p: Float): Float =
 /**
  * The three launch films, one per lane. Same grammar (lights down → one hero lit →
  * glint → rush the lens), different world: the ActionBoard ball under a floodlight,
- * the Events ticket on a stage, the Pulse turf under its towers.
+ * the Events ticket being engraved, the Pulse turf under its towers.
  */
 enum class SplashFilm(val key: String, val line: String, val lineY: Float, val lineDp: Int) {
   Ball("ball", "PLAY  ·  WATCH  ·  GO OUT", BALL_Y, 150),
-  Ticket("ticket", "GET IN  ·  GO OUT  ·  LIVE IT", TICKET_Y, 96),
+  Ticket("ticket", "GET IN  ·  GO OUT  ·  LIVE IT", TICKET_Y, 200),
   Turf("turf", "FIND  ·  BOOK  ·  PLAY", 0.80f, 0);
 
   companion object {

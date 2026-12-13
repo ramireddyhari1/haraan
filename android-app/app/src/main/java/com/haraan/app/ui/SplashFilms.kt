@@ -8,17 +8,20 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import com.haraan.app.ui.components.MARK_H
+import com.haraan.app.ui.theme.HaraanColors
 import com.haraan.app.ui.components.MARK_W
 import com.haraan.app.ui.components.MARK_X0
 import com.haraan.app.ui.components.MARK_Y0
@@ -34,22 +37,24 @@ import kotlin.math.sin
 /**
  * The Events and Pulse launch films — siblings of the ActionBoard ball film in
  * `BrandSplash.kt`, on the same clock and in the same grammar: lights down, one hero
- * lit, a glint, then a rush at the lens that dissolves into the app.
+ * lit, then a rush at the lens that dissolves into the app.
  *
- *  - Events · "stage": a gold-foil ticket flips in out of the dark under a warm key light
- *    while two stage beams sweep up from the floor; it lands face-on, the stub tears, gold
- *    glitter falls through the light, and the ticket rushes the lens.
+ *  - Events · "the print": a ticket is security-printed in front of you. Under one cool
+ *    lamp, a guilloche rosette is engraved on a turning lathe — fine line bands traced lap
+ *    by lap, the way banknotes and real tickets are printed — with a microtext ring
+ *    (HARAAN · LIVE EVENTS · ADMIT ONE) running round it. The blue H seal is stamped into
+ *    the centre, a dater's wheels roll to today's date underneath, and the seal rushes
+ *    the lens. Replaced (12-14) a gold-foil ticket that flipped in on a stage with
+ *    glitter and a glint: it read as fake / AI-made.
  *  - Pulse · "turf": the floodlight towers bank on one by one over a night pitch; the
  *    camera cranes in over the mowing stripes, the halfway line and centre circle chalk
  *    themselves in, the H is painted on the centre spot and sends out green pulse rings,
  *    then the camera dives into the centre circle.
  *
- * Same rule as the ball: light does the work, one hero only. No stickers, no clip art.
+ * Same rule as the ball: light and line do the work, one hero only. No stickers, no clip
+ * art, no foil shine, no sparkles.
  */
 
-private val FoilHi = Color(0xFFFBE7A6)
-private val FoilMid = Color(0xFFE2B85A)
-private val FoilLo = Color(0xFFB98A2E)
 private val Flood = Color(0xFFEAF2FF)
 
 /** Floodlight / stage-light switch-on: two quick blinks, then holds. [p] is 0..1 over the warm-up. */
@@ -73,29 +78,87 @@ private fun DrawScope.vignette(night: Color, dim: Float, rush: Float) {
   )
 }
 
-private fun DrawScope.drawMark(pieces: List<Path>, brush: (Float, Float) -> Brush, alpha: Float) {
-  for (piece in pieces) drawPath(piece, brush(MARK_Y0, MARK_Y0 + MARK_H), alpha = alpha)
+// ═════════════════════════════════════════════════════════════════════════════
+//  EVENTS · the print
+// ═════════════════════════════════════════════════════════════════════════════
+
+/** The rosette's centre, as a fraction of the screen height. */
+internal const val TICKET_Y = 0.40f
+
+private val InkNight = Color(0xFF040812)
+private val InkTop = Color(0xFF0B1734)
+private val Lamp = Color(0xFFDCE6FF)
+private val Paper = Color(0xFFE9EFFF)
+private val Engrave = Color(0xFF7FA6FF)      // EventsBlue lifted so a hairline reads on ink
+private val Seal = HaraanColors.EventsBlue
+
+/** The seal's radius, as a fraction of the rosette radius. */
+private const val SEAL = 0.27f
+
+/**
+ * One engraved band: a closed wave ring traced lap after lap. The wave count is
+ * `n + 1/laps`, so every lap lands a little out of phase with the last and the laps
+ * weave into the banknote mesh; after `laps` turns it closes exactly.
+ */
+private class Band(
+  val path: Path, val length: Float, val color: Color, val width: Float,
+  val start: Float, val end: Float,
+) {
+  val measure = PathMeasure().also { it.setPath(path, false) }
+  val part = Path()
 }
 
-private fun foil(top: Float, bottom: Float) =
-  Brush.verticalGradient(listOf(FoilHi, FoilMid, FoilLo), startY = top, endY = bottom)
+private class Engraving(val radius: Float, val density: Float, val bands: List<Band>, val micro: android.graphics.Path)
 
-// ═════════════════════════════════════════════════════════════════════════════
-//  EVENTS · the stage
-// ═════════════════════════════════════════════════════════════════════════════
+private var engraving: Engraving? = null
 
-/** The ticket's resting centre, as a fraction of the screen height. */
-internal const val TICKET_Y = 0.42f
+private fun waveRing(
+  r0: Float, a: Float, n: Int, laps: Int, b: Float = 0f, m: Int = 0, perWave: Int = 10,
+): Path {
+  val q = n + 1f / laps
+  val q2 = m + 1f / laps
+  val steps = laps * n * perWave
+  val turns = 2f * PI.toFloat() * laps
+  return Path().apply {
+    for (i in 0..steps) {
+      val th = turns * i / steps
+      val r = r0 + a * sin(q * th) + b * sin(q2 * th)
+      val x = r * cos(th); val y = r * sin(th)
+      if (i == 0) moveTo(x, y) else lineTo(x, y)
+    }
+    close()
+  }
+}
 
-private val StageNight = Color(0xFF07060C)
-private val StageTop = Color(0xFF1C1028)
-private val Haze = Color(0xFF3B2152)
-private val Amber = Color(0xFFFFB547)
-private val Rose = Color(0xFFFF6E92)
-private val KeyLight = Color(0xFFFFF2DC)
-private val CardTop = Color(0xFF1D2338)
-private val CardBottom = Color(0xFF0A0E1B)
-private val StubInk = Color(0xFF1E1607)
+private fun engravingFor(radius: Float, d: Float): Engraving {
+  engraving?.let { if (it.radius == radius && it.density == d) return it }
+  val R = radius
+  val hair = max(1f, 0.55f * d)
+  fun band(p: Path, c: Color, w: Float, s: Float, e: Float): Band {
+    val len = PathMeasure().apply { setPath(p, false) }.length
+    return Band(p, len, c, w, s, e)
+  }
+  val bands = listOf(
+    // Outer border: a tight braid.
+    band(waveRing(0.935f * R, 0.040f * R, 40, 9, perWave = 8), Paper.copy(alpha = 0.42f), hair, 240f, 820f),
+    // The rosette: big petals with a slow second wave through them.
+    band(waveRing(0.60f * R, 0.15f * R, 10, 18, perWave = 14), Engrave.copy(alpha = 0.58f), hair, 300f, 940f),
+    // Inner lace.
+    band(waveRing(0.425f * R, 0.06f * R, 16, 7, perWave = 12), Paper.copy(alpha = 0.34f), hair, 400f, 990f),
+    // The seal's engraved collar.
+    band(waveRing((SEAL + 0.045f) * R, 0.022f * R, 44, 6, perWave = 8), Engrave.copy(alpha = 0.70f), hair, 500f, 1010f),
+  )
+  val micro = android.graphics.Path().apply {
+    addCircle(0f, 0f, 0.835f * R, android.graphics.Path.Direction.CW)
+  }
+  return Engraving(radius, d, bands, micro).also { engraving = it }
+}
+
+/** Today, for the dater: dd · MM · yy. */
+private val dater: String by lazy {
+  val c = java.util.Calendar.getInstance()
+  "%02d·%02d·%02d".format(c.get(java.util.Calendar.DAY_OF_MONTH), c.get(java.util.Calendar.MONTH) + 1, c.get(java.util.Calendar.YEAR) % 100)
+}
 
 internal fun DrawScope.drawTicketFilm(
   t: Float,
@@ -106,311 +169,199 @@ internal fun DrawScope.drawTicketFilm(
   val d = density
   val w = size.width; val h = size.height
   val rest = Offset(w / 2f, h * TICKET_Y)
-  val tw = minOf(w * 0.80f, 312f * d)
-  val th = tw * 0.42f
+  val R = minOf(w * 0.40f, 150f * d)
+  val eng = engravingFor(R, d)
 
-  // ── 1 · house lights down ───────────────────────────────────────────────────
+  // ── 1 · lights down to printer's ink ───────────────────────────────────────
   drawRect(SplashBase)
   val dim = easeInOutCubic(seg(t, 0f, T_DIM))
-  drawRect(Brush.verticalGradient(listOf(StageTop, StageNight, StageNight)), alpha = dim)
+  drawRect(Brush.verticalGradient(listOf(InkTop, InkNight, InkNight)), alpha = dim)
 
   val rush = seg(t, T_RUSH, T_COVERED)
   val out = 1f - rush
 
-  // Haze hanging in the room — catches the beams.
-  for (i in 0..2) {
-    val c = Offset(
-      w * (0.18f + 0.32f * i) + sin(t / 900f + i * 1.7f) * 22f * d,
-      h * (0.50f + 0.14f * sin(i * 2.1f))
-    )
-    val r = w * 0.62f
-    drawCircle(
-      Brush.radialGradient(listOf(Haze.copy(alpha = 0.32f * dim), Color.Transparent), center = c, radius = r),
-      radius = r, center = c
-    )
-  }
-
-  // Two stage beams up from the floor, switched on one after the other, sweeping slowly.
-  val beamA = flicker(seg(t, T_DIM + 60f, T_DIM + 340f)) * out
-  val beamB = flicker(seg(t, T_DIM + 170f, T_DIM + 450f)) * out
-  val sway = t / 640f
-  stageBeam(Offset(w * 0.08f, h + 10f * d), 0.40f + sin(sway) * 0.17f, h * 1.3f, Amber, beamA)
-  stageBeam(Offset(w * 0.92f, h + 10f * d), -0.40f - sin(sway + 0.9f) * 0.17f, h * 1.3f, Rose, beamB)
-
-  // Warm key light from above, onto the ticket.
-  val key = flicker(seg(t, T_DIM - 40f, T_DIM + 260f)) * out
-  if (key > 0f) {
-    val top = Offset(w / 2f, -h * 0.06f)
+  // One cool lamp over the plate: it comes up, it doesn't flicker — this is a print
+  // room, not a stadium.
+  val lamp = easeInOutCubic(seg(t, T_DIM - 60f, T_DIM + 420f)) * out
+  if (lamp > 0f) {
+    val top = Offset(w / 2f, -h * 0.05f)
     drawCircle(
       Brush.radialGradient(
-        listOf(KeyLight.copy(alpha = 0.42f * key), KeyLight.copy(alpha = 0.08f * key), Color.Transparent),
-        center = top, radius = w * 0.75f
+        listOf(Lamp.copy(alpha = 0.22f * lamp), Lamp.copy(alpha = 0.05f * lamp), Color.Transparent),
+        center = top, radius = w * 0.80f
       ),
-      radius = w * 0.75f, center = top
+      radius = w * 0.80f, center = top
     )
-    val beamEnd = rest.y + th * 1.9f
-    val cone = Path().apply {
-      moveTo(w * 0.40f, 0f); lineTo(w * 0.60f, 0f)
-      lineTo(w * 0.96f, beamEnd); lineTo(w * 0.04f, beamEnd); close()
-    }
-    drawPath(
-      cone,
-      Brush.verticalGradient(
-        listOf(KeyLight.copy(alpha = 0.13f * key), KeyLight.copy(alpha = 0.04f * key), Color.Transparent),
-        startY = 0f, endY = beamEnd
-      )
-    )
-    // Pool of light on the stage floor.
-    val poolY = rest.y + th * 1.0f
-    drawOval(
+    drawCircle(
       Brush.radialGradient(
-        listOf(KeyLight.copy(alpha = 0.10f * key), Color.Transparent),
-        center = Offset(rest.x, poolY), radius = tw * 0.55f
+        listOf(Lamp.copy(alpha = 0.09f * lamp), Color.Transparent),
+        center = rest, radius = R * 1.55f
       ),
-      topLeft = Offset(rest.x - tw * 0.55f, poolY - th * 0.14f),
-      size = Size(tw * 1.1f, th * 0.28f)
+      radius = R * 1.55f, center = rest
     )
   }
 
-  // ── 2 · the ticket comes in from the dark ──────────────────────────────────
-  if (t >= T_BALL_IN) {
-    val p = seg(t, T_BALL_IN, T_LAND)
-    val e = easeOutQuart(p)
-    val far = 0.06f
-    var sc = far * exp(ln(1f / far) * e)
-    val farAt = Offset(w * 0.30f, h * 0.15f)
-    var pos = Offset(
-      farAt.x + (rest.x - farAt.x) * e,
-      farAt.y + (rest.y - farAt.y) * e + sin(p * PI.toFloat()) * 22f * d
-    )
-    var flip = (1f - e) * (2f * 2f * PI.toFloat())   // two turns, ends face-on
-    var tilt = (1f - e) * -28f                       // degrees of roll, settles level
-    var shift = 0f
+  // ── 2 · the lathe: the rosette is engraved, lap by lap ─────────────────────
+  val turn = easeOutCubic(seg(t, T_BALL_IN, T_LAND))
+  val spin = -16f * (1f - turn)
+  // The seal is stamped at T_STAMP; the whole plate gives under the press.
+  val stampP = seg(t, T_STAMP - 110f, T_STAMP)
+  val press = sin(seg(t, T_STAMP, T_STAMP + 220f) * PI.toFloat())
 
-    if (t >= T_LAND) {
-      val hold = seg(t, T_LAND, T_RUSH)
-      sc = 1f + 0.014f * sin(hold * PI.toFloat())
-      flip = sin((t - T_LAND) / 420f) * 0.10f
-      tilt = sin((t - T_LAND) / 520f) * 1.1f
-    }
-
-    // The stub tears along the perforation — you're in.
-    val tear = easeOutCubic(seg(t, T_LAND + 380f, T_LAND + 640f))
-
-    // ── 4 · the rush: the ticket body comes at the lens ─────────────────────
-    if (rush > 0f) {
-      val stubW = tw * 0.27f
-      val er = easeInCubic(rush)
-      val cover = max(w / (tw - stubW), h / th) * 1.35f
-      sc = exp(ln(cover) * er)
-      pos = Offset(rest.x + (w / 2f - rest.x) * er, rest.y + (h / 2f - rest.y) * er)
-      shift = stubW / 2f * er
-      flip *= 1f - er
-      tilt *= 1f - er
-    }
-
-    drawTicket(pos, sc, flip, tilt, shift, tear, tw, th, key, t, pieces, face, paint)
+  var centre = rest
+  var sc = 1f - 0.012f * press
+  if (rush > 0f) {
+    val er = easeInCubic(rush)
+    val cover = hypot(w, h) / 2f * 1.12f / (SEAL * R)
+    sc = exp(ln(cover) * er)
+    centre = Offset(rest.x, rest.y + (h / 2f - rest.y) * er)
   }
-
-  // Gold glitter falling through the light after the landing.
-  val gl = seg(t, T_LAND - 220f, T_LAND + 180f) * out
-  if (gl > 0f) {
-    val since = (t - (T_LAND - 220f)) / 1000f
-    for (i in 0 until 26) {
-      val seed = i * 53.71f
-      val speed = (46f + (i % 5) * 14f) * d
-      val x = w * ((sin(seed) + 1f) / 2f) + sin(t / 420f + seed) * 10f * d
-      val y = -h * 0.08f + h * 0.38f * ((sin(seed * 2.3f) + 1f) / 2f) + since * speed
-      val rot = t / 170f * (1f + (i % 3)) + seed
-      val shimmer = abs(cos(rot))
-      rotate(rot * 57.3f, Offset(x, y)) {
-        drawRect(
-          (if (i % 4 == 0) FoilHi else FoilMid).copy(alpha = gl * (0.20f + 0.65f * shimmer)),
-          topLeft = Offset(x - 1.7f * d, y - 0.7f * d),
-          size = Size(3.4f * d, 1.4f * d)
-        )
-      }
-    }
-  }
-
-  vignette(StageNight, dim, rush)
-}
-
-private fun DrawScope.stageBeam(origin: Offset, angle: Float, len: Float, color: Color, a: Float) {
-  if (a <= 0f) return
-  fun tip(ang: Float) = Offset(origin.x + len * sin(ang), origin.y - len * cos(ang))
-  for ((spread, alpha) in listOf(0.20f to 0.20f, 0.07f to 0.22f)) {
-    val cone = Path().apply {
-      moveTo(origin.x, origin.y)
-      val l = tip(angle - spread / 2f); val r = tip(angle + spread / 2f)
-      lineTo(l.x, l.y); lineTo(r.x, r.y); close()
-    }
-    drawPath(
-      cone,
-      Brush.radialGradient(
-        listOf(color.copy(alpha = alpha * a), color.copy(alpha = alpha * 0.35f * a), Color.Transparent),
-        center = origin, radius = len
-      )
-    )
-  }
-  // The lamp itself, flaring at the stage edge.
-  drawCircle(
-    Brush.radialGradient(listOf(color.copy(alpha = 0.55f * a), Color.Transparent), center = origin, radius = len * 0.12f),
-    radius = len * 0.12f, center = origin
-  )
-}
-
-private fun DrawScope.drawTicket(
-  pos: Offset, sc: Float, flip: Float, tiltDeg: Float, shift: Float, tear: Float,
-  tw: Float, th: Float, key: Float, t: Float,
-  pieces: List<Path>, face: android.graphics.Typeface?, paint: android.graphics.Paint,
-) {
-  val d = density
-  val l = -tw / 2f; val top = -th / 2f; val r = tw / 2f; val b = th / 2f
-  val stubW = tw * 0.27f
-  val perfX = r - stubW
-  val notchR = th * 0.085f
-  val cr = th * 0.075f
-
-  val body = Path().apply { addRoundRect(RoundRect(l, top, r, b, CornerRadius(cr))) }
-  val notches = Path().apply {
-    addOval(Rect(Offset(perfX, top), notchR)); addOval(Rect(Offset(perfX, b), notchR))
-  }
-  val card = Path.combine(PathOperation.Difference, body, notches)
-  val main = Path.combine(PathOperation.Intersect, card, Path().apply { addRect(Rect(l - 1f, top - 1f, perfX, b + 1f)) })
-  val stub = Path.combine(PathOperation.Intersect, card, Path().apply { addRect(Rect(perfX, top - 1f, r + 1f, b + 1f)) })
-
-  val c = cos(flip)
-  val sx = if (abs(c) < 0.015f) 0.015f * (if (c < 0f) -1f else 1f) else c
-  val turned = 1f - abs(c)
+  val lineFade = 1f - easeOutCubic(seg(t, T_RUSH, T_RUSH + 200f))
 
   withTransform({
-    translate(pos.x, pos.y)
-    rotate(tiltDeg, Offset.Zero)
-    scale(sx * sc, sc, Offset.Zero)
-    translate(shift, 0f)
+    translate(centre.x, centre.y)
+    scale(sc, sc, Offset.Zero)
   }) {
-    if (c >= 0f) {
-      // ── front: the body ──
-      drawPath(main, Brush.linearGradient(listOf(CardTop, CardBottom), start = Offset(l, top), end = Offset(perfX, b)))
-      // Fine foil frame inside the body.
-      val inset = th * 0.06f
-      drawRoundRect(
-        FoilMid.copy(alpha = 0.55f),
-        topLeft = Offset(l + inset, top + inset),
-        size = Size(perfX - notchR - th * 0.03f - (l + inset), th - inset * 2f),
-        cornerRadius = CornerRadius(cr * 0.6f),
-        style = Stroke(width = max(1f, 0.9f * d))
-      )
-      // The foil H.
-      val markH = th * 0.42f
-      val k = markH / MARK_H
-      val markC = Offset(l + (perfX - l) * 0.20f, 0f)
-      withTransform({
-        translate(markC.x, markC.y)
-        scale(k, k, Offset.Zero)
-        translate(-(MARK_X0 + MARK_W / 2f), -(MARK_Y0 + MARK_H / 2f))
-      }) {
-        for (piece in pieces) translate(0.9f, 0.9f) { drawPath(piece, Color.Black.copy(alpha = 0.45f)) }
-        drawMark(pieces, { a, z -> foil(a, z) }, 1f)
-      }
-      // Type: ADMIT ONE / HARAAN / LIVE EVENTS.
-      val tx = l + (perfX - l) * 0.385f
-      drawContext.canvas.nativeCanvas.apply {
-        paint.textAlign = android.graphics.Paint.Align.LEFT
-        paint.typeface = face
-        paint.letterSpacing = 0.28f
-        paint.textSize = th * 0.072f
-        paint.color = FoilMid.copy(alpha = 0.75f).toArgb()
-        drawText("ADMIT ONE", tx, -th * 0.15f, paint)
-        paint.letterSpacing = 0.06f
-        paint.textSize = th * 0.165f
-        paint.color = FoilHi.toArgb()
-        drawText("HARAAN", tx, th * 0.09f, paint)
-        paint.letterSpacing = 0.30f
-        paint.textSize = th * 0.064f
-        paint.color = FoilMid.copy(alpha = 0.75f).toArgb()
-        drawText("LIVE  EVENTS", tx, th * 0.25f, paint)
-      }
+    rotate(spin, Offset.Zero) {
+      if (lineFade > 0f) {
+        for (b in eng.bands) {
+          val p = easeInOutCubic(seg(t, b.start, b.end))
+          if (p <= 0f) continue
+          val stroke = Stroke(width = b.width / sc, cap = StrokeCap.Round)
+          if (p >= 1f) {
+            drawPath(b.path, b.color, alpha = lineFade, style = stroke)
+          } else {
+            b.part.reset()
+            b.measure.getSegment(0f, b.length * p, b.part, true)
+            drawPath(b.part, b.color, alpha = lineFade, style = stroke)
+          }
+        }
 
-      // ── front: the stub, in gold foil, tearing away ──
-      val sxOff = tear * 9f * d
-      val syOff = tear * 4f * d
-      withTransform({
-        translate(sxOff, syOff)
-        rotate(tear * 7f, Offset(perfX, b))
-      }) {
-        drawPath(stub, Brush.linearGradient(listOf(FoilHi, FoilMid, FoilLo), start = Offset(perfX, top), end = Offset(r, b)))
-        val scx = perfX + stubW / 2f
-        drawContext.canvas.nativeCanvas.apply {
-          save()
-          rotate(-90f, scx, 0f)
-          paint.textAlign = android.graphics.Paint.Align.CENTER
-          paint.typeface = face
-          paint.letterSpacing = 0.22f
-          paint.textSize = th * 0.105f
-          paint.color = StubInk.toArgb()
-          drawText("ADMIT ONE", scx, -th * 0.015f, paint)
-          paint.letterSpacing = 0.18f
-          paint.textSize = th * 0.06f
-          paint.color = StubInk.copy(alpha = 0.7f).toArgb()
-          drawText("GATE H  ·  NO. 0001", scx, th * 0.10f, paint)
-          restore()
+        // Microtext ring between two hairlines, printed round as the lathe turns.
+        val ringP = easeInOutCubic(seg(t, 560f, 1040f))
+        if (ringP > 0f) {
+          val hair = Stroke(width = max(1f, 0.6f * d) / sc)
+          for (rr in floatArrayOf(0.795f, 0.885f)) {
+            drawArc(
+              Paper.copy(alpha = 0.50f * lineFade), -90f, 360f * ringP, false,
+              topLeft = Offset(-rr * R, -rr * R), size = Size(rr * 2f * R, rr * 2f * R), style = hair
+            )
+          }
+          // Reveal round the ring with a wedge; a full turn needs no clip (and an arc of
+          // exactly 360° collapses to nothing).
+          val wedge = Path().apply {
+            if (ringP >= 1f) addOval(Rect(Offset.Zero, R * 1.2f))
+            else {
+              moveTo(0f, 0f)
+              arcTo(Rect(Offset.Zero, R * 1.2f), -90f, 360f * ringP, false)
+              close()
+            }
+          }
+          clipPath(wedge) {
+            drawContext.canvas.nativeCanvas.apply {
+              paint.typeface = face
+              paint.textAlign = android.graphics.Paint.Align.LEFT
+              paint.textSize = R * 0.050f
+              paint.letterSpacing = 0.16f
+              paint.color = Paper.copy(alpha = 0.62f * lineFade).toArgb()
+              val unit = "HARAAN  ·  LIVE EVENTS  ·  ADMIT ONE  ·  "
+              val circ = (2f * PI.toFloat() * 0.835f * R)
+              val reps = max(1, (circ / paint.measureText(unit)).toInt())
+              val text = unit.repeat(reps)
+              // Spread the repeats evenly round the whole ring.
+              val spare = circ - paint.measureText(text)
+              paint.letterSpacing = 0.16f + spare / text.length / paint.textSize
+              save()
+              rotate(-90f)
+              drawTextOnPath(text, eng.micro, 0f, paint.textSize * 0.36f, paint)
+              restore()
+            }
+          }
         }
       }
-      // Perforation: punched holes along the tear line.
-      var y = top + notchR + 3.5f * d
-      while (y < b - notchR - 2f * d) {
-        drawCircle(StageNight.copy(alpha = 0.9f), 1.25f * d, Offset(perfX, y))
-        y += 5.5f * d
-      }
-    } else {
-      // ── back: dark card, fine foil hatching, a quiet H ──
-      drawPath(card, Brush.linearGradient(listOf(CardBottom, CardTop), start = Offset(l, top), end = Offset(r, b)))
-      clipPath(card) {
-        var x = l - th
-        while (x < r) {
-          drawLine(FoilMid.copy(alpha = 0.07f), Offset(x, b), Offset(x + th, top), max(1f, 0.7f * d))
-          x += 8f * d
-        }
-      }
-      val k = th * 0.40f / MARK_H
-      withTransform({
-        scale(k, k, Offset.Zero)
-        translate(-(MARK_X0 + MARK_W / 2f), -(MARK_Y0 + MARK_H / 2f))
-      }) { drawMark(pieces, { a, z -> foil(a, z) }, 0.35f) }
     }
 
-    // Edge-on, the card goes dark — sells the flip.
-    if (turned > 0.01f) drawPath(card, Color.Black.copy(alpha = 0.55f * turned))
-
-    // Key light catching the top edge.
-    if (key > 0f) {
-      drawPath(
-        card,
-        Brush.verticalGradient(listOf(KeyLight.copy(alpha = 0.55f * key), Color.Transparent), startY = top, endY = top + th * 0.25f),
-        style = Stroke(width = max(1f, 1.2f * d) / max(1f, sc))
-      )
-    }
-
-    // ── 3 · the glint: one sweep across the foil after the landing ──
-    val glint = seg(t, T_LAND + 60f, T_LAND + 560f)
-    if (glint > 0f && glint < 1f) {
-      clipPath(card) {
-        val x = l - tw * 0.4f + tw * 1.8f * easeInOutCubic(glint)
-        drawRect(
-          Brush.linearGradient(
-            listOf(Color.Transparent, Color.White.copy(alpha = 0.32f), Color.Transparent),
-            start = Offset(x - th * 0.5f, top), end = Offset(x + th * 0.5f, b)
+    // ── 3 · the seal is stamped into the centre ──────────────────────────────
+    if (stampP > 0f) {
+      val sealR = SEAL * R
+      val drop = 1f + 0.16f * (1f - easeOutCubic(stampP))   // comes down onto the plate
+      scale(drop, drop, Offset.Zero) {
+        // The impression: a soft dark ring where the die bites the paper.
+        drawCircle(
+          Brush.radialGradient(
+            listOf(Color.Black.copy(alpha = 0.5f * stampP * lineFade), Color.Transparent),
+            center = Offset.Zero, radius = sealR * 1.22f
           ),
-          topLeft = Offset(l, top), size = Size(tw, th)
+          radius = sealR * 1.22f, center = Offset.Zero
         )
+        drawCircle(Seal, sealR, Offset.Zero, alpha = stampP)
+        // Engraved rule inside the seal's edge.
+        drawCircle(
+          Paper.copy(alpha = 0.55f * stampP * lineFade), sealR * 0.88f, Offset.Zero,
+          style = Stroke(width = max(1f, 0.6f * d) / (sc * drop))
+        )
+        val k = sealR * 1.02f / MARK_H
+        withTransform({
+          scale(k, k, Offset.Zero)
+          translate(-(MARK_X0 + MARK_W / 2f), -(MARK_Y0 + MARK_H / 2f))
+        }) {
+          for (piece in pieces) drawPath(piece, Color.White, alpha = stampP * lineFade)
+        }
       }
     }
   }
+
+  // ── the dater: wheels roll to today's date under the plate ─────────────────
+  val daterIn = seg(t, T_STAMP - 40f, T_STAMP + 120f) * lineFade
+  if (daterIn > 0f) {
+    val y = rest.y + R + 22f * d
+    val fs = 12.5f * d
+    val cell = fs * 0.78f
+    val text = dater
+    val total = cell * text.length
+    val x0 = w / 2f - total / 2f
+    drawContext.canvas.nativeCanvas.apply {
+      paint.typeface = face
+      paint.textAlign = android.graphics.Paint.Align.CENTER
+      paint.textSize = fs
+      paint.letterSpacing = 0f
+      save()
+      clipRect(x0 - cell, y - fs * 1.05f, x0 + total + cell, y + fs * 0.30f)
+      var digit = 0
+      for ((i, ch) in text.withIndex()) {
+        val cx = x0 + cell * (i + 0.5f)
+        if (!ch.isDigit()) {
+          paint.color = Paper.copy(alpha = 0.45f * daterIn).toArgb()
+          drawText(ch.toString(), cx, y, paint)
+          continue
+        }
+        // Each wheel spins through a couple of turns and clicks onto its figure.
+        val target = ch - '0'
+        val p = easeOutCubic(seg(t, T_STAMP + digit * 45f, T_STAMP + 380f + digit * 45f))
+        val roll = target + (1f - p) * (20f + digit * 3f)      // in digits, counting down to target
+        val whole = kotlin.math.floor(roll).toInt()
+        val frac = roll - whole
+        for ((k, off) in listOf(0 to 0f, 1 to -1f)) {
+          val v = ((whole + k) % 10 + 10) % 10
+          val dy = (frac + off) * fs * 1.25f
+          paint.color = Paper.copy(alpha = 0.82f * daterIn).toArgb()
+          drawText(v.toString(), cx, y + dy, paint)
+        }
+        digit++
+      }
+      restore()
+    }
+  }
+
   // Leave the shared paint as the ball film expects it.
   paint.textAlign = android.graphics.Paint.Align.CENTER
+  paint.letterSpacing = 0f
+
+  vignette(InkNight, dim, rush)
 }
+
+/** When the seal comes down. */
+private const val T_STAMP = 1060f
 
 // ═════════════════════════════════════════════════════════════════════════════
 //  PULSE · the turf under lights
