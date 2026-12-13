@@ -252,6 +252,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import com.haraan.app.ui.matches.tourTarget
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -5537,7 +5538,10 @@ private fun CrexMatchesScreen(
   // Then, for everyone but Hero, the full-screen ad in the same frame (/control → Marketing).
   var memberPosterDone by remember { mutableStateOf(false) }
   com.haraan.app.ui.membership.MembershipEntryPoster(onFinished = { memberPosterDone = true })
-  com.haraan.app.ui.ads.ActionBoardAdPoster(canShow = memberPosterDone)
+  // The first-run tour goes between the two: poster, then tour, then the ad. It reports
+  // whether it is still owed here; the overlay itself is drawn last, over the whole screen.
+  var tourOwed by remember { mutableStateOf(false) }
+  com.haraan.app.ui.ads.ActionBoardAdPoster(canShow = memberPosterDone && !tourOwed)
 
   // Photo picker for creating a post: pick up to 10 images, then open the compose screen
   // (review/crop + caption) rather than uploading blind.
@@ -5923,6 +5927,7 @@ private fun CrexMatchesScreen(
     containerColor = Color.Transparent,
     contentWindowInsets = WindowInsets(0),
     bottomBar = {
+      Box(Modifier.tourTarget("nav")) {
       CrexBottomBar(
         slim = navSlim.value,
         // Home (social feed), Chat and Player all render inside this scaffold as tabs, so
@@ -5945,6 +5950,7 @@ private fun CrexMatchesScreen(
         avatarUrl = remember(accounts) { com.haraan.app.data.ApiConfig.mediaUrl(com.haraan.app.data.AccountStore.active(context)?.avatar) },
         avatarName = remember(accounts) { com.haraan.app.data.AccountStore.active(context)?.name },
       )
+      }
     }
   ) { padding ->
     // Leaderboard tabs (District 3 / State 4) use the page bg; Live/Finished/Scheduled
@@ -6013,11 +6019,13 @@ private fun CrexMatchesScreen(
               )
             }
             // Live/Finished/District/State board strip — back up top, directly under the header.
-            CrexTabsSection(
-              selectedTab = selectedTab,
-              onTabSelected = { selectedTab = it },
-              sheetColor = currentBg,
-            )
+            Box(Modifier.tourTarget("boards")) {
+              CrexTabsSection(
+                selectedTab = selectedTab,
+                onTabSelected = { selectedTab = it },
+                sheetColor = currentBg,
+              )
+            }
           }
           Column(
             modifier = Modifier
@@ -6035,11 +6043,13 @@ private fun CrexMatchesScreen(
           // The boards rank one sport at a time, so they get no "All" chip.
           if (selectedTab != 2) {
             val isBoard = selectedTab == 3 || selectedTab == 4
-            SportFilterRow(
-              selected = if (isBoard) boardSport else selectedSport,
-              onSelected = { selectedSport = it },
-              showAll = !isBoard,
-            )
+            Box(Modifier.tourTarget("sports")) {
+              SportFilterRow(
+                selected = if (isBoard) boardSport else selectedSport,
+                onSelected = { selectedSport = it },
+                showAll = !isBoard,
+              )
+            }
           }
           }
         }
@@ -7745,6 +7755,18 @@ private fun CrexMatchesScreen(
           .background(HaraanColors.EventsBlue),
       )
     }
+
+    // First-run tour (/control → Platform → ActionBoard tour). Only over the bare board:
+    // Matches tab, Live list, nothing opened on top of it.
+    val boardBare = memberPosterDone && selectedTab == 0 &&
+      !showHomeFeed && !showChatList && !showProfile && !showAlerts && !showCreateWizard &&
+      !showPlayerSearch && searchedPlayerId == null && listProfileId == null && followList == null &&
+      selectedLeaderboardPlayer == null && !showSettings && !showMenu && !showAccounts &&
+      !addingAccount && pendingPostUris.isEmpty() && tossSetup == null && footballSetup == null &&
+      !showJoinDialog && createTournamentSport == null && openThread == null && !showJoinRequests &&
+      createdJoinCode == null
+    val owed = com.haraan.app.ui.matches.ActionBoardTourOverlay(canStart = boardBare)
+    LaunchedEffect(owed) { tourOwed = owed }
   }
 }
 
@@ -8777,6 +8799,7 @@ private fun CrexHeaderSection(
       modifier = Modifier
         .weight(1f)
         .height(38.dp)
+        .tourTarget("search")
         // Soft shadow so the control floats off the page — the physical lift the flat white
         // fields were missing.
         .shadow(3.dp, RoundedCornerShape(8.dp), clip = false, ambientColor = Color.Black.copy(alpha = 0.05f), spotColor = Color.Black.copy(alpha = 0.10f))
@@ -8811,7 +8834,7 @@ private fun CrexHeaderSection(
 
     Button(
       onClick = onCreateMatch,
-      modifier = Modifier.height(38.dp),
+      modifier = Modifier.height(38.dp).tourTarget("create"),
       shape = RoundedCornerShape(12.dp),
       contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
       colors = ButtonDefaults.buttonColors(

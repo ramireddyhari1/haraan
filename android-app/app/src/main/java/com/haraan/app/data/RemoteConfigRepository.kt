@@ -94,6 +94,23 @@ data class MaintenanceConfig(
     val message: String = "",
 )
 
+/**
+ * /control → Platform → ActionBoard tour: the first-run spotlight walkthrough. Null when the
+ * server never sent one (offline, an older backend) — the app then runs its built-in copy.
+ * [version] goes up when the admin asks for it to be shown again on every phone.
+ */
+data class ActionBoardTourConfig(
+    val enabled: Boolean = true,
+    val version: Int = 1,
+    val button: String = "",
+    /** Seconds each step stays up before the tour moves on by itself (it loops). */
+    val stepSeconds: Int = 3,
+    /** Steps in order; a step the admin switched off is not in the list. */
+    val steps: List<TourStepConfig> = emptyList(),
+)
+
+data class TourStepConfig(val key: String, val title: String)
+
 /** Resolved remote config: feature flags + theme + realtime endpoint. */
 data class RemoteConfig(
     val features: Map<String, Boolean> = emptyMap(),
@@ -106,6 +123,8 @@ data class RemoteConfig(
     val adFree: Boolean = false,
     /** /control → Platform → Launch splash, as sent. Saved on the phone for the NEXT launch. */
     val splashJson: String? = null,
+    /** /control → Platform → ActionBoard tour. Null until a config with it has arrived. */
+    val actionboardTour: ActionBoardTourConfig? = null,
 )
 
 /**
@@ -196,6 +215,20 @@ class RemoteConfigRepository(private val baseUrl: String = ApiConfig.BASE_URL) {
                 ),
                 splashJson = root.optJSONObject("splash")?.toString(),
                 adFree = root.optBoolean("ad_free", false),
+                actionboardTour = root.optJSONObject("actionboard_tour")?.let { t ->
+                    val steps = t.optJSONArray("steps")
+                    ActionBoardTourConfig(
+                        enabled = t.optBoolean("enabled", true),
+                        version = t.optInt("version", 1).coerceAtLeast(1),
+                        button = t.optString("button").takeIf { it != "null" }.orEmpty().trim(),
+                        stepSeconds = t.optInt("seconds", 3).coerceIn(2, 15),
+                        steps = if (steps == null) emptyList() else (0 until steps.length()).mapNotNull { i ->
+                            val o = steps.optJSONObject(i) ?: return@mapNotNull null
+                            val key = o.optString("key").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                            TourStepConfig(key, o.optString("title").takeIf { it != "null" }.orEmpty().trim())
+                        },
+                    )
+                },
                 membershipPromo = root.optJSONObject("membership_promo")?.let { p ->
                     fun pStr(k: String) = p.optString(k).takeIf { it.isNotBlank() && it != "null" }
                     val code = pStr("plan_code")

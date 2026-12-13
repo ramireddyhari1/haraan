@@ -6,6 +6,8 @@
    See https://developer.android.com/about/versions/12/backup-restore
 -->
 <full-backup-content>
+    <!-- The ActionBoard first-run tour is once per INSTALL: a restore must not mark it seen. -->
+    <exclude domain="sharedpref" path="haraan_tour.xml"/>
     <!--
    <include domain="sharedpref" path="."/>
    <exclude domain="sharedpref" path="device.xml"/>

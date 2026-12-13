@@ -5,15 +5,14 @@
 -->
 <data-extraction-rules>
     <cloud-backup>
+        <!-- The ActionBoard first-run tour is once per INSTALL: a restore must not mark it seen. -->
+        <exclude domain="sharedpref" path="haraan_tour.xml"/>
         <!-- TODO: Use <include> and <exclude> to control what is backed up.
         <include .../>
         <exclude .../>
         -->
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <exclude domain="sharedpref" path="haraan_tour.xml"/>
     </device-transfer>
-    -->
 </data-extraction-rules>

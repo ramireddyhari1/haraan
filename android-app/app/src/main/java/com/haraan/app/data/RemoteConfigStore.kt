@@ -14,6 +14,10 @@ object RemoteConfigStore {
     var config by mutableStateOf(RemoteConfig())
         private set
 
+    /** True once a config from the server has landed in this app run (defaults until then). */
+    var loaded by mutableStateOf(false)
+        private set
+
     /**
      * Drop what /api/config answered for the PREVIOUS viewer, keeping what is the same for
      * everyone (theme, flags, realtime, splash). Called the moment the session changes, because
@@ -27,6 +31,7 @@ object RemoteConfigStore {
 
     fun update(value: RemoteConfig) {
         config = value
+        loaded = true
         com.haraan.app.maintenance.MaintenanceState.fromConfig(value.maintenance)
     }
 

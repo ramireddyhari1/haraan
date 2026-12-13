@@ -12,6 +12,7 @@ use App\Services\Membership\MemberEntitlements;
 use App\Services\Rewards\RewardEngine;
 use App\Support\Membership\MemberFeature;
 use App\Support\Membership\MembershipPromo;
+use App\Support\ActionBoardTour;
 use App\Support\ContentCache;
 use App\Support\LaunchSplash;
 use App\Support\NetworkAds;
@@ -69,6 +70,9 @@ final class ConfigController extends Controller
             // /control → Platform → Launch splash: which film the app opens on (ball / ticket /
             // turf, taking turns or fixed, or off) and the line under each. Used from the next launch.
             'splash' => LaunchSplash::appConfig(),
+            // /control → Platform → ActionBoard tour: the first-run spotlight walkthrough (switch,
+            // words, which steps, and a version that brings it back once on every phone).
+            'actionboard_tour' => ActionBoardTour::appConfig(),
             'server_time' => now()->toIso8601String(),
         ]);
     }

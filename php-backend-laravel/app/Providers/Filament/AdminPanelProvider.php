@@ -118,6 +118,8 @@ class AdminPanelProvider extends PanelProvider
                 \App\Filament\Pages\BrandingSettings::class,
                 // Platform → Launch splash: which cinematic film the app opens on, and its lines.
                 \App\Filament\Pages\LaunchSplashSettings::class,
+                // Platform → ActionBoard tour: the first-run spotlight walkthrough in the app.
+                \App\Filament\Pages\ActionBoardTourSettings::class,
                 \App\Filament\Pages\Cities::class,
                 \App\Filament\Pages\MessagingUsagePage::class,
                 // Platform → Platform rules. Built and tested long before it was listed here,
