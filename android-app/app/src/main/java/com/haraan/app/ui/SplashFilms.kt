@@ -596,8 +596,8 @@ private fun DrawScope.chalkLineSeg(
 // ═════════════════════════════════════════════════════════════════════════════
 
 /*
- * The whole app drawn with one line, like a one-line hand drawing. On deep navy, a single
- * line of light draws a cricket ball, its seam stitched as it goes (ActionBoard). Then the
+ * The whole app drawn with one line, like a one-line hand drawing. On white, a single
+ * blue line draws a cricket ball, its seam stitched as it goes (ActionBoard). Then the
  * same line flows, point by point, into a die-cut ticket (Events), then into a pitch with
  * its halfway line, centre circle and boxes (Pulse), and finally into the sweep of the H,
  * where it swells to the mark's weight and the H is whole. One line all the way: no
@@ -611,10 +611,9 @@ internal const val LINE_Y = 0.42f
 
 private const val LINE_N = 420
 
-private val LineNight = Color(0xFF050817)
-private val LineTop = Color(0xFF0B1532)
-private val LightCore = Color(0xFFF5F8FF)
-private val LightHalo = Color(0xFF5B8CFF)
+// On white: the line is Events blue with a soft halo of the same blue.
+private val LineCore = HaraanColors.EventsBlue
+private val LineHalo = Color(0xFF6C9BFF)
 
 // When each shape is reached: draw the ball, then three flows.
 private const val L_DRAW0 = 260f
@@ -726,7 +725,7 @@ internal fun DrawScope.drawLineFilm(
 
   drawRect(SplashBase)
   val dim = easeInOutCubic(seg(t, 0f, T_DIM))
-  drawRect(Brush.verticalGradient(listOf(LineTop, LineNight, LineNight)), alpha = dim)
+  drawRect(Color.White, alpha = dim)
 
   // Which shapes the line sits between, and how far along each point is.
   var from = 0; var to = 0; var flowP = 0f
@@ -754,9 +753,9 @@ internal fun DrawScope.drawLineFilm(
   val coreW = 2.2f * d + (8.9f * ls.hScale - 2.2f * d) * swell
   val lineA = 1f - easeInOutCubic(seg(t, L_SWELL1 - 120f, L_SWELL1 + 60f))
   if (lineA > 0f) {
-    drawPath(line, LightHalo.copy(alpha = 0.10f * lineA), style = Stroke(width = coreW + 16f * d, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
-    drawPath(line, LightHalo.copy(alpha = 0.32f * lineA), style = Stroke(width = coreW + 6f * d, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
-    drawPath(line, LightCore.copy(alpha = 0.96f * lineA), style = Stroke(width = coreW, cap = StrokeCap.Butt, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+    drawPath(line, LineHalo.copy(alpha = 0.10f * lineA), style = Stroke(width = coreW + 16f * d, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+    drawPath(line, LineHalo.copy(alpha = 0.22f * lineA), style = Stroke(width = coreW + 6f * d, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+    drawPath(line, LineCore.copy(alpha = lineA), style = Stroke(width = coreW, cap = StrokeCap.Butt, join = androidx.compose.ui.graphics.StrokeJoin.Round))
   }
 
   // The tip of the line while it is still drawing the ball.
@@ -765,7 +764,7 @@ internal fun DrawScope.drawLineFilm(
     val tip = Offset(a[i * 2], a[i * 2 + 1])
     val tipA = 1f - seg(t, L_DRAW1, L_DRAW1 + 80f)
     drawCircle(
-      Brush.radialGradient(listOf(LightCore.copy(alpha = 0.9f * tipA), LightHalo.copy(alpha = 0.25f * tipA), Color.Transparent), center = tip, radius = 12f * d),
+      Brush.radialGradient(listOf(LineCore.copy(alpha = 0.55f * tipA), LineHalo.copy(alpha = 0.18f * tipA), Color.Transparent), center = tip, radius = 12f * d),
       radius = 12f * d, center = tip
     )
   }
@@ -779,11 +778,11 @@ internal fun DrawScope.drawLineFilm(
       translate(ls.hOrigin.x, ls.hOrigin.y)
       scale(k, k, Offset.Zero)
     }) {
-      drawPath(pieces[0], LightCore, alpha = markA)
+      drawPath(pieces[0], LineCore, alpha = markA)
       val grow = easeOutCubic(seg(t, L_SWELL1 - 180f, L_SWELL1 + 120f))
       // Left stem grows up from the bend; right stem grows down from it.
-      clipRect(MARK_X0 - 1f, 57.3f - (57.3f - MARK_Y0) * grow, 45f, 60f) { drawPath(pieces[1], LightCore) }
-      clipRect(63f, 49.5f, MARK_X0 + MARK_W + 1f, 49.5f + (75.6f - 49.5f) * grow) { drawPath(pieces[2], LightCore) }
+      clipRect(MARK_X0 - 1f, 57.3f - (57.3f - MARK_Y0) * grow, 45f, 60f) { drawPath(pieces[1], LineCore) }
+      clipRect(63f, 49.5f, MARK_X0 + MARK_W + 1f, 49.5f + (75.6f - 49.5f) * grow) { drawPath(pieces[2], LineCore) }
     }
   }
 
@@ -800,11 +799,10 @@ internal fun DrawScope.drawLineFilm(
       val off = seg(t, LineFlows[j * 2], LineFlows[j * 2] + 160f)
       val al = on * (1f - off)
       if (al <= 0f) continue
-      paint.color = LightCore.copy(alpha = 0.62f * al).toArgb()
+      paint.color = PrintInk.copy(alpha = 0.62f * al).toArgb()
       drawText(name, w / 2f, nameY + (1f - on) * 6f * d, paint)
     }
   }
   paint.letterSpacing = 0f
 
-  vignette(LineNight, dim, 0f)
 }

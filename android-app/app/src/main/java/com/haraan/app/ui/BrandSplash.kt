@@ -111,7 +111,7 @@ enum class SplashFilm(
   Turf("turf", "FIND  ·  BOOK  ·  PLAY", 0.80f, 0, Color.White.copy(alpha = 0.78f)),
   /** All three lanes drawn with one line of light: ball, ticket, pitch, then the H. */
   Trio(
-    "trio", "PLAY  ·  BOOK  ·  GET IN", LINE_Y, 150, Color.White.copy(alpha = 0.78f),
+    "trio", "PLAY  ·  BOOK  ·  GET IN", LINE_Y, 150, PrintInk.copy(alpha = 0.72f),
     total = LINE_TOTAL, covered = LINE_COVERED, textIn = LINE_TEXT, textOut = LINE_TOTAL + 1000f,
   );
 
