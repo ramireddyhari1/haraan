@@ -100,10 +100,10 @@ internal fun easeInOutCubic(p: Float): Float =
  * glint → rush the lens), different world: the ActionBoard ball under a floodlight,
  * the Events ticket being engraved, the Pulse turf under its towers.
  */
-enum class SplashFilm(val key: String, val line: String, val lineY: Float, val lineDp: Int) {
-  Ball("ball", "PLAY  ·  WATCH  ·  GO OUT", BALL_Y, 150),
-  Ticket("ticket", "GET IN  ·  GO OUT  ·  LIVE IT", TICKET_Y, 200),
-  Turf("turf", "FIND  ·  BOOK  ·  PLAY", 0.80f, 0);
+enum class SplashFilm(val key: String, val line: String, val lineY: Float, val lineDp: Int, val lineColor: Color) {
+  Ball("ball", "PLAY  ·  WATCH  ·  GO OUT", BALL_Y, 150, Color.White.copy(alpha = 0.78f)),
+  Ticket("ticket", "GET IN  ·  GO OUT  ·  LIVE IT", TICKET_Y, 200, PrintInk.copy(alpha = 0.72f)),
+  Turf("turf", "FIND  ·  BOOK  ·  PLAY", 0.80f, 0, Color.White.copy(alpha = 0.78f));
 
   companion object {
     fun of(key: String?): SplashFilm? = entries.firstOrNull { it.key == key }
@@ -195,7 +195,7 @@ fun BrandSplash(film: SplashFilm = SplashFilm.Ball, line: String = film.line, on
 
     Text(
       text = line,
-      color = Color.White.copy(alpha = 0.78f),
+      color = film.lineColor,
       fontSize = 12.sp,
       fontWeight = FontWeight.SemiBold,
       letterSpacing = 0.42.em,

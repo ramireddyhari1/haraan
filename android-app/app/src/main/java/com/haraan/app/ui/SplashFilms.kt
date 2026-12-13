@@ -39,8 +39,8 @@ import kotlin.math.sin
  * `BrandSplash.kt`, on the same clock and in the same grammar: lights down, one hero
  * lit, then a rush at the lens that dissolves into the app.
  *
- *  - Events · "the print": a ticket is security-printed in front of you. Under one cool
- *    lamp, a guilloche rosette is engraved on a turning lathe — fine line bands traced lap
+ *  - Events · "the print": a ticket is security-printed in front of you, navy and blue ink on white. On white stock,
+ *    a guilloche rosette is engraved on a turning lathe — fine line bands traced lap
  *    by lap, the way banknotes and real tickets are printed — with a microtext ring
  *    (HARAAN · LIVE EVENTS · ADMIT ONE) running round it. The blue H seal is stamped into
  *    the centre, a dater's wheels roll to today's date underneath, and the seal rushes
@@ -85,11 +85,10 @@ private fun DrawScope.vignette(night: Color, dim: Float, rush: Float) {
 /** The rosette's centre, as a fraction of the screen height. */
 internal const val TICKET_Y = 0.40f
 
-private val InkNight = Color(0xFF040812)
-private val InkTop = Color(0xFF0B1734)
-private val Lamp = Color(0xFFDCE6FF)
-private val Paper = Color(0xFFE9EFFF)
-private val Engrave = Color(0xFF7FA6FF)      // EventsBlue lifted so a hairline reads on ink
+// Printed on white stock: navy ink and Events blue, like a real ticket.
+private val Stock = Color.White
+internal val PrintInk = Color(0xFF0B1B3F)
+private val Engrave = HaraanColors.EventsBlue
 private val Seal = HaraanColors.EventsBlue
 
 /** The seal's radius, as a fraction of the rosette radius. */
@@ -140,13 +139,13 @@ private fun engravingFor(radius: Float, d: Float): Engraving {
   }
   val bands = listOf(
     // Outer border: a tight braid.
-    band(waveRing(0.935f * R, 0.040f * R, 40, 9, perWave = 8), Paper.copy(alpha = 0.42f), hair, 240f, 820f),
+    band(waveRing(0.935f * R, 0.040f * R, 40, 9, perWave = 8), PrintInk.copy(alpha = 0.45f), hair, 240f, 820f),
     // The rosette: big petals with a slow second wave through them.
-    band(waveRing(0.60f * R, 0.15f * R, 10, 18, perWave = 14), Engrave.copy(alpha = 0.58f), hair, 300f, 940f),
+    band(waveRing(0.60f * R, 0.15f * R, 10, 18, perWave = 14), Engrave.copy(alpha = 0.55f), hair, 300f, 940f),
     // Inner lace.
-    band(waveRing(0.425f * R, 0.06f * R, 16, 7, perWave = 12), Paper.copy(alpha = 0.34f), hair, 400f, 990f),
+    band(waveRing(0.425f * R, 0.06f * R, 16, 7, perWave = 12), PrintInk.copy(alpha = 0.32f), hair, 400f, 990f),
     // The seal's engraved collar.
-    band(waveRing((SEAL + 0.045f) * R, 0.022f * R, 44, 6, perWave = 8), Engrave.copy(alpha = 0.70f), hair, 500f, 1010f),
+    band(waveRing((SEAL + 0.045f) * R, 0.022f * R, 44, 6, perWave = 8), Engrave.copy(alpha = 0.75f), hair, 500f, 1010f),
   )
   val micro = android.graphics.Path().apply {
     addCircle(0f, 0f, 0.835f * R, android.graphics.Path.Direction.CW)
@@ -175,29 +174,17 @@ internal fun DrawScope.drawTicketFilm(
   // ── 1 · lights down to printer's ink ───────────────────────────────────────
   drawRect(SplashBase)
   val dim = easeInOutCubic(seg(t, 0f, T_DIM))
-  drawRect(Brush.verticalGradient(listOf(InkTop, InkNight, InkNight)), alpha = dim)
+  drawRect(Stock, alpha = dim)
 
   val rush = seg(t, T_RUSH, T_COVERED)
   val out = 1f - rush
 
-  // One cool lamp over the plate: it comes up, it doesn't flicker — this is a print
-  // room, not a stadium.
-  val lamp = easeInOutCubic(seg(t, T_DIM - 60f, T_DIM + 420f)) * out
-  if (lamp > 0f) {
-    val top = Offset(w / 2f, -h * 0.05f)
+  // The plate area takes a faint tint as the press warms — no lamp, no glow.
+  val tint = easeInOutCubic(seg(t, T_DIM - 60f, T_DIM + 420f)) * out
+  if (tint > 0f) {
     drawCircle(
-      Brush.radialGradient(
-        listOf(Lamp.copy(alpha = 0.22f * lamp), Lamp.copy(alpha = 0.05f * lamp), Color.Transparent),
-        center = top, radius = w * 0.80f
-      ),
-      radius = w * 0.80f, center = top
-    )
-    drawCircle(
-      Brush.radialGradient(
-        listOf(Lamp.copy(alpha = 0.09f * lamp), Color.Transparent),
-        center = rest, radius = R * 1.55f
-      ),
-      radius = R * 1.55f, center = rest
+      Brush.radialGradient(listOf(Engrave.copy(alpha = 0.06f * tint), Color.Transparent), center = rest, radius = R * 1.5f),
+      radius = R * 1.5f, center = rest
     )
   }
 
@@ -243,7 +230,7 @@ internal fun DrawScope.drawTicketFilm(
           val hair = Stroke(width = max(1f, 0.6f * d) / sc)
           for (rr in floatArrayOf(0.795f, 0.885f)) {
             drawArc(
-              Paper.copy(alpha = 0.50f * lineFade), -90f, 360f * ringP, false,
+              PrintInk.copy(alpha = 0.55f * lineFade), -90f, 360f * ringP, false,
               topLeft = Offset(-rr * R, -rr * R), size = Size(rr * 2f * R, rr * 2f * R), style = hair
             )
           }
@@ -263,7 +250,7 @@ internal fun DrawScope.drawTicketFilm(
               paint.textAlign = android.graphics.Paint.Align.LEFT
               paint.textSize = R * 0.050f
               paint.letterSpacing = 0.16f
-              paint.color = Paper.copy(alpha = 0.62f * lineFade).toArgb()
+              paint.color = PrintInk.copy(alpha = 0.75f * lineFade).toArgb()
               val unit = "HARAAN  ·  LIVE EVENTS  ·  ADMIT ONE  ·  "
               val circ = (2f * PI.toFloat() * 0.835f * R)
               val reps = max(1, (circ / paint.measureText(unit)).toInt())
@@ -289,7 +276,7 @@ internal fun DrawScope.drawTicketFilm(
         // The impression: a soft dark ring where the die bites the paper.
         drawCircle(
           Brush.radialGradient(
-            listOf(Color.Black.copy(alpha = 0.5f * stampP * lineFade), Color.Transparent),
+            listOf(PrintInk.copy(alpha = 0.16f * stampP * lineFade), Color.Transparent),
             center = Offset.Zero, radius = sealR * 1.22f
           ),
           radius = sealR * 1.22f, center = Offset.Zero
@@ -297,7 +284,7 @@ internal fun DrawScope.drawTicketFilm(
         drawCircle(Seal, sealR, Offset.Zero, alpha = stampP)
         // Engraved rule inside the seal's edge.
         drawCircle(
-          Paper.copy(alpha = 0.55f * stampP * lineFade), sealR * 0.88f, Offset.Zero,
+          Color.White.copy(alpha = 0.55f * stampP * lineFade), sealR * 0.88f, Offset.Zero,
           style = Stroke(width = max(1f, 0.6f * d) / (sc * drop))
         )
         val k = sealR * 1.02f / MARK_H
@@ -331,7 +318,7 @@ internal fun DrawScope.drawTicketFilm(
       for ((i, ch) in text.withIndex()) {
         val cx = x0 + cell * (i + 0.5f)
         if (!ch.isDigit()) {
-          paint.color = Paper.copy(alpha = 0.45f * daterIn).toArgb()
+          paint.color = PrintInk.copy(alpha = 0.45f * daterIn).toArgb()
           drawText(ch.toString(), cx, y, paint)
           continue
         }
@@ -344,7 +331,7 @@ internal fun DrawScope.drawTicketFilm(
         for ((k, off) in listOf(0 to 0f, 1 to -1f)) {
           val v = ((whole + k) % 10 + 10) % 10
           val dy = (frac + off) * fs * 1.25f
-          paint.color = Paper.copy(alpha = 0.82f * daterIn).toArgb()
+          paint.color = PrintInk.copy(alpha = 0.85f * daterIn).toArgb()
           drawText(v.toString(), cx, y + dy, paint)
         }
         digit++
@@ -357,7 +344,6 @@ internal fun DrawScope.drawTicketFilm(
   paint.textAlign = android.graphics.Paint.Align.CENTER
   paint.letterSpacing = 0f
 
-  vignette(InkNight, dim, rush)
 }
 
 /** When the seal comes down. */
