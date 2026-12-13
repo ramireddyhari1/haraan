@@ -228,6 +228,11 @@ object AccountStore {
     val current = accounts(context)
     val row = current.firstOrNull { it.playerId == profile.playerId } ?: return false
     val fresh = row.copy(name = profile.name, username = profile.username, avatar = profile.avatar)
+    // Keep the sign-in screen's "Continue as" card in step too.
+    RememberedAccounts.find(context, row.playerId)?.let { r ->
+      val upd = r.copy(name = profile.name, username = profile.username, avatar = profile.avatar)
+      if (upd != r) RememberedAccounts.upsert(context, upd.copy(lastUsedAt = r.lastUsedAt))
+    }
     if (fresh == row) return false
     write(context, current.map { if (it.playerId == row.playerId) fresh else it })
     return true

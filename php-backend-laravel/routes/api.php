@@ -98,6 +98,11 @@ Route::prefix('auth')->group(function (): void {
     // there is nothing left to revoke.
     Route::middleware('auth.jwt')->post('/logout', [AuthController::class, 'logout']);
     Route::middleware('auth.jwt')->get('/me', [AuthController::class, 'me']);
+    // One-tap "Continue as …" on the app sign-in screen (QuickLoginController explains the safety).
+    Route::middleware(['auth.jwt', 'throttle:20,1'])->post('/quick-login/remember', [\App\Http\Controllers\Api\QuickLoginController::class, 'remember']);
+    Route::post('/quick-login', [\App\Http\Controllers\Api\QuickLoginController::class, 'login'])->middleware('throttle:auth');
+    Route::post('/quick-login/check', [\App\Http\Controllers\Api\QuickLoginController::class, 'check'])->middleware('throttle:30,1');
+    Route::post('/quick-login/forget', [\App\Http\Controllers\Api\QuickLoginController::class, 'forget'])->middleware('throttle:30,1');
 });
 
 Route::prefix('auth/whatsapp')->controller(WhatsAppAuthController::class)->group(function (): void {

@@ -37,6 +37,14 @@ data class VerifyEmailResult(
   val message: String,
 )
 
+data class QuickCheck(val enabled: Boolean, val valid: List<Boolean>)
+
+sealed interface QuickLoginOutcome {
+  data class SignedIn(val token: String, val nextQuickToken: String?) : QuickLoginOutcome
+  /** [keep] false: the key is dead (expired, revoked, switched off) — forget the account here. */
+  data class Failed(val message: String, val keep: Boolean) : QuickLoginOutcome
+}
+
 class HaraanAuthRepository(
   // Single source of truth — reaches the local server via `adb reverse` on both
   // emulator and physical device. Hardcoding 10.0.2.2 broke login on real phones.
@@ -315,7 +323,65 @@ class HaraanAuthRepository(
     }
   }
 
-  private fun postJson(path: String, jsonBody: JSONObject): HttpResult {
+  // ── One-tap "Continue as …" (QuickLoginController on the server) ─────────────────────
+
+  /** Signed in: ask for this phone's one-tap key for the account. Null when off or unreachable. */
+  suspend fun rememberThisPhone(session: String): String? = withContext(Dispatchers.IO) {
+    runCatching {
+      val r = postJson("/api/auth/quick-login/remember", JSONObject(), bearer = session)
+      if (r.code !in 200..299) return@runCatching null
+      val json = JSONObject(r.body)
+      if (!json.optBoolean("enabled", false)) null else json.optString("quick_token").takeIf { it.startsWith("qt_") }
+    }.getOrNull()
+  }
+
+  /** Which of these keys still work from this phone; null when the server could not be asked. */
+  suspend fun checkQuickTokens(tokens: List<String>): QuickCheck? = withContext(Dispatchers.IO) {
+    runCatching {
+      val r = postJson("/api/auth/quick-login/check", JSONObject().put("quick_tokens", org.json.JSONArray(tokens)))
+      if (r.code !in 200..299) return@runCatching null
+      val json = JSONObject(r.body)
+      val arr = json.optJSONArray("valid")
+      QuickCheck(
+        enabled = json.optBoolean("enabled", false),
+        valid = tokens.indices.map { arr?.optBoolean(it, false) ?: false },
+      )
+    }.getOrNull()
+  }
+
+  /** Trade a one-tap key for a session. */
+  suspend fun quickLogin(quickToken: String): QuickLoginOutcome = withContext(Dispatchers.IO) {
+    val r = try {
+      postJson("/api/auth/quick-login", JSONObject().put("quick_token", quickToken))
+    } catch (e: Exception) {
+      return@withContext QuickLoginOutcome.Failed("Couldn't reach Haraan. Check your connection and try again.", keep = true)
+    }
+    when {
+      r.code in 200..299 -> {
+        val json = JSONObject(r.body)
+        QuickLoginOutcome.SignedIn(
+          token = json.getString("token"),
+          nextQuickToken = json.optString("quick_token").takeIf { it.startsWith("qt_") },
+        )
+      }
+      // Expired, revoked, off, or suspended: this key will never work again.
+      r.code == 401 || r.code == 403 -> QuickLoginOutcome.Failed(
+        // The server sends a code in "error" and the sentence in "message".
+        runCatching { JSONObject(r.body).optString("message") }.getOrNull()?.takeIf { it.isNotBlank() }
+          ?: "Please sign in again to continue.",
+        keep = false,
+      )
+      else -> QuickLoginOutcome.Failed(parseErrorMessage(r.body, "Couldn't sign you in. Try again."), keep = true)
+    }
+  }
+
+  /** "Remove from this phone". Best effort — the key is forgotten locally either way. */
+  suspend fun forgetQuickToken(quickToken: String) = withContext(Dispatchers.IO) {
+    runCatching { postJson("/api/auth/quick-login/forget", JSONObject().put("quick_token", quickToken)) }
+    Unit
+  }
+
+  private fun postJson(path: String, jsonBody: JSONObject, bearer: String? = null): HttpResult {
     val connection = (URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
       requestMethod = "POST"
       doOutput = true
@@ -327,6 +393,7 @@ class HaraanAuthRepository(
       setRequestProperty("Accept", "application/json")
       // Every sign-in names this phone, so it takes one of the plan's device slots.
       com.haraan.app.data.devices.DeviceIdentity.headersOrEmpty().forEach { (k, v) -> setRequestProperty(k, v) }
+      if (bearer != null) setRequestProperty("Authorization", "Bearer $bearer")
     }
 
     try {

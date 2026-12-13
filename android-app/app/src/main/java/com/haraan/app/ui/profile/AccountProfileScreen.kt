@@ -1716,6 +1716,9 @@ private fun DeleteAccountDialog(onDismiss: () -> Unit, onDeleted: () -> Unit) {
                                         // switcher keeps its own roster beside the token, and
                                         // an entry left behind would offer a door into a row
                                         // that no longer belongs to anyone.
+                                        com.haraan.app.data.AccountStore.active(context)?.let {
+                                            com.haraan.app.data.RememberedAccounts.remove(context, it.playerId)
+                                        }
                                         com.haraan.app.data.AccountStore.clearAll(context)
                                         Toast.makeText(
                                             context,

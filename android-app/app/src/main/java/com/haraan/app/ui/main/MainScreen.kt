@@ -427,6 +427,29 @@ fun MainScreen(
       cachedToken = com.haraan.app.data.TokenStore.getToken(context)
       sessionEpoch++
     }
+    // One-tap "Continue as …" after sign-out: give this session a key the sign-in screen can
+    // use later. Once per session (keyed by its hash), so app starts cost nothing.
+    androidx.compose.runtime.LaunchedEffect(activeToken) {
+      val session = activeToken
+      if (!com.haraan.app.data.TokenStore.isSignedIn(session)) return@LaunchedEffect
+      if (com.haraan.app.data.RememberedAccounts.hasKeyFor(context, session)) return@LaunchedEffect
+      val profile = runCatching { com.haraan.app.data.ProfileRepository().fetchMe(session) }.getOrNull() ?: return@LaunchedEffect
+      val key = com.haraan.app.data.HaraanAuthRepository().rememberThisPhone(session) ?: return@LaunchedEffect
+      // The session may have changed while we were asking.
+      if (com.haraan.app.data.TokenStore.getToken(context) != session) return@LaunchedEffect
+      com.haraan.app.data.RememberedAccounts.upsert(
+        context,
+        com.haraan.app.data.RememberedAccount(
+          playerId = profile.playerId,
+          name = profile.name,
+          username = profile.username,
+          avatar = profile.avatar,
+          quickToken = key,
+          sessionHash = com.haraan.app.data.RememberedAccounts.hashOf(session),
+          lastUsedAt = System.currentTimeMillis(),
+        ),
+      )
+    }
     androidx.compose.runtime.key(sessionEpoch) {
       // The plan's device limit (Free 1, Pro 1, Hero 3): a phone past it sees the device
       // chooser instead of the shell; one signed out from elsewhere drops this account.

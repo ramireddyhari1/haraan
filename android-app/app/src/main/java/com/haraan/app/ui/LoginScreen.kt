@@ -146,6 +146,92 @@ fun LoginRoute(
     // Firebase phone-auth needs an Activity for its app-check (reCAPTCHA / Play Integrity).
     val activity = context as? android.app.Activity
 
+    // ── "Welcome back — Continue as …" ───────────────────────────────────────────────
+    // Accounts this phone was signed in to, minus any already signed in now (the "Add
+    // account" path opens this screen over a live session). One tap, no code.
+    val authRepo = remember { com.haraan.app.data.HaraanAuthRepository() }
+    fun loadRemembered(): List<com.haraan.app.data.RememberedAccount> {
+        val signedIn = com.haraan.app.data.AccountStore.accounts(context).map { it.playerId }.toSet()
+        return com.haraan.app.data.RememberedAccounts.all(context).filterNot { it.playerId in signedIn }
+    }
+    var remembered by remember { mutableStateOf(loadRemembered()) }
+    var showContinue by remember { mutableStateOf(remembered.isNotEmpty()) }
+    var quickBusy by remember { mutableStateOf<String?>(null) }
+    var quickError by remember { mutableStateOf<String?>(null) }
+    // Never offer a card that would only fail: ask the server which keys still work. Offline,
+    // keep them all — a tap then says so.
+    LaunchedEffect(Unit) {
+        val list = remembered
+        if (list.isEmpty()) return@LaunchedEffect
+        val check = authRepo.checkQuickTokens(list.map { it.quickToken }) ?: return@LaunchedEffect
+        if (!check.enabled) {
+            com.haraan.app.data.RememberedAccounts.clear(context)
+        } else {
+            list.forEachIndexed { i, a ->
+                if (check.valid.getOrNull(i) == false) com.haraan.app.data.RememberedAccounts.removeByToken(context, a.quickToken)
+            }
+        }
+        remembered = loadRemembered()
+        if (remembered.isEmpty()) showContinue = false
+    }
+
+    if (showContinue && remembered.isNotEmpty()) {
+        ContinueAsScreen(
+            accounts = remembered,
+            busyPlayerId = quickBusy,
+            error = quickError,
+            skipLabel = skipLabel,
+            onContinue = { account ->
+                quickBusy = account.playerId
+                quickError = null
+                scope.launch {
+                    when (val r = authRepo.quickLogin(account.quickToken)) {
+                        is com.haraan.app.data.QuickLoginOutcome.SignedIn -> {
+                            // The old key is burned server-side; keep the fresh one.
+                            if (r.nextQuickToken != null) {
+                                com.haraan.app.data.RememberedAccounts.upsert(
+                                    context,
+                                    account.copy(
+                                        quickToken = r.nextQuickToken,
+                                        sessionHash = com.haraan.app.data.RememberedAccounts.hashOf(r.token),
+                                        lastUsedAt = System.currentTimeMillis(),
+                                    ),
+                                )
+                            } else {
+                                com.haraan.app.data.RememberedAccounts.remove(context, account.playerId)
+                            }
+                            quickBusy = null
+                            onLoginSuccess(r.token)
+                        }
+                        is com.haraan.app.data.QuickLoginOutcome.Failed -> {
+                            quickBusy = null
+                            if (!r.keep) {
+                                com.haraan.app.data.RememberedAccounts.remove(context, account.playerId)
+                                remembered = loadRemembered()
+                                if (remembered.isEmpty()) {
+                                    showContinue = false
+                                    android.widget.Toast.makeText(context, r.message, android.widget.Toast.LENGTH_LONG).show()
+                                }
+                            }
+                            quickError = r.message
+                        }
+                    }
+                }
+            },
+            onRemove = { account ->
+                com.haraan.app.data.RememberedAccounts.remove(context, account.playerId)
+                scope.launch { authRepo.forgetQuickToken(account.quickToken) }
+                remembered = loadRemembered()
+                quickError = null
+                if (remembered.isEmpty()) showContinue = false
+            },
+            onUseAnother = { quickError = null; showContinue = false },
+            onSkip = onSkipClick,
+            modifier = modifier,
+        )
+        return
+    }
+
     LoginScreen(
         uiState = uiState,
         onEmailChange = viewModel::onEmailChange,

@@ -247,6 +247,8 @@ final class PlatformRules
         // ── Sign-in codes ───────────────────────────────────────────────────────────
         'otp.ttl_seconds' => ['section' => 'otp', 'type' => self::TYPE_INT, 'default' => 300, 'min' => 60, 'max' => 1800, 'label' => 'Code valid for (seconds)', 'help' => ''],
         'otp.max_attempts' => ['section' => 'otp', 'type' => self::TYPE_INT, 'default' => 5, 'min' => 1, 'max' => 20, 'label' => 'Wrong tries before a code is burned', 'help' => ''],
+        'otp.one_tap_enabled' => ['section' => 'otp', 'type' => self::TYPE_BOOL, 'default' => true, 'label' => 'One-tap “Continue as” on the app sign-in screen', 'help' => 'A phone that was signed in remembers the account. After signing out, the sign-in screen shows its name and photo, and one tap signs back in with no code. Works only on that same phone, and stops working after “Sign out everywhere”, a password change or a suspension. Off: everyone signs in with a code again.'],
+        'otp.one_tap_days' => ['section' => 'otp', 'type' => self::TYPE_INT, 'default' => 90, 'min' => 1, 'max' => 365, 'label' => 'One-tap sign-in lasts (days)', 'help' => 'Counted from the last time the account signed in on that phone. After this the phone forgets the account and it signs in with a code.'],
 
         // ── Automated messaging ─────────────────────────────────────────────────────
         'messaging.journeys_enabled' => ['section' => 'messaging', 'type' => self::TYPE_BOOL, 'default' => ['config' => 'messaging.journeys.enabled', 'fallback' => false], 'label' => 'Send journey messages', 'help' => 'Master switch. Off queues messages but delivers none.', 'danger' => true],
