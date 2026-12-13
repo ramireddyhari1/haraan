@@ -102,6 +102,50 @@ data class InningsCard(
  * ("fifty" | "hundred" | "three_for" | "five_for" | "hattrick"); [mark] is the runs or
  * wickets and [total] the balls faced or runs conceded.
  */
+/**
+ * The fan vote on the MVP tab: viewers pick their own Player of the match after it ends.
+ * [mine] is the name this viewer voted for (blank if none); [results] is best first.
+ */
+data class FanVote(
+    val open: Boolean,
+    val closesAtMillis: Long,
+    val total: Int,
+    val mine: String,
+    val canVote: Boolean,
+    val results: List<FanVoteResult>,
+) {
+    fun votesFor(name: String): Int =
+        results.firstOrNull { it.name.equals(name, ignoreCase = true) }?.votes ?: 0
+
+    companion object {
+        /** Read the server's `fanVote` block; null when absent (live, switched off, old server). */
+        fun parse(o: org.json.JSONObject?): FanVote? {
+            if (o == null) return null
+            fun org.json.JSONObject.s(k: String) = optString(k).takeUnless { it == "null" }.orEmpty()
+            // ISO-8601 with offset ("2026-12-15T18:30:00+05:30"). SimpleDateFormat, not
+            // java.time, because minSdk is 24.
+            val closes = runCatching {
+                java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", java.util.Locale.US)
+                    .parse(o.s("closesAt"))?.time ?: 0L
+            }.getOrDefault(0L)
+            val arr = o.optJSONArray("results")
+            return FanVote(
+                open = o.optBoolean("open", false),
+                closesAtMillis = closes,
+                total = o.optInt("total", 0),
+                mine = o.s("mine"),
+                canVote = o.optBoolean("canVote", false),
+                results = if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { i ->
+                    val r = arr.optJSONObject(i) ?: return@mapNotNull null
+                    FanVoteResult(r.s("name"), r.s("playerId"), r.optInt("votes", 0))
+                }.filter { it.name.isNotBlank() },
+            )
+        }
+    }
+}
+
+data class FanVoteResult(val name: String, val playerId: String, val votes: Int)
+
 /** One badge a player unlocked with this match. [icon] and [tier] pick the medal artwork. */
 data class MatchBadge(
     val playerId: String,
@@ -207,6 +251,8 @@ data class MatchUiState(
     val milestones: List<MatchMilestone>? = null,
     /** Badges the players unlocked with this match (MVP tab, bottom). */
     val badgesUnlocked: List<MatchBadge> = emptyList(),
+    /** Fan vote for Player of the match (MVP tab). Null while live or when switched off. */
+    val fanVote: FanVote? = null,
     /** Sport code, e.g. "cricket", "football", "badminton". Drives which scorer/view opens. */
     val sport: String = "cricket",
     /**

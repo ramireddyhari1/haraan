@@ -1015,6 +1015,28 @@ class MatchRepository(
   }
 
   /**
+   * POST /api/live-matches/{id}/fan-vote — cast (or change) this viewer's fan vote for
+   * Player of the match. [player] is the name as the MVP tab shows it.
+   *
+   * Answers the server's fresh `fanVote` block on success, or its error line ("Voting is
+   * closed for this match.", "You can't vote for yourself.") on a refusal.
+   */
+  suspend fun castFanVote(matchId: String, player: String, token: String): FanVoteCast =
+    withContext(Dispatchers.IO) {
+      if (matchId.isBlank()) return@withContext FanVoteCast.Failed("Couldn't vote on this match.")
+      try {
+        val result = postJson("/api/live-matches/$matchId/fan-vote", JSONObject().put("player", player), token)
+        if (result.code in 200..299) {
+          FanVoteCast.Ok(runCatching { JSONObject(result.body).optJSONObject("fanVote") }.getOrNull())
+        } else {
+          FanVoteCast.Failed(parseErrorMessage(result.body, "Couldn't save your vote — try again."))
+        }
+      } catch (_: Exception) {
+        FanVoteCast.Failed("Couldn't reach the server — try again.")
+      }
+    }
+
+  /**
    * GET /api/live-matches/{id}/viewers — who is in the room right now.
    *
    * Verified accounts only; the server answers 403 for everybody else, which is why the
@@ -1633,6 +1655,12 @@ class MatchRepository(
   }
 
   private data class HttpResult(val code: Int, val body: String)
+}
+
+/** The answer to a fan vote: the updated tally (raw `fanVote` JSON), or the server's refusal. */
+sealed interface FanVoteCast {
+  data class Ok(val fanVote: JSONObject?) : FanVoteCast
+  data class Failed(val message: String) : FanVoteCast
 }
 
 /** A cricket match's insights: the figures, a plan refusal from the server, or nothing to show. */

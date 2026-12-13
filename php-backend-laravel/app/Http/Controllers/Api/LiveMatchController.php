@@ -327,6 +327,41 @@ class LiveMatchController extends Controller
         return $this->recordWatcher($request, $match, $viewer);
     }
 
+    /**
+     * Cast (or change) the viewer's fan vote for Player of the match.
+     * POST /api/live-matches/{id}/fan-vote  {player: "<name as on the MVP card>"}
+     */
+    public function fanVote(Request $request, string $id): JsonResponse
+    {
+        $match = LiveMatch::find($id);
+        $viewer = $request->attributes->get('auth_user');
+        if (! $viewer instanceof User || (bool) ($viewer->is_guest ?? false)) {
+            return response()->json(['error' => 'Sign in to vote.'], 401);
+        }
+        if ($match === null || ! $match->isVisibleTo($viewer)) {
+            return response()->json(['error' => 'Match not found.'], 404);
+        }
+        if (! \App\Services\Stats\MatchFanVote::isOpen($match)) {
+            return response()->json(['error' => 'Voting is closed for this match.'], 422);
+        }
+
+        $name = trim((string) $request->input('player', ''));
+        // Only someone who played in this match, as the MVP tab names them.
+        $pick = collect($this->matchDetail($match, $viewer)['mvp'] ?? [])
+            ->first(fn ($p): bool => mb_strtolower((string) ($p['name'] ?? '')) === mb_strtolower($name));
+        if ($name === '' || $pick === null) {
+            return response()->json(['error' => 'Pick a player from this match.'], 422);
+        }
+        $pid = (string) ($pick['playerId'] ?? '');
+        if ($pid !== '' && $pid === (string) ($viewer->player_id ?? '')) {
+            return response()->json(['error' => "You can't vote for yourself."], 422);
+        }
+
+        \App\Services\Stats\MatchFanVote::cast($match, $viewer, (string) $pick['name'], $pid);
+
+        return response()->json(['fanVote' => \App\Services\Stats\MatchFanVote::summary($match, $viewer)]);
+    }
+
     /** Upsert this viewer's presence row and answer with the live audience size. */
     private function recordWatcher(Request $request, LiveMatch $match, ?User $viewer): JsonResponse
     {
@@ -750,6 +785,9 @@ class LiveMatchController extends Controller
             // Badges the players unlocked with this match (the reward engine stamps each
             // unlock with the match that earned it). Finished matches only.
             'badgesUnlocked' => $this->buildBadgesUnlocked($match),
+            // Fan vote: viewers pick their own Player of the match after the match ends.
+            // Null while live, or when switched off in /control.
+            'fanVote' => \App\Services\Stats\MatchFanVote::summary($match, $viewer),
             // Current partnership + last wicket, derived from the live innings — real
             // values (no "0(0)" / "N/A" placeholders) or null when there's nothing yet.
             'partnership' => $partnership,

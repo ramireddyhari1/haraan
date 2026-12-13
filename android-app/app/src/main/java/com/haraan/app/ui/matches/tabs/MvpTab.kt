@@ -249,6 +249,11 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
             }
         }
 
+        // ── Fan vote: the viewers' own Player of the match, next to the official pick ──
+        if (!state.isLive && state.fanVote != null) {
+            item(key = "fan-vote-label") { SectionLabel("FAN VOTE") }
+            item(key = "fan-vote") { FanVoteCard(state = state, matchId = matchId, officialPotm = potm) }
+        }
 
         // ── Everyone else who did something ──
         val named = setOfNotNull(potm.name, bestBat?.name, bestBowl?.name, warrior?.name)
@@ -1350,7 +1355,7 @@ private fun StarCard(
  * honest stand-in; someone else's crest is not.
  */
 @Composable
-private fun PlayerFace(
+internal fun PlayerFace(
     name: String,
     photoUrl: String,
     accent: Color,
