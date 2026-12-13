@@ -14,8 +14,8 @@ use App\Models\AppSetting;
  *
  * Films: ball (ActionBoard — the replay cricket ball under a floodlight), ticket (Events —
  * a ticket security-printed on white: guilloche rosette, blue H seal), turf (Pulse — a
- * night pitch under its towers), and trio (all three in one shot: the ball drops into a
- * ticket rosette engraved on the night pitch, and the ground pulses).
+ * night pitch under its towers), and trio (all three: one line of light draws a cricket
+ * ball, flows into a ticket, then a pitch, and becomes the H).
  * App builds older than trio ignore it: as the mode they fall back to taking turns, and
  * in the rotation they skip it.
  */
@@ -27,7 +27,7 @@ final class LaunchSplash
         'ball' => 'ActionBoard — cricket ball under a floodlight',
         'ticket' => 'Events — ticket printed on white',
         'turf' => 'Pulse — turf under floodlights',
-        'trio' => 'All three — the ball lands in a ticket rosette on the night pitch',
+        'trio' => 'All three — one line of light draws a ball, a ticket, a pitch, then the H',
     ];
 
     /** What takes turns until /control says otherwise. */

@@ -14,13 +14,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
-import com.haraan.app.camera.drawCricketBall
 import com.haraan.app.ui.components.MARK_H
 import com.haraan.app.ui.theme.HaraanColors
 import com.haraan.app.ui.components.MARK_W
@@ -376,7 +376,6 @@ internal fun DrawScope.drawTurfFilm(
   pieces: List<Path>,
   face: android.graphics.Typeface?,
   paint: android.graphics.Paint,
-  trio: Boolean = false,
 ) {
   val d = density
   val w = size.width; val h = size.height
@@ -395,8 +394,7 @@ internal fun DrawScope.drawTurfFilm(
 
   // ── the camera: cranes in over the turf, then dives into the centre ─────────
   val app = easeOutQuart(seg(t, T_BALL_IN, T_LAND + 120f))
-  // In the all-three film the ball rushes the lens, not the camera.
-  val rush = if (trio) 0f else easeInCubic(rushP)
+  val rush = easeInCubic(rushP)
   val camZ = -2.5f * (1f - app) + 1.80f * rush
   val camX = -0.45f * (1f - app)
   val hz = (HORIZON - 0.5f * rush) * h   // the camera tips down into the dive
@@ -480,19 +478,10 @@ internal fun DrawScope.drawTurfFilm(
   // The halfway line runs out from the centre, then the circle sweeps round.
   val half = easeOutCubic(seg(t, 560f, 900f))
   chalkLine(-PX * half, CZ, PX * half, CZ, Chalk, lit * 0.9f)
-  if (trio) {
-    fieldPrint(t, lit, out, pr(0f, CZ), F / ze(CZ), squashAt(CZ, ::pr, F, ::ze), face, paint)
-    // The ground answers each landing of the ball with a pulse.
-    for (hit in floatArrayOf(TRIO_BOUNCE, T_LAND)) {
-      val p = seg(t, hit, hit + 820f)
-      if (p <= 0f || p >= 1f) continue
-      val q = 1f - p
-      ring(CZ, 0.06f + 1.5f * easeOutCubic(p), 1f, PulseRing, 0.8f * q * q * out, 0.016f)
-    }
-  } else ring(CZ, CIRCLE_R, easeInOutCubic(seg(t, 700f, 1080f)), Chalk, lit * 0.9f)
+  ring(CZ, CIRCLE_R, easeInOutCubic(seg(t, 700f, 1080f)), Chalk, lit * 0.9f)
 
   // ── 3 · the pulse: green rings out of the centre spot ───────────────────────
-  if (!trio) for (i in 0..2) {
+  for (i in 0..2) {
     val p = seg(t, T_LAND + i * 240f, T_LAND + i * 240f + 900f)
     if (p <= 0f || p >= 1f) continue
     val q = 1f - p
@@ -500,7 +489,7 @@ internal fun DrawScope.drawTurfFilm(
   }
 
   // The H, painted on the centre spot, lying in the turf's perspective.
-  val paintIn = if (trio) 0f else easeOutCubic(seg(t, T_LAND - 140f, T_LAND + 220f))
+  val paintIn = easeOutCubic(seg(t, T_LAND - 140f, T_LAND + 220f))
   if (paintIn > 0f && ze(CZ) > nearZ) {
     val c = pr(0f, CZ)
     val markW = 0.44f                           // world units across
@@ -585,15 +574,7 @@ internal fun DrawScope.drawTurfFilm(
     }
   }
 
-  if (trio) trioBall(t, rushP, pr(0f, CZ), F / ze(CZ), pieces, face, paint)
-
-  vignette(TurfNight, dim, if (trio) rushP else rush)
-}
-
-/** How much the ground squashes a flat shape at depth [z]: screen height per screen width. */
-private fun squashAt(z: Float, pr: (Float, Float) -> Offset, f: Float, ze: (Float) -> Float): Float {
-  val dz = 0.05f
-  return (pr(0f, z - dz).y - pr(0f, z + dz).y) / (2f * dz * f / ze(z))
+  vignette(TurfNight, dim, rush)
 }
 
 /** One clipped, perspective-width chalk segment (shared by the rings). */
@@ -611,168 +592,219 @@ private fun DrawScope.chalkLineSeg(
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
-//  ALL THREE · one night, one ground
+//  ALL THREE · one line of light
 // ═════════════════════════════════════════════════════════════════════════════
 
 /*
- * The three lanes in one shot. Pulse gives the world: the night pitch, the towers banking
- * on, the camera craning in. Events is cut into it: the centre circle is engraved in chalk
- * as the ticket's guilloche rosette, with a microtext ring naming the three lanes.
- * ActionBoard is the hero: the replay ball drops onto the centre spot, bounces once, and
- * settles in the middle of the rosette with its H facing us. Each landing sends a Pulse
- * ring out through the print. Then the ball rushes the lens, like the ball film.
+ * The whole app drawn with one line, like a one-line hand drawing. On deep navy, a single
+ * line of light draws a cricket ball, its seam stitched as it goes (ActionBoard). Then the
+ * same line flows, point by point, into a die-cut ticket (Events), then into a pitch with
+ * its halfway line, centre circle and boxes (Pulse), and finally into the sweep of the H,
+ * where it swells to the mark's weight and the H is whole. One line all the way: no
+ * illustration, no sparkle, only light.
  */
 
-/** The ball's first bounce on the centre spot; it settles at [T_LAND]. */
-internal const val TRIO_BOUNCE = 860f
+internal const val LINE_TOTAL = 2950f
+internal const val LINE_COVERED = 2700f
+internal const val LINE_TEXT = 2250f
+internal const val LINE_Y = 0.42f
 
-/** Rosette radius on the grass, in pitch units (the plain centre circle is 0.45). */
-private const val PRINT_R = 0.58f
+private const val LINE_N = 420
 
-private val ChalkBlue = Color(0xFFA9C4FF)
+private val LineNight = Color(0xFF050817)
+private val LineTop = Color(0xFF0B1532)
+private val LightCore = Color(0xFFF5F8FF)
+private val LightHalo = Color(0xFF5B8CFF)
 
-private var fieldBands: List<Band>? = null
+// When each shape is reached: draw the ball, then three flows.
+private const val L_DRAW0 = 260f
+private const val L_DRAW1 = 780f
+private val LineFlows = floatArrayOf(880f, 1240f, 1340f, 1700f, 1800f, 2140f)
+private const val L_SWELL1 = 2360f
 
-/** The rosette, built at radius 100 and scaled onto the grass. */
-private fun fieldPrintBands(): List<Band> = fieldBands ?: run {
-  val R = 100f
-  fun band(p: Path, c: Color, s: Float, e: Float): Band =
-    Band(p, PathMeasure().apply { setPath(p, false) }.length, c, 0f, s, e)
-  listOf(
-    band(waveRing(0.935f * R, 0.040f * R, 40, 9, perWave = 8), Chalk.copy(alpha = 0.55f), 480f, 980f),
-    band(waveRing(0.60f * R, 0.15f * R, 10, 18, perWave = 14), ChalkBlue.copy(alpha = 0.62f), 560f, 1080f),
-    band(waveRing(0.40f * R, 0.06f * R, 16, 7, perWave = 12), Chalk.copy(alpha = 0.45f), 640f, 1120f),
-  ).also { fieldBands = it }
+private class LineShapes(val w: Float, val h: Float, val shapes: List<FloatArray>, val hScale: Float, val hOrigin: Offset)
+
+private var lineShapes: LineShapes? = null
+
+/** Resamples [path] into [LINE_N] points evenly along its length (x0, y0, x1, y1, …). */
+private fun sample(path: Path): FloatArray {
+  val m = PathMeasure().apply { setPath(path, false) }
+  val len = m.length
+  val out = FloatArray(LINE_N * 2)
+  for (i in 0 until LINE_N) {
+    val p = m.getPosition(len * i / (LINE_N - 1))
+    out[i * 2] = p.x; out[i * 2 + 1] = p.y
+  }
+  return out
 }
 
-private fun DrawScope.fieldPrint(
-  t: Float, lit: Float, out: Float, c: Offset, pxPerUnit: Float, squash: Float,
-  face: android.graphics.Typeface?, paint: android.graphics.Paint,
-) {
-  if (lit <= 0f) return
-  val k = PRINT_R * pxPerUnit / 100f
-  val spin = -18f * (1f - easeOutCubic(seg(t, 480f, 1150f)))
-  val fade = lit * out
-  val hair = max(1f, 0.7f * density) / k
-  withTransform({
-    translate(c.x, c.y)
-    scale(k, k * squash, Offset.Zero)
-    rotate(spin, Offset.Zero)
-  }) {
-    for (b in fieldPrintBands()) {
-      val p = easeInOutCubic(seg(t, b.start, b.end))
-      if (p <= 0f) continue
-      val stroke = Stroke(width = hair, cap = StrokeCap.Round)
-      if (p >= 1f) drawPath(b.path, b.color, alpha = fade, style = stroke)
-      else {
-        b.part.reset()
-        b.measure.getSegment(0f, b.length * p, b.part, true)
-        drawPath(b.part, b.color, alpha = fade, style = stroke)
-      }
-    }
-    // Microtext between two chalk rules: the three lanes, printed round.
-    val ringP = easeInOutCubic(seg(t, 620f, 1120f))
-    if (ringP > 0f) {
-      for (rr in floatArrayOf(79.5f, 88.5f)) {
-        drawArc(
-          Chalk.copy(alpha = 0.6f * fade), -90f, 360f * ringP, false,
-          topLeft = Offset(-rr, -rr), size = Size(rr * 2f, rr * 2f), style = Stroke(width = hair)
-        )
-      }
-      val wedge = Path().apply {
-        if (ringP >= 1f) addOval(Rect(Offset.Zero, 120f))
-        else { moveTo(0f, 0f); arcTo(Rect(Offset.Zero, 120f), -90f, 360f * ringP, false); close() }
-      }
-      clipPath(wedge) {
-        drawContext.canvas.nativeCanvas.apply {
-          paint.typeface = face
-          paint.textAlign = android.graphics.Paint.Align.LEFT
-          paint.textSize = 5.4f
-          paint.letterSpacing = 0.16f
-          paint.color = Chalk.copy(alpha = 0.85f * fade).toArgb()
-          val unit = "EVENTS  ·  PULSE  ·  ACTIONBOARD  ·  HARAAN  ·  "
-          val circ = 2f * PI.toFloat() * 83.5f
-          val reps = max(1, (circ / paint.measureText(unit)).toInt())
-          val text = unit.repeat(reps)
-          paint.letterSpacing = 0.16f + (circ - paint.measureText(text)) / text.length / paint.textSize
-          val ringPath = android.graphics.Path().apply { addCircle(0f, 0f, 83.5f, android.graphics.Path.Direction.CW) }
-          save(); rotate(-90f)
-          drawTextOnPath(text, ringPath, 0f, paint.textSize * 0.36f, paint)
-          restore()
-        }
-      }
-    }
-  }
-  paint.textAlign = android.graphics.Paint.Align.CENTER
-  paint.letterSpacing = 0f
-}
+private fun lineShapesFor(w: Float, h: Float, d: Float): LineShapes {
+  lineShapes?.let { if (it.w == w && it.h == h) return it }
+  val S = minOf(w * 0.64f, 260f * d)
+  val c = Offset(w / 2f, h * LINE_Y)
+  val pi = PI.toFloat()
 
-/**
- * The replay ball: dropped from above onto the centre spot [spot], one bounce, settles at
- * [T_LAND] with the H facing us, then rushes the lens. [pxPerUnit] scales pitch units at
- * the spot's depth to pixels.
- */
-private fun DrawScope.trioBall(
-  t: Float, rushP: Float, spot: Offset, pxPerUnit: Float,
-  pieces: List<Path>, face: android.graphics.Typeface?, paint: android.graphics.Paint,
-) {
-  val start = 520f
-  if (t < start) return
-  val w = size.width; val h = size.height
-  val d = density
-  val restR = minOf(0.115f * pxPerUnit, 46f * d)
-  // Height of the ball's bottom above the grass, in ball radii.
-  val lift = when {
-    t < TRIO_BOUNCE -> { val p = seg(t, start, TRIO_BOUNCE); (1f - p * p) * 14f }      // falling
-    t < T_LAND -> { val p = seg(t, TRIO_BOUNCE, T_LAND); 4f * p * (1f - p) * 1.6f }   // one bounce
-    else -> 0f
-  }
-  // It comes in a touch from the far end, so the fall has some travel.
-  val drift = (1f - easeOutCubic(seg(t, start, TRIO_BOUNCE))) * 0.9f
-  var r = restR * (1f - 0.35f * drift)
-  var pos = Offset(spot.x, spot.y - r - lift * restR - drift * restR * 1.2f)
-  // Spins down to face-on; a little squash on each landing.
-  var spin = (1f - easeOutCubic(seg(t, start, T_LAND))) * (2.5f * 2f * PI.toFloat())
-  if (t >= T_LAND) spin = sin((t - T_LAND) / 380f) * 0.07f
-
-  // Contact shadow: tight when it's down, wide and faint when it's up.
-  val shadowA = (1f - (lift / 14f).coerceIn(0f, 1f)) * (1f - seg(t, T_RUSH, T_RUSH + 160f))
-  if (shadowA > 0f) {
-    val grow = 1f + lift * 0.10f
-    for (k in 0..2) {
-      val g = grow * (1f + k * 0.3f)
-      drawOval(
-        Color.Black.copy(alpha = 0.40f * shadowA / (k + 1.3f) / grow),
-        topLeft = Offset(spot.x - restR * 0.85f * g, spot.y - restR * 0.10f * g),
-        size = Size(restR * 1.7f * g, restR * 0.20f * g)
-      )
+  // 1 · The ball: once round, then across along the seam, stitched as a fine zig-zag.
+  val r = 0.40f * S
+  val ball = Path().apply {
+    val a0 = -2.35f
+    moveTo(c.x + r * cos(a0), c.y + r * sin(a0))
+    for (k in 1..96) { val a = a0 + 2f * pi * k / 96; lineTo(c.x + r * cos(a), c.y + r * sin(a)) }
+    // The seam: an arc across the ball (part of a bigger circle), from the start point round.
+    val sc = Offset(c.x - r * 1.55f, c.y + r * 1.55f)
+    val sr = r * 2.05f
+    val s0 = kotlin.math.atan2((c.y + r * sin(a0)) - sc.y, (c.x + r * cos(a0)) - sc.x)
+    // End where the seam meets the ball's edge again, so the stitching stays on the ball.
+    var s1 = s0 + 0.3f
+    while (s1 < s0 + 2.5f && hypot(sc.x + sr * cos(s1) - c.x, sc.y + sr * sin(s1) - c.y) < r) s1 += 0.005f
+    s1 -= 0.04f
+    val teeth = 30
+    for (k in 1..teeth * 2) {
+      val a = s0 + (s1 - s0) * k / (teeth * 2)
+      val off = if (k % 2 == 0) 0.022f * S else -0.022f * S
+      lineTo(sc.x + (sr + off) * cos(a), sc.y + (sr + off) * sin(a))
     }
   }
 
-  if (rushP > 0f) {
-    val e = easeInCubic(rushP)
-    val rest = Offset(spot.x, spot.y - restR)
-    val cover = hypot(w, h) / 2f * 1.15f
-    r = restR * exp(ln(cover / restR) * e)
-    pos = Offset(rest.x, rest.y + (h / 2f - rest.y) * e)
-    spin = -e * 1.4f
+  // 2 · The ticket: a die-cut outline, notched where the stub tears off.
+  val tw = 0.98f * S; val th = 0.50f * S
+  val l = c.x - tw / 2f; val t = c.y - th / 2f; val rr = 0.05f * S
+  val nx = l + tw * 0.70f; val nr = 0.06f * S
+  val ticket = Path().apply {
+    moveTo(l + rr, t)
+    lineTo(nx - nr, t); arcTo(Rect(Offset(nx, t), nr), 180f, -180f, false)
+    lineTo(l + tw - rr, t); arcTo(Rect(l + tw - 2 * rr, t, l + tw, t + 2 * rr), -90f, 90f, false)
+    lineTo(l + tw, t + th - rr); arcTo(Rect(l + tw - 2 * rr, t + th - 2 * rr, l + tw, t + th), 0f, 90f, false)
+    lineTo(nx + nr, t + th); arcTo(Rect(Offset(nx, t + th), nr), 0f, -180f, false)
+    lineTo(l + rr, t + th); arcTo(Rect(l, t + th - 2 * rr, l + 2 * rr, t + th), 90f, 90f, false)
+    lineTo(l, t + rr); arcTo(Rect(l, t, l + 2 * rr, t + 2 * rr), 180f, 90f, false)
   }
 
-  drawCricketBall(pos, r, spin, pieces, "HARAAN", face, paint)
+  // 3 · The pitch from above: halfway line, centre circle, round the boundary, both boxes.
+  val pw = 0.62f * S; val ph = 0.96f * S
+  val pl = c.x - pw / 2f; val pt = c.y - ph / 2f; val pr = c.x + pw / 2f; val pb = c.y + ph / 2f
+  val cr = 0.13f * S; val bw = 0.17f * S; val bh = 0.13f * S
+  val pitch = Path().apply {
+    moveTo(pl, c.y); lineTo(c.x - cr, c.y)
+    arcTo(Rect(c, cr), 180f, 359.9f, false)
+    lineTo(pr, c.y)
+    lineTo(pr, pt)
+    lineTo(c.x + bw, pt); lineTo(c.x + bw, pt + bh); lineTo(c.x - bw, pt + bh); lineTo(c.x - bw, pt)
+    lineTo(pl, pt); lineTo(pl, pb)
+    lineTo(c.x - bw, pb); lineTo(c.x - bw, pb - bh); lineTo(c.x + bw, pb - bh); lineTo(c.x + bw, pb)
+    lineTo(pr, pb); lineTo(pr, c.y)
+  }
 
-  // Floodlight catching the top of the ball.
-  drawArc(
-    Brush.verticalGradient(listOf(Flood.copy(alpha = 0.5f * (1f - rushP)), Color.Transparent), startY = pos.y - r, endY = pos.y - r * 0.2f),
-    startAngle = 200f, sweepAngle = 140f, useCenter = false,
-    topLeft = pos - Offset(r, r), size = Size(r * 2f, r * 2f),
-    style = Stroke(width = r * 0.035f)
-  )
-  paint.textAlign = android.graphics.Paint.Align.CENTER
+  // 4 · The H's sweep, down its centre: right stem top, round the bend, out the left stem.
+  val k = 0.78f * S / MARK_H
+  val o = Offset(c.x - (MARK_X0 + MARK_W / 2f) * k, c.y - (MARK_Y0 + MARK_H / 2f) * k)
+  fun m(x: Float, y: Float) = Offset(o.x + x * k, o.y + y * k)
+  val sweep = Path().apply {
+    val a = m(68.22f, 32.5f); moveTo(a.x, a.y)
+    val b = m(68.22f, 43.0f); lineTo(b.x, b.y)
+    val c1 = m(68.22f, 50.5f); val c2 = m(62.5f, 53.85f); val e = m(56.2f, 53.85f)
+    cubicTo(c1.x, c1.y, c2.x, c2.y, e.x, e.y)
+    val f = m(51.6f, 53.85f); lineTo(f.x, f.y)
+    val c3 = m(44.0f, 53.85f); val c4 = m(39.73f, 58.5f); val g = m(39.73f, 64.5f)
+    cubicTo(c3.x, c3.y, c4.x, c4.y, g.x, g.y)
+    val z = m(39.73f, 75.5f); lineTo(z.x, z.y)
+  }
+
+  return LineShapes(w, h, listOf(sample(ball), sample(ticket), sample(pitch), sample(sweep)), k, o)
+    .also { lineShapes = it }
 }
 
-internal fun DrawScope.drawTrioFilm(
+internal fun DrawScope.drawLineFilm(
   t: Float,
   pieces: List<Path>,
   face: android.graphics.Typeface?,
   paint: android.graphics.Paint,
-) = drawTurfFilm(t, pieces, face, paint, trio = true)
+) {
+  val d = density
+  val w = size.width; val h = size.height
+  val ls = lineShapesFor(w, h, d)
+
+  drawRect(SplashBase)
+  val dim = easeInOutCubic(seg(t, 0f, T_DIM))
+  drawRect(Brush.verticalGradient(listOf(LineTop, LineNight, LineNight)), alpha = dim)
+
+  // Which shapes the line sits between, and how far along each point is.
+  var from = 0; var to = 0; var flowP = 0f
+  for (j in 0 until 3) {
+    val f0 = LineFlows[j * 2]; val f1 = LineFlows[j * 2 + 1]
+    if (t >= f0) { from = j; to = j + 1; flowP = seg(t, f0, f1) }
+  }
+  val a = ls.shapes[from]; val b = ls.shapes[to]
+  val drawn = easeInOutCubic(seg(t, L_DRAW0, L_DRAW1))
+  val count = if (t < L_DRAW1) (drawn * (LINE_N - 1)).toInt() + 1 else LINE_N
+  if (t < L_DRAW0) return
+
+  val swell = easeInOutCubic(seg(t, LineFlows[5] - 40f, L_SWELL1))
+  val line = Path()
+  for (i in 0 until count) {
+    // The flow travels along the line: the start moves first, the end catches up.
+    val lag = i.toFloat() / (LINE_N - 1)
+    val q = easeInOutCubic(((flowP * 1.4f) - 0.4f * lag).coerceIn(0f, 1f))
+    val x = a[i * 2] + (b[i * 2] - a[i * 2]) * q
+    val y = a[i * 2 + 1] + (b[i * 2 + 1] - a[i * 2 + 1]) * q
+    if (i == 0) line.moveTo(x, y) else line.lineTo(x, y)
+  }
+
+  // The H's own weight: the sweep swells from a hairline to the mark's stroke.
+  val coreW = 2.2f * d + (8.9f * ls.hScale - 2.2f * d) * swell
+  val lineA = 1f - easeInOutCubic(seg(t, L_SWELL1 - 120f, L_SWELL1 + 60f))
+  if (lineA > 0f) {
+    drawPath(line, LightHalo.copy(alpha = 0.10f * lineA), style = Stroke(width = coreW + 16f * d, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+    drawPath(line, LightHalo.copy(alpha = 0.32f * lineA), style = Stroke(width = coreW + 6f * d, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+    drawPath(line, LightCore.copy(alpha = 0.96f * lineA), style = Stroke(width = coreW, cap = StrokeCap.Butt, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+  }
+
+  // The tip of the line while it is still drawing the ball.
+  if (t < L_DRAW1 + 80f) {
+    val i = count - 1
+    val tip = Offset(a[i * 2], a[i * 2 + 1])
+    val tipA = 1f - seg(t, L_DRAW1, L_DRAW1 + 80f)
+    drawCircle(
+      Brush.radialGradient(listOf(LightCore.copy(alpha = 0.9f * tipA), LightHalo.copy(alpha = 0.25f * tipA), Color.Transparent), center = tip, radius = 12f * d),
+      radius = 12f * d, center = tip
+    )
+  }
+
+  // The H is whole: the two stems the sweep doesn't cover grow out of it, and the mark
+  // takes over from the line.
+  val markA = easeInOutCubic(seg(t, L_SWELL1 - 160f, L_SWELL1 + 40f))
+  if (markA > 0f) {
+    val k = ls.hScale
+    withTransform({
+      translate(ls.hOrigin.x, ls.hOrigin.y)
+      scale(k, k, Offset.Zero)
+    }) {
+      drawPath(pieces[0], LightCore, alpha = markA)
+      val grow = easeOutCubic(seg(t, L_SWELL1 - 180f, L_SWELL1 + 120f))
+      // Left stem grows up from the bend; right stem grows down from it.
+      clipRect(MARK_X0 - 1f, 57.3f - (57.3f - MARK_Y0) * grow, 45f, 60f) { drawPath(pieces[1], LightCore) }
+      clipRect(63f, 49.5f, MARK_X0 + MARK_W + 1f, 49.5f + (75.6f - 49.5f) * grow) { drawPath(pieces[2], LightCore) }
+    }
+  }
+
+  // Each lane's name, quietly, under the shape it belongs to.
+  val names = listOf("ACTIONBOARD", "EVENTS", "PULSE")
+  val nameY = h * LINE_Y + minOf(w * 0.64f, 260f * d) * 0.62f
+  drawContext.canvas.nativeCanvas.apply {
+    paint.typeface = face
+    paint.textAlign = android.graphics.Paint.Align.CENTER
+    paint.letterSpacing = 0.42f
+    paint.textSize = 10.5f * d
+    for ((j, name) in names.withIndex()) {
+      val on = if (j == 0) seg(t, L_DRAW0 + 260f, L_DRAW1) else seg(t, LineFlows[j * 2 - 1] - 120f, LineFlows[j * 2 - 1] + 80f)
+      val off = seg(t, LineFlows[j * 2], LineFlows[j * 2] + 160f)
+      val al = on * (1f - off)
+      if (al <= 0f) continue
+      paint.color = LightCore.copy(alpha = 0.62f * al).toArgb()
+      drawText(name, w / 2f, nameY + (1f - on) * 6f * d, paint)
+    }
+  }
+  paint.letterSpacing = 0f
+
+  vignette(LineNight, dim, 0f)
+}

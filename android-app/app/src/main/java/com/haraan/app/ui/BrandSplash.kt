@@ -109,8 +109,11 @@ enum class SplashFilm(
   Ball("ball", "PLAY  ·  WATCH  ·  GO OUT", BALL_Y, 150, Color.White.copy(alpha = 0.78f)),
   Ticket("ticket", "GET IN  ·  GO OUT  ·  LIVE IT", TICKET_Y, 200, PrintInk.copy(alpha = 0.72f)),
   Turf("turf", "FIND  ·  BOOK  ·  PLAY", 0.80f, 0, Color.White.copy(alpha = 0.78f)),
-  /** All three lanes in one shot: the ball lands in a rosette engraved on the night pitch. */
-  Trio("trio", "PLAY  ·  BOOK  ·  GET IN", 0.80f, 0, Color.White.copy(alpha = 0.78f));
+  /** All three lanes drawn with one line of light: ball, ticket, pitch, then the H. */
+  Trio(
+    "trio", "PLAY  ·  BOOK  ·  GET IN", LINE_Y, 150, Color.White.copy(alpha = 0.78f),
+    total = LINE_TOTAL, covered = LINE_COVERED, textIn = LINE_TEXT, textOut = LINE_TOTAL + 1000f,
+  );
 
   companion object {
     fun of(key: String?): SplashFilm? = entries.firstOrNull { it.key == key }
@@ -199,7 +202,7 @@ fun BrandSplash(film: SplashFilm = SplashFilm.Ball, line: String = film.line, on
         SplashFilm.Ball -> drawFilm(clock.value, pieces, stampFace, stampPaint)
         SplashFilm.Ticket -> drawTicketFilm(clock.value, pieces, stampFace, stampPaint)
         SplashFilm.Turf -> drawTurfFilm(clock.value, pieces, stampFace, stampPaint)
-        SplashFilm.Trio -> drawTrioFilm(clock.value, pieces, stampFace, stampPaint)
+        SplashFilm.Trio -> drawLineFilm(clock.value, pieces, stampFace, stampPaint)
       }
     }
 
