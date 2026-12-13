@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import com.haraan.app.camera.drawCricketBall
 import com.haraan.app.ui.components.MARK_H
 import com.haraan.app.ui.theme.HaraanColors
 import com.haraan.app.ui.components.MARK_W
@@ -375,6 +376,7 @@ internal fun DrawScope.drawTurfFilm(
   pieces: List<Path>,
   face: android.graphics.Typeface?,
   paint: android.graphics.Paint,
+  trio: Boolean = false,
 ) {
   val d = density
   val w = size.width; val h = size.height
@@ -393,7 +395,8 @@ internal fun DrawScope.drawTurfFilm(
 
   // ── the camera: cranes in over the turf, then dives into the centre ─────────
   val app = easeOutQuart(seg(t, T_BALL_IN, T_LAND + 120f))
-  val rush = easeInCubic(rushP)
+  // In the all-three film the ball rushes the lens, not the camera.
+  val rush = if (trio) 0f else easeInCubic(rushP)
   val camZ = -2.5f * (1f - app) + 1.80f * rush
   val camX = -0.45f * (1f - app)
   val hz = (HORIZON - 0.5f * rush) * h   // the camera tips down into the dive
@@ -477,10 +480,19 @@ internal fun DrawScope.drawTurfFilm(
   // The halfway line runs out from the centre, then the circle sweeps round.
   val half = easeOutCubic(seg(t, 560f, 900f))
   chalkLine(-PX * half, CZ, PX * half, CZ, Chalk, lit * 0.9f)
-  ring(CZ, CIRCLE_R, easeInOutCubic(seg(t, 700f, 1080f)), Chalk, lit * 0.9f)
+  if (trio) {
+    fieldPrint(t, lit, out, pr(0f, CZ), F / ze(CZ), squashAt(CZ, ::pr, F, ::ze), face, paint)
+    // The ground answers each landing of the ball with a pulse.
+    for (hit in floatArrayOf(TRIO_BOUNCE, T_LAND)) {
+      val p = seg(t, hit, hit + 820f)
+      if (p <= 0f || p >= 1f) continue
+      val q = 1f - p
+      ring(CZ, 0.06f + 1.5f * easeOutCubic(p), 1f, PulseRing, 0.8f * q * q * out, 0.016f)
+    }
+  } else ring(CZ, CIRCLE_R, easeInOutCubic(seg(t, 700f, 1080f)), Chalk, lit * 0.9f)
 
   // ── 3 · the pulse: green rings out of the centre spot ───────────────────────
-  for (i in 0..2) {
+  if (!trio) for (i in 0..2) {
     val p = seg(t, T_LAND + i * 240f, T_LAND + i * 240f + 900f)
     if (p <= 0f || p >= 1f) continue
     val q = 1f - p
@@ -488,7 +500,7 @@ internal fun DrawScope.drawTurfFilm(
   }
 
   // The H, painted on the centre spot, lying in the turf's perspective.
-  val paintIn = easeOutCubic(seg(t, T_LAND - 140f, T_LAND + 220f))
+  val paintIn = if (trio) 0f else easeOutCubic(seg(t, T_LAND - 140f, T_LAND + 220f))
   if (paintIn > 0f && ze(CZ) > nearZ) {
     val c = pr(0f, CZ)
     val markW = 0.44f                           // world units across
@@ -573,7 +585,15 @@ internal fun DrawScope.drawTurfFilm(
     }
   }
 
-  vignette(TurfNight, dim, rush)
+  if (trio) trioBall(t, rushP, pr(0f, CZ), F / ze(CZ), pieces, face, paint)
+
+  vignette(TurfNight, dim, if (trio) rushP else rush)
+}
+
+/** How much the ground squashes a flat shape at depth [z]: screen height per screen width. */
+private fun squashAt(z: Float, pr: (Float, Float) -> Offset, f: Float, ze: (Float) -> Float): Float {
+  val dz = 0.05f
+  return (pr(0f, z - dz).y - pr(0f, z + dz).y) / (2f * dz * f / ze(z))
 }
 
 /** One clipped, perspective-width chalk segment (shared by the rings). */
@@ -589,3 +609,170 @@ private fun DrawScope.chalkLineSeg(
   // Butt caps: round caps overlap between neighbouring segments and bead the ring.
   drawLine(color.copy(alpha = a), pr(xa, za), pr(xb, zb), wpx, StrokeCap.Butt)
 }
+
+// ═════════════════════════════════════════════════════════════════════════════
+//  ALL THREE · one night, one ground
+// ═════════════════════════════════════════════════════════════════════════════
+
+/*
+ * The three lanes in one shot. Pulse gives the world: the night pitch, the towers banking
+ * on, the camera craning in. Events is cut into it: the centre circle is engraved in chalk
+ * as the ticket's guilloche rosette, with a microtext ring naming the three lanes.
+ * ActionBoard is the hero: the replay ball drops onto the centre spot, bounces once, and
+ * settles in the middle of the rosette with its H facing us. Each landing sends a Pulse
+ * ring out through the print. Then the ball rushes the lens, like the ball film.
+ */
+
+/** The ball's first bounce on the centre spot; it settles at [T_LAND]. */
+internal const val TRIO_BOUNCE = 860f
+
+/** Rosette radius on the grass, in pitch units (the plain centre circle is 0.45). */
+private const val PRINT_R = 0.58f
+
+private val ChalkBlue = Color(0xFFA9C4FF)
+
+private var fieldBands: List<Band>? = null
+
+/** The rosette, built at radius 100 and scaled onto the grass. */
+private fun fieldPrintBands(): List<Band> = fieldBands ?: run {
+  val R = 100f
+  fun band(p: Path, c: Color, s: Float, e: Float): Band =
+    Band(p, PathMeasure().apply { setPath(p, false) }.length, c, 0f, s, e)
+  listOf(
+    band(waveRing(0.935f * R, 0.040f * R, 40, 9, perWave = 8), Chalk.copy(alpha = 0.55f), 480f, 980f),
+    band(waveRing(0.60f * R, 0.15f * R, 10, 18, perWave = 14), ChalkBlue.copy(alpha = 0.62f), 560f, 1080f),
+    band(waveRing(0.40f * R, 0.06f * R, 16, 7, perWave = 12), Chalk.copy(alpha = 0.45f), 640f, 1120f),
+  ).also { fieldBands = it }
+}
+
+private fun DrawScope.fieldPrint(
+  t: Float, lit: Float, out: Float, c: Offset, pxPerUnit: Float, squash: Float,
+  face: android.graphics.Typeface?, paint: android.graphics.Paint,
+) {
+  if (lit <= 0f) return
+  val k = PRINT_R * pxPerUnit / 100f
+  val spin = -18f * (1f - easeOutCubic(seg(t, 480f, 1150f)))
+  val fade = lit * out
+  val hair = max(1f, 0.7f * density) / k
+  withTransform({
+    translate(c.x, c.y)
+    scale(k, k * squash, Offset.Zero)
+    rotate(spin, Offset.Zero)
+  }) {
+    for (b in fieldPrintBands()) {
+      val p = easeInOutCubic(seg(t, b.start, b.end))
+      if (p <= 0f) continue
+      val stroke = Stroke(width = hair, cap = StrokeCap.Round)
+      if (p >= 1f) drawPath(b.path, b.color, alpha = fade, style = stroke)
+      else {
+        b.part.reset()
+        b.measure.getSegment(0f, b.length * p, b.part, true)
+        drawPath(b.part, b.color, alpha = fade, style = stroke)
+      }
+    }
+    // Microtext between two chalk rules: the three lanes, printed round.
+    val ringP = easeInOutCubic(seg(t, 620f, 1120f))
+    if (ringP > 0f) {
+      for (rr in floatArrayOf(79.5f, 88.5f)) {
+        drawArc(
+          Chalk.copy(alpha = 0.6f * fade), -90f, 360f * ringP, false,
+          topLeft = Offset(-rr, -rr), size = Size(rr * 2f, rr * 2f), style = Stroke(width = hair)
+        )
+      }
+      val wedge = Path().apply {
+        if (ringP >= 1f) addOval(Rect(Offset.Zero, 120f))
+        else { moveTo(0f, 0f); arcTo(Rect(Offset.Zero, 120f), -90f, 360f * ringP, false); close() }
+      }
+      clipPath(wedge) {
+        drawContext.canvas.nativeCanvas.apply {
+          paint.typeface = face
+          paint.textAlign = android.graphics.Paint.Align.LEFT
+          paint.textSize = 5.4f
+          paint.letterSpacing = 0.16f
+          paint.color = Chalk.copy(alpha = 0.85f * fade).toArgb()
+          val unit = "EVENTS  ·  PULSE  ·  ACTIONBOARD  ·  HARAAN  ·  "
+          val circ = 2f * PI.toFloat() * 83.5f
+          val reps = max(1, (circ / paint.measureText(unit)).toInt())
+          val text = unit.repeat(reps)
+          paint.letterSpacing = 0.16f + (circ - paint.measureText(text)) / text.length / paint.textSize
+          val ringPath = android.graphics.Path().apply { addCircle(0f, 0f, 83.5f, android.graphics.Path.Direction.CW) }
+          save(); rotate(-90f)
+          drawTextOnPath(text, ringPath, 0f, paint.textSize * 0.36f, paint)
+          restore()
+        }
+      }
+    }
+  }
+  paint.textAlign = android.graphics.Paint.Align.CENTER
+  paint.letterSpacing = 0f
+}
+
+/**
+ * The replay ball: dropped from above onto the centre spot [spot], one bounce, settles at
+ * [T_LAND] with the H facing us, then rushes the lens. [pxPerUnit] scales pitch units at
+ * the spot's depth to pixels.
+ */
+private fun DrawScope.trioBall(
+  t: Float, rushP: Float, spot: Offset, pxPerUnit: Float,
+  pieces: List<Path>, face: android.graphics.Typeface?, paint: android.graphics.Paint,
+) {
+  val start = 520f
+  if (t < start) return
+  val w = size.width; val h = size.height
+  val d = density
+  val restR = minOf(0.115f * pxPerUnit, 46f * d)
+  // Height of the ball's bottom above the grass, in ball radii.
+  val lift = when {
+    t < TRIO_BOUNCE -> { val p = seg(t, start, TRIO_BOUNCE); (1f - p * p) * 14f }      // falling
+    t < T_LAND -> { val p = seg(t, TRIO_BOUNCE, T_LAND); 4f * p * (1f - p) * 1.6f }   // one bounce
+    else -> 0f
+  }
+  // It comes in a touch from the far end, so the fall has some travel.
+  val drift = (1f - easeOutCubic(seg(t, start, TRIO_BOUNCE))) * 0.9f
+  var r = restR * (1f - 0.35f * drift)
+  var pos = Offset(spot.x, spot.y - r - lift * restR - drift * restR * 1.2f)
+  // Spins down to face-on; a little squash on each landing.
+  var spin = (1f - easeOutCubic(seg(t, start, T_LAND))) * (2.5f * 2f * PI.toFloat())
+  if (t >= T_LAND) spin = sin((t - T_LAND) / 380f) * 0.07f
+
+  // Contact shadow: tight when it's down, wide and faint when it's up.
+  val shadowA = (1f - (lift / 14f).coerceIn(0f, 1f)) * (1f - seg(t, T_RUSH, T_RUSH + 160f))
+  if (shadowA > 0f) {
+    val grow = 1f + lift * 0.10f
+    for (k in 0..2) {
+      val g = grow * (1f + k * 0.3f)
+      drawOval(
+        Color.Black.copy(alpha = 0.40f * shadowA / (k + 1.3f) / grow),
+        topLeft = Offset(spot.x - restR * 0.85f * g, spot.y - restR * 0.10f * g),
+        size = Size(restR * 1.7f * g, restR * 0.20f * g)
+      )
+    }
+  }
+
+  if (rushP > 0f) {
+    val e = easeInCubic(rushP)
+    val rest = Offset(spot.x, spot.y - restR)
+    val cover = hypot(w, h) / 2f * 1.15f
+    r = restR * exp(ln(cover / restR) * e)
+    pos = Offset(rest.x, rest.y + (h / 2f - rest.y) * e)
+    spin = -e * 1.4f
+  }
+
+  drawCricketBall(pos, r, spin, pieces, "HARAAN", face, paint)
+
+  // Floodlight catching the top of the ball.
+  drawArc(
+    Brush.verticalGradient(listOf(Flood.copy(alpha = 0.5f * (1f - rushP)), Color.Transparent), startY = pos.y - r, endY = pos.y - r * 0.2f),
+    startAngle = 200f, sweepAngle = 140f, useCenter = false,
+    topLeft = pos - Offset(r, r), size = Size(r * 2f, r * 2f),
+    style = Stroke(width = r * 0.035f)
+  )
+  paint.textAlign = android.graphics.Paint.Align.CENTER
+}
+
+internal fun DrawScope.drawTrioFilm(
+  t: Float,
+  pieces: List<Path>,
+  face: android.graphics.Typeface?,
+  paint: android.graphics.Paint,
+) = drawTurfFilm(t, pieces, face, paint, trio = true)

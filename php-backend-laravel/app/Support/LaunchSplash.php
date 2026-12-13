@@ -13,7 +13,11 @@ use App\Models\AppSetting;
  * splash plays before any network call can finish), so a change shows one launch later.
  *
  * Films: ball (ActionBoard — the replay cricket ball under a floodlight), ticket (Events —
- * a gold-foil ticket on a stage), turf (Pulse — a night pitch under its towers).
+ * a ticket security-printed on white: guilloche rosette, blue H seal), turf (Pulse — a
+ * night pitch under its towers), and trio (all three in one shot: the ball drops into a
+ * ticket rosette engraved on the night pitch, and the ground pulses).
+ * App builds older than trio ignore it: as the mode they fall back to taking turns, and
+ * in the rotation they skip it.
  */
 final class LaunchSplash
 {
@@ -21,15 +25,20 @@ final class LaunchSplash
 
     public const FILMS = [
         'ball' => 'ActionBoard — cricket ball under a floodlight',
-        'ticket' => 'Events — gold ticket on a stage',
+        'ticket' => 'Events — ticket printed on white',
         'turf' => 'Pulse — turf under floodlights',
+        'trio' => 'All three — the ball lands in a ticket rosette on the night pitch',
     ];
+
+    /** What takes turns until /control says otherwise. */
+    public const DEFAULT_FILMS = ['ball', 'ticket', 'turf'];
 
     public const MODES = [
         'rotate' => 'Take turns (one film per launch)',
         'ball' => 'Always ActionBoard (ball)',
         'ticket' => 'Always Events (ticket)',
         'turf' => 'Always Pulse (turf)',
+        'trio' => 'Always all three in one film',
         'off' => 'Off — open straight into the app',
     ];
 
@@ -37,6 +46,7 @@ final class LaunchSplash
         'ball' => 'PLAY  ·  WATCH  ·  GO OUT',
         'ticket' => 'GET IN  ·  GO OUT  ·  LIVE IT',
         'turf' => 'FIND  ·  BOOK  ·  PLAY',
+        'trio' => 'PLAY  ·  BOOK  ·  GET IN',
     ];
 
     public const LINE_MAX = 40;
@@ -52,11 +62,11 @@ final class LaunchSplash
         }
 
         $films = array_values(array_filter(
-            array_map('trim', explode(',', (string) ($raw['splash_films'] ?? implode(',', array_keys(self::FILMS))))),
+            array_map('trim', explode(',', (string) ($raw['splash_films'] ?? implode(',', self::DEFAULT_FILMS)))),
             fn (string $f): bool => array_key_exists($f, self::FILMS),
         ));
         if ($films === []) {
-            $films = array_keys(self::FILMS);
+            $films = self::DEFAULT_FILMS;
         }
 
         $lines = [];
@@ -81,7 +91,7 @@ final class LaunchSplash
         $films = array_values(array_intersect(array_keys(self::FILMS), $films));
 
         AppSetting::set('splash_mode', $mode, self::GROUP);
-        AppSetting::set('splash_films', implode(',', $films === [] ? array_keys(self::FILMS) : $films), self::GROUP);
+        AppSetting::set('splash_films', implode(',', $films === [] ? self::DEFAULT_FILMS : $films), self::GROUP);
         foreach (array_keys(self::DEFAULT_LINES) as $film) {
             $line = trim((string) ($lines[$film] ?? ''));
             AppSetting::set("splash_line_{$film}", $line === '' ? null : mb_substr($line, 0, self::LINE_MAX), self::GROUP);

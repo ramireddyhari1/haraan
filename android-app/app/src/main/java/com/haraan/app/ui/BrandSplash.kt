@@ -100,13 +100,22 @@ internal fun easeInOutCubic(p: Float): Float =
  * glint → rush the lens), different world: the ActionBoard ball under a floodlight,
  * the Events ticket being engraved, the Pulse turf under its towers.
  */
-enum class SplashFilm(val key: String, val line: String, val lineY: Float, val lineDp: Int, val lineColor: Color) {
+enum class SplashFilm(
+  val key: String, val line: String, val lineY: Float, val lineDp: Int, val lineColor: Color,
+  /** Clock: the whole film, when the screen is covered (the dissolve starts), and the line's window. */
+  val total: Float = T_TOTAL, val covered: Float = T_COVERED,
+  val textIn: Float = T_TEXT, val textOut: Float = T_RUSH,
+) {
   Ball("ball", "PLAY  ·  WATCH  ·  GO OUT", BALL_Y, 150, Color.White.copy(alpha = 0.78f)),
   Ticket("ticket", "GET IN  ·  GO OUT  ·  LIVE IT", TICKET_Y, 200, PrintInk.copy(alpha = 0.72f)),
-  Turf("turf", "FIND  ·  BOOK  ·  PLAY", 0.80f, 0, Color.White.copy(alpha = 0.78f));
+  Turf("turf", "FIND  ·  BOOK  ·  PLAY", 0.80f, 0, Color.White.copy(alpha = 0.78f)),
+  /** All three lanes in one shot: the ball lands in a rosette engraved on the night pitch. */
+  Trio("trio", "PLAY  ·  BOOK  ·  GET IN", 0.80f, 0, Color.White.copy(alpha = 0.78f));
 
   companion object {
     fun of(key: String?): SplashFilm? = entries.firstOrNull { it.key == key }
+    /** What takes turns before /control has ever been fetched. */
+    val rotation = listOf(Ball, Ticket, Turf)
   }
 }
 
@@ -140,7 +149,7 @@ fun pickSplashFilm(context: android.content.Context, forced: String?): SplashCho
   SplashFilm.of(mode)?.let { return SplashChoice(it, lineFor(it)) }
 
   val chosen = cfg?.optJSONArray("films")?.let { a -> (0 until a.length()).mapNotNull { SplashFilm.of(a.optString(it)) } }
-    ?.distinct()?.takeIf { it.isNotEmpty() } ?: SplashFilm.entries
+    ?.distinct()?.takeIf { it.isNotEmpty() } ?: SplashFilm.rotation
   val i = prefs.getInt("next", 0).mod(chosen.size)
   prefs.edit().putInt("next", (i + 1) % chosen.size).apply()
   val film = chosen[i]
@@ -174,7 +183,7 @@ fun BrandSplash(film: SplashFilm = SplashFilm.Ball, line: String = film.line, on
       last = now
       if (now > giveUp) break
     }
-    clock.animateTo(T_TOTAL, tween(durationMillis = T_TOTAL.toInt(), easing = LinearEasing))
+    clock.animateTo(film.total, tween(durationMillis = film.total.toInt(), easing = LinearEasing))
     onFinished()
   }
 
@@ -182,7 +191,7 @@ fun BrandSplash(film: SplashFilm = SplashFilm.Ball, line: String = film.line, on
     modifier = Modifier
       .fillMaxSize()
       // Dissolve into the app once the ball has covered the screen.
-      .graphicsLayer { alpha = 1f - easeInOutCubic(seg(clock.value, T_COVERED, T_TOTAL)) }
+      .graphicsLayer { alpha = 1f - easeInOutCubic(seg(clock.value, film.covered, film.total)) }
   ) {
     val screenH = maxHeight
     Canvas(modifier = Modifier.fillMaxSize()) {
@@ -190,6 +199,7 @@ fun BrandSplash(film: SplashFilm = SplashFilm.Ball, line: String = film.line, on
         SplashFilm.Ball -> drawFilm(clock.value, pieces, stampFace, stampPaint)
         SplashFilm.Ticket -> drawTicketFilm(clock.value, pieces, stampFace, stampPaint)
         SplashFilm.Turf -> drawTurfFilm(clock.value, pieces, stampFace, stampPaint)
+        SplashFilm.Trio -> drawTrioFilm(clock.value, pieces, stampFace, stampPaint)
       }
     }
 
@@ -203,7 +213,7 @@ fun BrandSplash(film: SplashFilm = SplashFilm.Ball, line: String = film.line, on
       modifier = Modifier
         .fillMaxWidth()
         .offset(y = screenH * film.lineY + film.lineDp.dp)
-        .graphicsLayer { line(clock.value) }
+        .graphicsLayer { line(clock.value, film) }
     )
   }
 }
@@ -212,16 +222,16 @@ fun BrandSplash(film: SplashFilm = SplashFilm.Ball, line: String = film.line, on
 internal const val BALL_Y = 0.44f
 
 /** The quiet line: fades up after the landing, leaves before the rush. */
-private fun GraphicsLayerScope.line(t: Float) {
-  val inP = easeOutCubic(seg(t, T_TEXT, T_TEXT + 380f))
-  val outP = seg(t, T_RUSH - 60f, T_RUSH + 140f)
+private fun GraphicsLayerScope.line(t: Float, film: SplashFilm) {
+  val inP = easeOutCubic(seg(t, film.textIn, film.textIn + 380f))
+  val outP = seg(t, film.textOut - 60f, film.textOut + 140f)
   alpha = inP * (1f - outP)
   translationY = (1f - inP) * 8.dp.toPx()
 }
 
 internal fun parse(d: String): Path = PathParser().parsePathString(d).toPath()
 
-private fun DrawScope.drawFilm(
+internal fun DrawScope.drawFilm(
   t: Float,
   pieces: List<Path>,
   stampFace: android.graphics.Typeface?,

@@ -87,4 +87,19 @@ class LaunchSplashSettingsTest extends TestCase
         $this->assertSame(['ball'], $s['films']);
         $this->assertSame(LaunchSplash::LINE_MAX, mb_strlen($s['lines']['turf']));
     }
+
+    public function test_all_three_film(): void
+    {
+        LaunchSplash::save('trio', ['ball', 'trio'], ['trio' => 'ONE APP  ·  EVERY GAME']);
+
+        $this->getJson('/api/config')
+            ->assertJsonPath('splash.mode', 'trio')
+            ->assertJsonPath('splash.films', ['ball', 'trio'])
+            ->assertJsonPath('splash.lines.trio', 'ONE APP  ·  EVERY GAME');
+
+        // Not in the default rotation: it is picked on purpose.
+        LaunchSplash::save('rotate', [], []);
+        $this->assertSame(['ball', 'ticket', 'turf'], LaunchSplash::settings()['films']);
+        $this->assertSame(LaunchSplash::DEFAULT_LINES['trio'], LaunchSplash::settings()['lines']['trio']);
+    }
 }

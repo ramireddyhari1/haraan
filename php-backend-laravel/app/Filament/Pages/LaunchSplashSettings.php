@@ -52,6 +52,7 @@ class LaunchSplashSettings extends Page implements HasForms
             'line_ball' => $s['lines']['ball'],
             'line_ticket' => $s['lines']['ticket'],
             'line_turf' => $s['lines']['turf'],
+            'line_trio' => $s['lines']['trio'],
         ]);
     }
 
@@ -85,6 +86,7 @@ class LaunchSplashSettings extends Page implements HasForms
                         $line('ball', 'ActionBoard (ball)'),
                         $line('ticket', 'Events (ticket)'),
                         $line('turf', 'Pulse (turf)'),
+                        $line('trio', 'All three'),
                     ]),
             ])
             ->statePath('data');
@@ -96,11 +98,12 @@ class LaunchSplashSettings extends Page implements HasForms
 
         LaunchSplash::save(
             (string) ($state['mode'] ?? 'rotate'),
-            (array) ($state['films'] ?? array_keys(LaunchSplash::FILMS)),
+            (array) ($state['films'] ?? LaunchSplash::DEFAULT_FILMS),
             [
                 'ball' => $state['line_ball'] ?? null,
                 'ticket' => $state['line_ticket'] ?? null,
                 'turf' => $state['line_turf'] ?? null,
+                'trio' => $state['line_trio'] ?? null,
             ],
         );
 
