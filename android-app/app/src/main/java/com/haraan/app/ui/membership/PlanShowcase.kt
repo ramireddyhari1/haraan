@@ -28,10 +28,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -81,6 +83,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
@@ -207,6 +210,8 @@ fun PlanShowcase(
     onSelect: (String) -> Unit,
     holderName: String?,
     terms: @Composable () -> Unit,
+    /** The member's AI player avatar, printed on their own card. Null = the card stays as it is. */
+    holderPortrait: String? = null,
     modifier: Modifier = Modifier,
 ) {
     if (plans.isEmpty()) return
@@ -255,12 +260,16 @@ fun PlanShowcase(
                 isCurrent = membership != null && plan.code == currentCode,
                 membership = membership,
                 holderName = holderName,
+                portraitUrl = holderPortrait,
                 offset = { (pager.currentPage - page) + pager.currentPageOffsetFraction },
             )
         }
 
-        Spacer(Modifier.height(18.dp))
-        PlanNames(plans, selectedIndex, currentCode.takeIf { membership != null }, accent, onSelect)
+        // One card (a member on the top plan) needs no names to pick between.
+        if (plans.size > 1) {
+            Spacer(Modifier.height(18.dp))
+            PlanNames(plans, selectedIndex, currentCode.takeIf { membership != null }, accent, onSelect)
+        }
 
         Column(Modifier.padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(18.dp))
@@ -296,6 +305,8 @@ internal fun MemberCard(
     isCurrent: Boolean,
     membership: Membership?,
     holderName: String?,
+    /** The member's AI player avatar; shown only on their own card, and only when they have one. */
+    portraitUrl: String? = null,
     /** How far this card is from resting in place, -1..1 — drives its turn and the light on it. */
     offset: () -> Float = { 0f },
 ) {
@@ -339,6 +350,52 @@ internal fun MemberCard(
             .border(1.dp, stock.edge, shape)
             .semantics { contentDescription = "${plan.name} membership card" + if (isCurrent) ", your plan" else "" },
     ) {
+        // Their player avatar, background removed, set inside the engraved rosette ring on the
+        // right — the same centre the guilloché is drawn around — on a soft light in the plan's
+        // metal so dark hair never melts into a dark card. No frame.
+        val portrait = portraitUrl?.takeIf { isCurrent }
+        if (portrait != null) {
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.matchParentSize()) {
+                val d = maxHeight * 0.56f
+                Box(
+                    Modifier
+                        .offset(x = maxWidth * 0.84f - d / 2, y = maxHeight * 0.42f - d / 2)
+                        .size(d)
+                        // A soft light that fades out to nothing — no hard circle edge.
+                        .background(
+                            Brush.radialGradient(
+                                listOf(
+                                    stock.foil.copy(alpha = if (tier == MemberTier.REGULAR) 0.20f else 0.30f),
+                                    stock.foil.copy(alpha = 0.08f),
+                                    Color.Transparent,
+                                ),
+                            ),
+                            CircleShape,
+                        ),
+                ) {
+                    coil.compose.AsyncImage(
+                        model = portrait,
+                        contentDescription = "Player avatar",
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        alignment = Alignment.TopCenter,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = d * 0.04f)
+                            // The shoulders dissolve into the card instead of being cut off.
+                            .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                            .drawWithContent {
+                                drawContent()
+                                drawRect(
+                                    Brush.verticalGradient(
+                                        0f to Color.Black, 0.62f to Color.Black, 1f to Color.Transparent,
+                                    ),
+                                    blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                                )
+                            },
+                    )
+                }
+            }
+        }
         Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 MemberTierStyles.of(tier)?.let {
@@ -365,6 +422,7 @@ internal fun MemberCard(
                 val name = holderName?.trim()?.takeIf { it.isNotEmpty() && isCurrent }
                 val price = priceOf(plan, interval)
                 val gifted = isCurrent && membership?.subscription?.provider == "admin"
+                val fact = if (isCurrent) membership?.let(::cardFact) else null
                 Column(Modifier.weight(1f)) {
                     when {
                         name == null && gifted -> {
@@ -393,7 +451,6 @@ internal fun MemberCard(
                         }
                     }
                 }
-                val fact = if (isCurrent) membership?.let(::cardFact) else null
                 if (fact != null) {
                     Spacer(Modifier.width(12.dp))
                     Column(horizontalAlignment = Alignment.End) {

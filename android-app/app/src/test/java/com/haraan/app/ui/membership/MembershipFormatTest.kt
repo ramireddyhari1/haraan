@@ -155,7 +155,8 @@ class MembershipFormatTest {
     fun cta_forAPayingMember_mirrorsTheServersChangeRules() {
         val m = onPaid(pro)
         assertEquals(MembershipFormat.Cta.Current, MembershipFormat.ctaFor(pro, m, "month", signedIn = true))
-        assertEquals(MembershipFormat.Cta.Kind.SWITCH_INTERVAL, (MembershipFormat.ctaFor(pro, m, "year", signedIn = true) as MembershipFormat.Cta.Buy).kind)
+        // Their own plan is never offered again on another term while it runs.
+        assertEquals(MembershipFormat.Cta.Current, MembershipFormat.ctaFor(pro, m, "year", signedIn = true))
         assertEquals(MembershipFormat.Cta.Kind.UPGRADE, (MembershipFormat.ctaFor(hero, m, "month", signedIn = true) as MembershipFormat.Cta.Buy).kind)
         assertEquals(MembershipFormat.Cta.IncludedAfterCancel, MembershipFormat.ctaFor(free, m, "month", signedIn = true))
 

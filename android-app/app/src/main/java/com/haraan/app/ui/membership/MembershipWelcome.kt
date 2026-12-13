@@ -88,6 +88,7 @@ fun MembershipWelcome(
     holderName: String?,
     interval: String,
     onDone: () -> Unit,
+    holderPortrait: String? = null,
 ) {
     val tier = MemberTier.fromBadge(plan.code).takeIf { it.isMember } ?: MemberTier.PRO
     val stock = stockOf(tier)
@@ -222,6 +223,7 @@ fun MembershipWelcome(
                         isCurrent = true,
                         membership = membership,
                         holderName = holderName,
+                        portraitUrl = holderPortrait,
                         // The light on the laminate follows the finger once it's in hand.
                         offset = { -tiltY.value / 40f },
                     )

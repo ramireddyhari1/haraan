@@ -54,8 +54,20 @@ data class MembershipUiState(
     val cancelling: Boolean = false,
     /** A one-off message for a snackbar/toast; cleared once shown. */
     val message: String? = null,
+    /** Set the moment Razorpay reports a payment; drives the "Payment successful" screen. */
+    val paid: PaidReceipt? = null,
 ) {
     val plans: List<CataloguePlan> get() = catalogue?.plans.orEmpty()
+
+    /**
+     * The plans this member is shown: everyone else sees them all, but a paid member sees only
+     * their own plan and the ones above it — Hero sees Hero, Pro sees Pro and Hero to upgrade to.
+     */
+    val shownPlans: List<CataloguePlan> get() {
+        val rank = membership?.plan?.rank ?: 0
+        if (rank <= 0) return plans
+        return plans.filter { it.rank >= rank }.ifEmpty { plans }
+    }
 }
 
 class MembershipViewModel(app: Application) : AndroidViewModel(app) {
@@ -111,7 +123,10 @@ class MembershipViewModel(app: Application) : AndroidViewModel(app) {
                             }
                         },
                         selectedPlan = s.selectedPlan?.takeIf { code -> c.plans.any { it.code == code } } ?: defaultSelection(c, m),
-                    )
+                    ).let { n ->
+                        // A plan they can't see can't be the one the buy button sells.
+                        if (n.shownPlans.any { it.code == n.selectedPlan }) n else n.copy(selectedPlan = defaultSelection(c, m))
+                    }
                 }
             } catch (e: MembershipException) {
                 _state.update { it.copy(loading = false, loadError = e.message) }
@@ -128,7 +143,7 @@ class MembershipViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectInterval(interval: String) = _state.update { it.copy(interval = interval) }
 
-    fun selectPlan(code: String) = _state.update { it.copy(selectedPlan = code) }
+    fun selectPlan(code: String) = _state.update { s -> if (s.shownPlans.any { it.code == code }) s.copy(selectedPlan = code) else s }
 
     fun consumeMessage() = _state.update { it.copy(message = null) }
 
@@ -144,7 +159,7 @@ class MembershipViewModel(app: Application) : AndroidViewModel(app) {
         val cta = MembershipFormat.ctaFor(plan, s.membership, s.interval, signedIn = true)
         if (cta !is MembershipFormat.Cta.Buy) return
 
-        _state.update { it.copy(checkout = CheckoutPhase.Starting) }
+        _state.update { it.copy(checkout = CheckoutPhase.Starting, paid = null) }
         viewModelScope.launch {
             try {
                 val session = repo.subscribe(token, cta.price.id)
@@ -172,7 +187,12 @@ class MembershipViewModel(app: Application) : AndroidViewModel(app) {
                 abandonQuietly(session)
                 _state.update { it.copy(checkout = CheckoutPhase.Idle, message = outcome.message.ifBlank { "Payment failed." }) }
             }
-            is PaymentBridge.Outcome.Success -> verify(session, planName, outcome)
+            is PaymentBridge.Outcome.Success -> {
+                _state.update {
+                    it.copy(paid = PaidReceipt(planName, session.plan.code, session.amountPaise, session.interval))
+                }
+                verify(session, planName, outcome)
+            }
         }
     }
 
@@ -227,7 +247,7 @@ class MembershipViewModel(app: Application) : AndroidViewModel(app) {
         com.haraan.app.data.RemoteBootstrap.reloadConfigSoon(getApplication())
     }
 
-    fun dismissResult() = _state.update { it.copy(checkout = CheckoutPhase.Idle) }
+    fun dismissResult() = _state.update { it.copy(checkout = CheckoutPhase.Idle, paid = null) }
 
     fun cancel(atPeriodEnd: Boolean = true) {
         val token = token() ?: return
@@ -248,6 +268,46 @@ class MembershipViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: MembershipException) {
                 _state.update { it.copy(cancelling = false, message = e.message) }
             }
+        }
+    }
+
+    // ── Debug builds only: preview what a member sees, with no payment and no server change ──
+
+    /** Shows the page as a Pro member would see it (Pro card + Hero to upgrade to). */
+    fun debugPreviewAsPro() {
+        if (!com.haraan.app.BuildConfig.DEBUG) return
+        val s = _state.value
+        val top = s.plans.maxOfOrNull { it.rank } ?: return
+        val pro = s.plans.filter { it.rank in 1 until top }.maxByOrNull { it.rank } ?: return
+        val m = s.membership ?: return
+        _state.update {
+            it.copy(
+                membership = m.copy(
+                    plan = com.haraan.app.data.membership.MembershipPlanRef(pro.code, pro.name, pro.rank),
+                    subscription = null,
+                    scheduledChange = null,
+                    attention = null,
+                ),
+                selectedPlan = pro.code,
+            )
+        }
+    }
+
+    /** Plays "Payment successful" → card reveal for the top plan, as if Razorpay had just been paid. */
+    fun debugPreviewPaymentSuccess() {
+        if (!com.haraan.app.BuildConfig.DEBUG) return
+        val s = _state.value
+        val plan = s.plans.maxByOrNull { it.rank }?.takeIf { it.rank > 0 } ?: return
+        val price = MembershipFormat.priceFor(plan, s.interval)
+        _state.update {
+            it.copy(
+                paid = PaidReceipt(plan.name, plan.code, price?.amountPaise ?: 0L, price?.interval ?: s.interval),
+                checkout = CheckoutPhase.Verifying,
+            )
+        }
+        viewModelScope.launch {
+            delay(2_200)
+            _state.update { it.copy(checkout = CheckoutPhase.Succeeded(plan.name, null, plan.code)) }
         }
     }
 

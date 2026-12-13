@@ -116,6 +116,19 @@ fun MembershipScreen(
             .getOrNull()?.takeIf { it.isNotBlank() }
     }
 
+    // Their AI player avatar, for their own card. Without one the card stays as it was.
+    var holderPortrait by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.signedIn) {
+        if (!state.signedIn || holderPortrait != null) return@LaunchedEffect
+        val token = com.haraan.app.data.TokenStore.getSignedInToken(context) ?: return@LaunchedEffect
+        // The cut-out (background removed) the server keeps beside every AI avatar: x.png → x-cut.png.
+        holderPortrait = runCatching { com.haraan.app.data.ProfileRepository().fetchMe(token).playerAvatar }
+            .getOrNull()
+            ?.takeIf { it.contains("/storage/player-avatars/") }
+            ?.replace(Regex("\\.(png|jpe?g|webp)$", RegexOption.IGNORE_CASE), "-cut.png")
+            ?.let { com.haraan.app.data.ApiConfig.mediaUrl(it) }?.takeIf { it.isNotBlank() }
+    }
+
     // Coming back from the sign-in wall: reload as the member they now are.
     val signedInNow = com.haraan.app.data.TokenStore.isSignedIn(com.haraan.app.data.TokenStore.getToken(context))
     LaunchedEffect(signedInNow) {
@@ -162,15 +175,27 @@ fun MembershipScreen(
         state.plans.firstOrNull { it.code == s.planCode } ?: state.plans.firstOrNull { it.name == s.planName }
     }?.takeIf { it.rank > 0 }
 
+    // Razorpay said "paid": the success tick plays first, then hands over to the card reveal once
+    // the server has the plan on. Without a reveal to follow, it ends on its own Done button.
+    val receipt = state.paid
+    var tickDone by remember(receipt) { mutableStateOf(false) }
+    val showWelcome = welcomePlan != null && (receipt == null || tickDone)
+    val showPaid = receipt != null && !showWelcome
+
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().background(Bg).statusBarsPadding()) {
         Header(onClose)
+        // Debug builds only: see what a Pro member and a fresh payment look like, without paying.
+        if (com.haraan.app.BuildConfig.DEBUG && !state.loading && state.membership != null) {
+            DebugPreviewStrip(onPro = vm::debugPreviewAsPro, onPaid = vm::debugPreviewPaymentSuccess)
+        }
 
         when {
             state.loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(color = Blue) }
             state.loadError != null && state.catalogue == null -> LoadError(state.loadError!!, onRetry = vm::load)
             else -> {
-                val selected = state.plans.firstOrNull { it.code == state.selectedPlan }
+                val shown = state.shownPlans
+                val selected = shown.firstOrNull { it.code == state.selectedPlan }
                 val cta = selected?.let { MembershipFormat.ctaFor(it, state.membership, state.interval, state.signedIn) }
                 // The checkout tray floats over the list, so the plan panel scrolls beneath it; the
                 // list leaves room at the end so its last line can still clear the tray.
@@ -182,7 +207,7 @@ fun MembershipScreen(
 
                 Box(Modifier.weight(1f)) {
                     // The "Plans" heading's position: after the result card and attention banner, when shown.
-                    val resultShown = state.checkout.let { (it is CheckoutPhase.Succeeded && welcomePlan == null) || it == CheckoutPhase.StillConfirming }
+                    val resultShown = receipt == null && state.checkout.let { (it is CheckoutPhase.Succeeded && welcomePlan == null) || it == CheckoutPhase.StillConfirming }
                     val plansHeading = (if (resultShown) 1 else 0) + (if (state.membership?.attention != null) 1 else 0)
                     // The cards run edge to edge, so the list has no side padding of its own; every
                     // other block brings its own 16dp.
@@ -193,7 +218,7 @@ fun MembershipScreen(
                         contentPadding = PaddingValues(top = 12.dp, bottom = if (trayShown) 120.dp else 24.dp),
                     ) {
                         state.checkout.let { phase ->
-                            if ((phase is CheckoutPhase.Succeeded && welcomePlan == null) || phase == CheckoutPhase.StillConfirming) {
+                            if (receipt == null && ((phase is CheckoutPhase.Succeeded && welcomePlan == null) || phase == CheckoutPhase.StillConfirming)) {
                                 item { Column(side) { ResultCard(phase, onDismiss = vm::dismissResult); Spacer(Modifier.height(14.dp)) } }
                             }
                         }
@@ -206,16 +231,27 @@ fun MembershipScreen(
 
                         item(key = "plans") {
                             PlanShowcase(
-                                plans = state.plans,
+                                plans = shown,
                                 membership = state.membership,
                                 interval = state.interval,
                                 signedIn = state.signedIn,
                                 selectedCode = state.selectedPlan,
                                 onSelect = vm::selectPlan,
                                 holderName = holderName,
+                                holderPortrait = holderPortrait,
                                 terms = {
-                                    val terms = MembershipFormat.terms(state.plans)
-                                    if (terms.size > 1) TermSelector(terms, state.interval, state.plans, vm::selectInterval)
+                                    // A paid member's own plan is already bought for its term, so the
+                                    // terms show only on a plan they could move up to (Pro → Hero).
+                                    val terms = MembershipFormat.terms(shown)
+                                    val ownPaidPlan = (state.membership?.plan?.rank ?: 0) > 0 &&
+                                        state.selectedPlan == state.membership?.plan?.code
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = terms.size > 1 && shown.size > 1 && !ownPaidPlan,
+                                        enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+                                        exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut(),
+                                    ) {
+                                        TermSelector(terms, state.interval, shown, vm::selectInterval)
+                                    }
                                 },
                             )
                             if (!canSellHere && buyable) {
@@ -292,13 +328,23 @@ fun MembershipScreen(
         }
     }
 
-    welcomePlan?.let { plan ->
+    if (showPaid && receipt != null) {
+        MembershipPaymentSuccess(
+            receipt = receipt,
+            phase = state.checkout,
+            onTickDone = { tickDone = true },
+            onDone = vm::dismissResult,
+        )
+    }
+
+    welcomePlan?.takeIf { showWelcome }?.let { plan ->
         MembershipWelcome(
             plan = plan,
             membership = state.membership,
             holderName = holderName,
             interval = state.interval,
             onDone = vm::dismissResult,
+            holderPortrait = holderPortrait,
         )
     }
     }
@@ -366,6 +412,29 @@ private fun Header(onClose: () -> Unit) {
         ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Text1, modifier = Modifier.size(18.dp)) }
         Spacer(Modifier.width(12.dp))
         Text("Membership", color = Text1, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Debug builds only. Nothing here charges anyone or changes anything on the server. */
+@Composable
+private fun DebugPreviewStrip(onPro: () -> Unit, onPaid: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("DEBUG", color = HaraanColors.Warning, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        listOf("Pro view" to onPro, "Payment success" to onPaid).forEach { (label, action) ->
+            Text(
+                label,
+                color = Blue, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(BlueTint)
+                    .clickable(onClick = action)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
     }
 }
 

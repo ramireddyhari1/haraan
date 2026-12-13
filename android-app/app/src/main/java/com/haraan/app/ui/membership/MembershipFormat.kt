@@ -168,15 +168,16 @@ object MembershipFormat {
             }
         }
 
-        val price = priceFor(plan, interval) ?: return if (membership?.plan?.code == plan.code) Cta.Current else Cta.Unavailable
-        if (!signedIn) return Cta.SignIn
-
+        // The plan they're on is theirs until it runs out: no offer to buy it again on another
+        // term. Only a paid plan already set to end can be picked again, on the term they pay.
         if (membership?.plan?.code == plan.code) {
-            val sameInterval = sub?.interval == null || sub.interval == interval
-            // A paid plan that's already set to end can be picked again to keep it.
-            if (sameInterval && !(paidLive && sub!!.cancelAtPeriodEnd)) return Cta.Current
-            return Cta.Buy(price, Cta.Kind.SWITCH_INTERVAL)
+            if (!(signedIn && paidLive && sub!!.cancelAtPeriodEnd)) return Cta.Current
+            val keep = sub.interval?.let { priceFor(plan, it) } ?: priceFor(plan, interval) ?: return Cta.Current
+            return Cta.Buy(keep, Cta.Kind.SWITCH_INTERVAL)
         }
+
+        val price = priceFor(plan, interval) ?: return Cta.Unavailable
+        if (!signedIn) return Cta.SignIn
 
         if (!paidLive) return Cta.Buy(price, Cta.Kind.NEW)
 
