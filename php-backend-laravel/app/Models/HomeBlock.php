@@ -31,6 +31,23 @@ final class HomeBlock extends Model
         'venues' => 'Popular venues carousel',
         'leaderboard' => 'Leaderboard teaser',
         'actionboard' => 'ActionBoard summary',
+        'tile_group' => 'Tile panel (photo + three tiles on a colour panel)',
+        'promo_cards' => 'Promo cards rail (swipeable cards with a button)',
+    ];
+
+    /** Types edited as heading + tiles in /control instead of raw params. */
+    public const TILE_TYPES = ['tile_group', 'promo_cards'];
+
+    /** Where a tile can send the player. The app maps each key to a screen. */
+    public const TILE_ACTIONS = [
+        'create_match' => 'Start a match (create wizard)',
+        'create_tournament' => 'Host a tournament (tournament wizard)',
+        'invite' => 'Invite friends (WhatsApp share)',
+        'support' => 'Support chat',
+        'store' => 'Store tab',
+        'events' => 'Events tab',
+        'membership' => 'Membership plans',
+        'url' => 'Open a link',
     ];
 
     protected $fillable = [
@@ -79,7 +96,35 @@ final class HomeBlock extends Model
             'id' => $this->id,
             'type' => $this->type,
             'title' => $this->title,
-            'config' => (object) ($this->config ?? []),
+            'config' => (object) $this->appConfig(),
         ];
+    }
+
+    /**
+     * Config as the app reads it. Tile items carry an absolute image URL (an upload in
+     * /control is a storage path), and only the fields the app knows.
+     */
+    private function appConfig(): array
+    {
+        $config = $this->config ?? [];
+        if (in_array($this->type, self::TILE_TYPES, true)) {
+            $config['items'] = collect($config['items'] ?? [])
+                ->filter(fn ($item): bool => is_array($item) && trim((string) ($item['title'] ?? '')) !== '')
+                ->map(fn (array $item): array => [
+                    'title' => (string) ($item['title'] ?? ''),
+                    'subtitle' => (string) ($item['subtitle'] ?? ''),
+                    'cta' => (string) ($item['cta'] ?? ''),
+                    'image' => \App\Support\MediaUrl::resolve($item['image'] ?? null) ?? '',
+                    'action' => (string) ($item['action'] ?? ''),
+                    'url' => (string) ($item['url'] ?? ''),
+                ])
+                ->values()
+                ->all();
+            if (! empty($config['hero_image'])) {
+                $config['hero_image'] = \App\Support\MediaUrl::resolve($config['hero_image']) ?? '';
+            }
+        }
+
+        return $config;
     }
 }

@@ -20,6 +20,18 @@ object ActionBoardNav {
         _createRequested.value = false
     }
 
+    /** "Open the tournament wizard" — the Pulse "Host a tournament" tile. */
+    private val _tournamentRequested = MutableStateFlow(false)
+    val tournamentRequested: StateFlow<Boolean> = _tournamentRequested
+
+    fun requestTournament() {
+        _tournamentRequested.value = true
+    }
+
+    fun consumeTournament() {
+        _tournamentRequested.value = false
+    }
+
     /**
      * "Play again" from a result screen: the match to start the wizard from (same sides,
      * squads, format and tier). Read with [takeRematch] when the create request is handled.

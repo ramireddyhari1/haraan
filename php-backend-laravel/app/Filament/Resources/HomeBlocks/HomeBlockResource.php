@@ -12,7 +12,10 @@ use App\Models\FeatureFlag;
 use App\Models\HomeBlock;
 use BackedEnum;
 use Filament\Forms\Components\DateTimePicker;
+use Filament\Forms\Components\ColorPicker;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\KeyValue;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
@@ -50,12 +53,48 @@ class HomeBlockResource extends Resource
                 ->options(HomeBlock::TYPES)
                 ->required()
                 ->native(false)
+                ->live()
                 ->helperText('Which widget the app renders for this block.'),
             TextInput::make('title')
                 ->helperText('Optional section header shown in the app.'),
             KeyValue::make('config')
                 ->keyLabel('Param')->valueLabel('Value')
                 ->helperText('Type-specific params, e.g. section=for_you, placement=home.')
+                ->visible(fn ($get): bool => ! in_array($get('type'), HomeBlock::TILE_TYPES, true))
+                ->columnSpanFull(),
+            // Tile panel / promo cards: everything the player sees is edited here.
+            ColorPicker::make('config.color')
+                ->label('Panel colour')
+                ->helperText('Tile panel background. Empty = Pulse green.')
+                ->visible(fn ($get): bool => $get('type') === 'tile_group'),
+            FileUpload::make('config.hero_image')
+                ->label('Panel photo')
+                ->image()->directory('home-blocks')
+                ->helperText('Big photo in the panel\'s first square. Empty = a drawn line illustration.')
+                ->visible(fn ($get): bool => $get('type') === 'tile_group'),
+            TextInput::make('config.hero_text')
+                ->label('Text on the panel photo')
+                ->maxLength(40)
+                ->visible(fn ($get): bool => $get('type') === 'tile_group'),
+            Repeater::make('config.items')
+                ->label(fn ($get): string => $get('type') === 'tile_group' ? 'Tiles (first three show)' : 'Cards')
+                ->schema([
+                    TextInput::make('title')->required()->maxLength(60),
+                    TextInput::make('subtitle')->label('Line under the title')->maxLength(80),
+                    TextInput::make('cta')->label('Button text')->maxLength(30)
+                        ->helperText('Cards only: the strip along the bottom.'),
+                    FileUpload::make('image')->image()->directory('home-blocks')
+                        ->helperText('Cards only. Empty = a drawn line illustration.'),
+                    Select::make('action')->label('Opens')->options(HomeBlock::TILE_ACTIONS)->required()->native(false)->live(),
+                    TextInput::make('url')->label('Link')->url()
+                        ->visible(fn ($get): bool => $get('action') === 'url')
+                        ->required(fn ($get): bool => $get('action') === 'url'),
+                ])
+                ->columns(2)
+                ->reorderable()
+                ->collapsible()
+                ->itemLabel(fn (array $state): ?string => $state['title'] ?? null)
+                ->visible(fn ($get): bool => in_array($get('type'), HomeBlock::TILE_TYPES, true))
                 ->columnSpanFull(),
             Select::make('feature_flag_key')
                 ->label('Gate behind feature flag')

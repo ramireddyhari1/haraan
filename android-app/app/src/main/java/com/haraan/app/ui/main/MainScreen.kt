@@ -1165,6 +1165,7 @@ internal fun MainAppContainer(
                 }
               )
             } else {
+              val bannerCtx = LocalContext.current
               GameHubTabScreen(
                 searchQuery = searchQuery,
                 onSearchQueryChange = { searchQuery = it },
@@ -1191,6 +1192,31 @@ internal fun MainAppContainer(
                   )
                 },
                 onPlayerClick = { id -> gameHubPlayerId = id },
+                onBannerAction = { key ->
+                  when {
+                    key == "create" || key == "create_match" -> {
+                      showActionBoardDetail = true
+                      com.haraan.app.ui.matches.ActionBoardNav.requestCreate()
+                    }
+                    key == "create_tournament" -> {
+                      showActionBoardDetail = true
+                      com.haraan.app.ui.matches.ActionBoardNav.requestTournament()
+                    }
+                    key == "support" -> onItemClick(com.haraan.app.SupportChat)
+                    key == "store" -> activeSubTab = "Store"
+                    key == "events" -> activeSubTab = "Events"
+                    key == "membership" -> com.haraan.app.data.membership.MembershipNav.open()
+                    key == "invite" -> {
+                      val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(android.content.Intent.EXTRA_TEXT, "Let's play! I score our matches on Haraan — live scores and stats for all of us. Join me: https://haraan.app")
+                      runCatching { bannerCtx.startActivity(android.content.Intent(send).setPackage("com.whatsapp")) }
+                        .onFailure { runCatching { bannerCtx.startActivity(android.content.Intent.createChooser(send, "Invite friends")) } }
+                    }
+                    key.startsWith("url:") -> runCatching {
+                      bannerCtx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(key.removePrefix("url:"))))
+                    }
+                  }
+                },
                 userName = accountName,
                 avatarUrl = accountAvatar
               )
@@ -1930,6 +1956,8 @@ private fun GameHubTabScreen(
   // Opens a ranked player's profile by their Player ID (HRN…) — used by the
   // "Top players near you" rail.
   onPlayerClick: (String) -> Unit = {},
+  // A Pulse banner's key: "create" (new match).
+  onBannerAction: (String) -> Unit = {},
   userName: String = "",
   avatarUrl: String = ""
 ) {
@@ -2004,6 +2032,7 @@ private fun GameHubTabScreen(
           images = c.images.ifEmpty { if (c.image.isNullOrBlank()) emptyList() else listOf(c.image) },
           tagline = c.tagline, distance = c.distance,
           latitude = c.latitude, longitude = c.longitude, city = c.city,
+          ratingsCount = c.ratingsCount,
         )
       } ?: emptyList()
     }
@@ -2093,7 +2122,8 @@ private fun GameHubTabScreen(
   // A sport chip matches its own variants too: the Cricket chip keeps "Cricket Nets" venues
   // (nets are cricket), so a nets-only venue doesn't vanish from the cricket filter.
   fun offersSport(s: String) = s.equals(selectedSport, ignoreCase = true) ||
-    s.startsWith("$selectedSport ", ignoreCase = true)
+    s.startsWith("$selectedSport ", ignoreCase = true) ||
+    s.trim().replace(' ', '_').equals(selectedSport, ignoreCase = true)
   val sportSearchVenues = allVenueItems.filter {
     (selectedSport == "All" || offersSport(it.category) || it.sports.any(::offersSport)) &&
     (searchQuery.isEmpty() || it.title.contains(searchQuery, ignoreCase = true) || it.location.contains(searchQuery, ignoreCase = true))
@@ -2328,6 +2358,16 @@ private fun GameHubTabScreen(
         // drop it so it can never reappear between the venue sections. (Open games are still on
         // ActionBoard → Scheduled → "Open near me".)
         .filterNot { it.type == "open_games" }
+    // The sport tabs render inside the venues block but stay switchable from /control
+    // through the "sports_chips" block, as before.
+    val showSportTabs = orderedBlocks.any { it.type == "sports_chips" }
+    // Only sports some venue here actually offers get a tab, so no tab ever opens an empty
+    // list. Until venues load, every sport shows.
+    val offeredSportKeys: Set<String>? = allVenueItems.takeIf { it.isNotEmpty() }?.let { vs ->
+      PulseSportKeys.filter { key ->
+        vs.any { v -> (listOf(v.category) + v.sports).any { it.equals(key, true) || it.startsWith("$key ", true) || it.replace(' ', '_').equals(key, true) } }
+      }.toSet()
+    }
     // Real per-sport filter now that /api/live-matches tags each row (it defaults to
     // cricket, so matches created before the column existed still show). This used to
     // be hard-coded to hand back an empty list for anything but cricket, which made
@@ -2477,39 +2517,39 @@ private fun GameHubTabScreen(
     // none set it falls back to house banners built from real data on this screen.
     // An ad-free plan gets no strip at all: with no ad allowed there, anything in its place
     // reads as a promo they paid to be rid of.
-    if (!com.haraan.app.data.RemoteConfigStore.config.adFree) item(key = "pulse-banners") {
+    // Playo-style spotlight carousel: big photo banners that scroll on their own. /control
+    // banners lead (not for ad-free plans — those paid to be rid of promos); after them, real
+    // venues near the player, each shown with a different photo from its card below.
+    item(key = "pulse-spotlight") {
+      val adFree = com.haraan.app.data.RemoteConfigStore.config.adFree
       val bannerPlace = (locationState as? com.haraan.app.data.LocationState.Resolved)
         ?.let { r -> r.area.split(' ').filterNot { '+' in it }.joinToString(" ").trim().ifBlank { r.city } }
         .orEmpty()
-      // With no paid banner running, the strip shows real places, never a made-up promo:
-      // the nearest bookable venues with their own photo, sport, distance and price. (The live
-      // match already has the ActionBoard card right above, so it is not repeated here.)
-      val slides: List<PulseBannerSlide> = if (pulseBanners.isNotEmpty()) pulseBanners.map { PulseBannerSlide.Remote(it) }
-        else filteredVenues
-          .filter { it.bookable && it.price > 0 && it.imageUrl.isNotBlank() }
-          .distinctBy { it.id }
-          .take(3)
-          .map { v ->
-            PulseBannerSlide.Venue(
-              place = bannerPlace,
-              name = v.title,
-              photo = v.imageUrl,
-              sport = sportDisplayName(v.sports.firstOrNull() ?: v.category),
-              distance = v.distance,
-              price = v.price,
-              rating = v.rating,
-              onClick = { openVenue(v) },
-            )
-          }
-      PulseBannerStrip(
-        slides = slides,
-        // Google fills the strip only when /control has no Haraan banner running.
-        googleUnitId = if (pulseBanners.isEmpty()) com.haraan.app.data.RemoteConfigStore.config.ads.pulseUnitId else null,
-      )
+      val ctx = LocalContext.current
+      val remote = if (adFree) emptyList() else pulseBanners.filter { !it.image.isNullOrBlank() }.map { ad ->
+        PulseSpot(
+          kicker = listOfNotNull("Sponsored", ad.sponsor?.takeIf { it.isNotBlank() }).joinToString(" · "),
+          title = ad.title,
+          subtitle = ad.subtitle ?: ad.ctaText,
+          image = ad.image.orEmpty(),
+          onClick = {
+            ad.ctaUrl?.takeIf { it.startsWith("http", ignoreCase = true) }?.let { url ->
+              runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+            }
+          },
+        )
+      }
+      // Only banners an admin put up in /control. Haraan's own drawn slides are gone: the
+      // grounds below are the tab.
+      if (remote.isNotEmpty()) PulseSpotlight(spots = remote)
     }
-    item {
-      PulseSportTabs(selected = selectedSport, onSelected = { selectedSport = it })
+    // Google fills its own strip only when /control has no Haraan banner running.
+    val googleUnit = com.haraan.app.data.RemoteConfigStore.config.ads.pulseUnitId
+    if (!com.haraan.app.data.RemoteConfigStore.config.adFree && pulseBanners.isEmpty() && googleUnit != null) {
+      item(key = "pulse-google-banner") { PulseBannerStrip(slides = emptyList(), googleUnitId = googleUnit) }
     }
+    // The sport tabs themselves now sit under the "Popular venues" heading (venues block),
+    // on the list they filter. This block still owns the /control switch for them.
 
     },
     "venues" to {
@@ -2526,7 +2566,7 @@ private fun GameHubTabScreen(
         uniqueVenues.sortedByDescending { it.bookable }
       else uniqueVenues
         .sortedWith(compareByDescending<VenueItem> { it.bookable }.thenByDescending { it.rating.toFloatOrNull() ?: 0f }))
-      .take(5)
+      .take(6)
     val popularIds = popularVenues.map { it.id }.toSet()
     val allVenues = uniqueVenues.filterNot { it.id in popularIds }
     // The geocoder sometimes hands back a Google plus code ("92VG+VVG") as the area — that
@@ -2537,12 +2577,10 @@ private fun GameHubTabScreen(
         clean(r.area).ifBlank { clean(r.city) }
       }.orEmpty()
 
-    // 4. Header
+    // 4. Header, then the sport tabs that filter it — one block, the way a listings page
+    // sets its filter bar on the list rather than floating it above.
     item {
-      // The header bonds to the sport-filter chips directly above (they filter these venues).
-      // overlapAbove reclaims most of the LazyColumn's 16dp inter-item spacing so there's no
-      // dead band between the chips and this title.
-      Box(modifier = Modifier.overlapAbove(12.dp)) {
+      Column {
       GameHubSectionHeader(
         // "Popular venues" with a green caps kicker naming where — no "11 venues in X" stats
         // line (a template tell that also advertised thin inventory).
@@ -2556,10 +2594,16 @@ private fun GameHubTabScreen(
         // Only when there's somewhere to go — with five or fewer the reel is the whole list.
         actionText = if (allVenues.isNotEmpty()) "See all" else null,
         onActionClick = if (allVenues.isNotEmpty()) ({ showAllVenues = true }) else null,
-        // Bond to the sport-filter chips directly above (they filter these venues) — the default
-        // 12dp top pad on top of the list's 16dp spacing left the dead band flagged on GameHub.
-        topPadding = 2.dp,
+        topPadding = 4.dp,
       )
+      if (showSportTabs) {
+        Spacer(Modifier.height(6.dp))
+        PulseSportTabs(
+          selected = selectedSport,
+          onSelected = { selectedSport = it },
+          offered = offeredSportKeys,
+        )
+      }
       }
     }
 
@@ -2575,57 +2619,32 @@ private fun GameHubTabScreen(
         )
         // overlapAbove eats most of the list's 16dp item gap so the cards sit right under
         // their "Popular venues" header instead of floating below it.
-        else -> Box(modifier = Modifier.fillMaxWidth().overlapAbove(12.dp)) {
-          // Green label strip running behind the cards' photos — the reel sits on the Pulse band.
-          // The band carries a faint tiled Haraan H watermark; the cards cover most of it, so a
-          // pattern (not one big mark) is what still shows through the gaps between cards.
-          val haraanMark = painterResource(id = com.haraan.app.R.drawable.ic_haraan_ribbon_mark)
-          androidx.compose.foundation.Canvas(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(top = 40.dp)
-              .height(150.dp)
-              .background(PulseBand)
-              .clipToBounds()
-          ) {
-            val markH = 22.dp.toPx()
-            val markW = markH * (37.44f / 43f)
-            val stepX = 44.dp.toPx()
-            val stepY = 38.dp.toPx()
-            var row = 0
-            var y = 12.dp.toPx()
-            while (y < size.height) {
-              // Every other row shifts half a step, so the marks sit in a staggered lattice.
-              var x = if (row % 2 == 0) 6.dp.toPx() else 6.dp.toPx() + stepX / 2f
-              while (x < size.width) {
-                translate(left = x, top = y) {
-                  with(haraanMark) { draw(Size(markW, markH), alpha = 0.13f) }
-                }
-                x += stepX
-              }
-              y += stepY
-              row++
-            }
-          }
-          androidx.compose.foundation.lazy.LazyRow(
-            // Vertical room so the cards' blue drop shadow isn't clipped by the row.
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxWidth()
-          ) {
-            items(popularVenues.size) { i ->
-              PopularArenaCard(
-                venue = popularVenues[i],
-                onClick = { openVenue(popularVenues[i]) },
-                index = i
-              )
-            }
+        // Grounds first: one big real photo per venue, stacked, the way people scan a list
+        // of places. No reel, no drawn art.
+        else -> Column(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+          verticalArrangement = Arrangement.spacedBy(22.dp),
+        ) {
+          popularVenues.forEach { v -> PulseGroundCard(venue = v, onClick = { openVenue(v) }) }
+          if (allVenues.isNotEmpty()) {
+            Text(
+              text = "See all ${uniqueVenues.size} grounds",
+              color = PulseGreen, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+              textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+              modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                .border(1.dp, Color(0xFFD6E4DA), RoundedCornerShape(12.dp))
+                .clickable { showAllVenues = true }.padding(vertical = 13.dp),
+            )
           }
         }
       }
     }
 
-    // No "More venues" list here: the rest of the venues are one tap away under "See all".
+    // The Store, as one quiet row under the grounds — not a banner.
+    item(key = "pulse-store-row") {
+      PulseStoreRow(onOpen = { onTabSelected("Store") })
+    }
+
 
     },
     )
@@ -2635,6 +2654,29 @@ private fun GameHubTabScreen(
     // are skipped (forward-compatible).
     orderedBlocks.forEach { block ->
       when (block.type) {
+        // /control → Home layout: a colour panel of a photo + three tiles, and a rail of
+        // promo cards. All words, photos and destinations come from the block.
+        "tile_group" -> {
+          val tiles = parsePulseTiles(block.config["items"]).take(3)
+          if (tiles.isNotEmpty()) item(key = "pulse-tiles-${block.id}") {
+            PulseTilePanel(
+              color = block.config["color"], heroImage = block.config["hero_image"],
+              heroText = block.config["hero_text"] ?: block.title.orEmpty(),
+              tiles = tiles, fallbackPhoto = pulseFallbackPhotos(filteredVenues).firstOrNull(),
+              onTile = { onBannerAction(it.actionKey()) },
+            )
+          }
+        }
+        "promo_cards" -> {
+          val cards = parsePulseTiles(block.config["items"])
+          if (cards.isNotEmpty()) item(key = "pulse-promo-${block.id}") {
+            Column {
+              if (!block.title.isNullOrBlank()) GameHubSectionHeader(title = block.title, topPadding = 8.dp)
+              Spacer(Modifier.height(10.dp))
+              PulsePromoCards(cards = cards, photos = pulseFallbackPhotos(filteredVenues).let { if (it.size > 1) it.drop(1) else it }, onCard = { onBannerAction(it.actionKey()) })
+            }
+          }
+        }
         "feed_section" -> {
           val cards = feedSections[block.config["section"] ?: "for_you"].orEmpty()
           if (cards.isNotEmpty()) {
@@ -3653,10 +3695,8 @@ private fun ActionboardLiveStrip(match: com.haraan.app.data.LiveMatchRow, onClic
   // Team icon chosen at create time — uploaded logo URL wins, else the default emblem key.
   val topIcon = (if (battingSecond) match.team2Logo else match.team1Logo).ifBlank { if (battingSecond) match.team2Emblem else match.team1Emblem }
   val botIcon = (if (battingSecond) match.team1Logo else match.team2Logo).ifBlank { if (battingSecond) match.team1Emblem else match.team2Emblem }
-  val meta = listOfNotNull(
-    match.competition.takeIf { it.isNotBlank() },
-    topOvers.takeIf { it.isNotBlank() }?.let { "$it ov" }
-  ).joinToString(" • ")
+  // The format only: each side's overs are already on its own row.
+  val meta = match.competition.trim()
 
   // Flat content block — no nested bordered box. It lives directly inside the ActionBoard card
   // now, separated by a hairline divider, so the screen drops one level of container nesting.
@@ -3690,18 +3730,13 @@ private fun ActionboardLiveTeamRow(
     // Team icon chosen at create time (logo URL / emblem key), else monogram fallback.
     TeamLogo(team = abbr, logoUrl = iconRef, modifier = Modifier.size(24.dp))
     Spacer(modifier = Modifier.width(8.dp))
+    // The team's own name, once. (The short code beside it read "POW POW" whenever a team's
+    // name was already short.)
     Text(
-      text = abbr,
+      text = name.ifBlank { abbr },
       color = HaraanColors.TextPrimary,
       fontSize = 14.sp,
-      fontWeight = if (emphasize) FontWeight.ExtraBold else FontWeight.Bold
-    )
-    Spacer(modifier = Modifier.width(6.dp))
-    Text(
-      text = name,
-      color = HaraanColors.TextSecondary,
-      fontSize = 12.sp,
-      fontWeight = FontWeight.Medium,
+      fontWeight = if (emphasize) FontWeight.ExtraBold else FontWeight.Bold,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
       modifier = Modifier.weight(1f).padding(end = 6.dp)
@@ -3718,7 +3753,8 @@ private fun ActionboardLiveTeamRow(
         style = TextStyle(fontFeatureSettings = "tnum"),
         modifier = Modifier.graphicsLayer { scaleX = scoreScale; scaleY = scoreScale }
       )
-      if (overs.isNotBlank()) {
+      // The overs column is always there (blank when unknown) so both scores line up.
+      run {
         Spacer(modifier = Modifier.width(6.dp))
         Text(
           text = overs,
@@ -4077,6 +4113,732 @@ private sealed interface PulseBannerSlide {
   ) : PulseBannerSlide
 }
 
+/** One page of the Pulse spotlight carousel. */
+private data class PulseSpot(
+  val kicker: String, val title: String, val subtitle: String?, val image: String, val onClick: () -> Unit,
+  // A Haraan-drawn campaign page (e.g. the Store slide) instead of a photo banner.
+  val custom: (@Composable () -> Unit)? = null,
+)
+
+/** One Store product for the Pulse Store slide: its photo and sport. */
+private data class PulseStorePick(val image: String, val sport: String, val title: String, val category: String = "")
+
+/**
+ * The frame every Haraan banner shares, laid out like a printed poster: light stone ground
+ * with faint court arcs, one big line, a short second line, one green key, then the
+ * banner's own picture in the space below.
+ */
+@Composable
+private fun PulsePoster(
+  headline: String,
+  cta: String,
+  onOpen: () -> Unit,
+  subline: @Composable () -> Unit,
+  picture: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
+) {
+  Box(
+    Modifier
+      .fillMaxSize()
+      .background(Brush.verticalGradient(listOf(Color(0xFFF4F4F1), Color(0xFFE6E7E2))))
+      .clickable(onClick = onOpen)
+  ) {
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+      val line = Color(0xFF0F172A).copy(alpha = 0.06f)
+      val sw = 1.5.dp.toPx()
+      for (k in 0..3) {
+        val r = size.height * (0.28f + 0.16f * k)
+        drawCircle(line, r, androidx.compose.ui.geometry.Offset(-size.height * 0.05f, size.height * 0.12f), style = androidx.compose.ui.graphics.drawscope.Stroke(sw))
+        drawCircle(line, r, androidx.compose.ui.geometry.Offset(size.width + size.height * 0.05f, size.height * 0.12f), style = androidx.compose.ui.graphics.drawscope.Stroke(sw))
+      }
+    }
+    Column(
+      Modifier.fillMaxSize().padding(top = 12.dp, bottom = 10.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      Text(
+        headline,
+        color = Color(0xFF0B0F14),
+        fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp, lineHeight = 24.sp,
+        maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(horizontal = 14.dp),
+      )
+      Box(Modifier.padding(top = 3.dp)) { subline() }
+      Row(
+        Modifier
+          .padding(top = 8.dp)
+          .height(30.dp)
+          .background(PulseGreen, CircleShape)
+          .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(cta, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.width(6.dp))
+        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+      }
+      Spacer(Modifier.height(10.dp))
+      Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp), content = picture)
+    }
+  }
+}
+
+@Composable
+private fun PosterSubline(text: String) {
+  Text(text, color = Color(0xFF3F4652), fontSize = 12.5.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/**
+ * Haraan Store: each real Store product laid on its own sport's surface, and where it is
+ * bought said with Amazon's own mark (the products are Amazon Associate links).
+ */
+@Composable
+private fun PulseStoreSlide(picks: List<PulseStorePick>, onOpen: () -> Unit) {
+  PulsePoster(
+    headline = "Ready for your next game?",
+    cta = "Shop the Haraan Store",
+    onOpen = onOpen,
+    subline = {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Gear for every sport · Buy on", color = Color(0xFF3F4652), fontSize = 12.5.sp, lineHeight = 16.sp, maxLines = 1)
+        Spacer(Modifier.width(5.dp))
+        Image(
+          painter = painterResource(id = com.haraan.app.R.drawable.ic_amazon_mark),
+          contentDescription = "Amazon",
+          modifier = Modifier.size(16.dp),
+        )
+        Spacer(Modifier.width(3.dp))
+        Text("amazon.in", color = Color(0xFF232F3E), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.2).sp, maxLines = 1)
+      }
+    },
+  ) {
+    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+      picks.take(5).forEach { p -> PulseGearTile(p, Modifier.weight(1f).fillMaxHeight()) }
+    }
+  }
+}
+
+/** The playing surface a sport's gear is laid on: base colours and how it is marked. */
+private data class SportSurface(val top: Color, val bottom: Color, val stripes: Boolean, val mark: Int)
+
+private fun sportSurface(sport: String): SportSurface = when (sport.lowercase()) {
+  "cricket" -> SportSurface(Color(0xFF4A9A3C), Color(0xFF2E6E27), stripes = true, mark = 0)
+  "football" -> SportSurface(Color(0xFF55A83F), Color(0xFF357A2A), stripes = true, mark = 2)
+  "badminton" -> SportSurface(Color(0xFF2F8C5A), Color(0xFF1D6941), stripes = false, mark = 1)
+  "pickleball" -> SportSurface(Color(0xFF3C7F5C), Color(0xFF285E43), stripes = false, mark = 1)
+  "tennis" -> SportSurface(Color(0xFF3473B8), Color(0xFF23558D), stripes = false, mark = 1)
+  "table_tennis" -> SportSurface(Color(0xFF24457F), Color(0xFF16305C), stripes = false, mark = 3)
+  "basketball" -> SportSurface(Color(0xFFCF6232), Color(0xFFA6461F), stripes = false, mark = 2)
+  "volleyball" -> SportSurface(Color(0xFFE2953F), Color(0xFFBC6F26), stripes = false, mark = 1)
+  "kabaddi" -> SportSurface(Color(0xFFC9773E), Color(0xFF9E5729), stripes = false, mark = 3)
+  else -> SportSurface(Color(0xFF474D57), Color(0xFF2B2F36), stripes = false, mark = 0)
+}
+
+/** Paints a sport's surface: base colours, mowing stripes on turf, its white line. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSportSurface(surf: SportSurface) {
+  drawRect(Brush.verticalGradient(listOf(surf.top, surf.bottom)))
+  if (surf.stripes) {
+    val band = size.width / 3f
+    for (i in 0 until 3 step 2) drawRect(Color.White.copy(alpha = 0.06f), androidx.compose.ui.geometry.Offset(band * i, 0f), Size(band, size.height))
+  }
+  val white = Color.White.copy(alpha = 0.85f)
+  val sw = 2.dp.toPx()
+  when (surf.mark) {
+    1 -> drawLine(white, androidx.compose.ui.geometry.Offset(0f, size.height * 0.52f), androidx.compose.ui.geometry.Offset(size.width, size.height * 0.40f), sw)
+    2 -> drawCircle(white, size.width * 0.62f, androidx.compose.ui.geometry.Offset(size.width * 1.05f, size.height * 1.02f), style = androidx.compose.ui.graphics.drawscope.Stroke(sw))
+    3 -> drawLine(white, androidx.compose.ui.geometry.Offset(size.width / 2f, size.height * 0.3f), androidx.compose.ui.geometry.Offset(size.width / 2f, size.height), sw)
+    else -> {}
+  }
+  // Light falls from above: a touch of shade at the foot of the tile.
+  drawRect(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.18f)))
+}
+
+/**
+ * One gear tile: the sport's surface (turf with mowing stripes, or a court with its white
+ * line), the sport named in white at the top, and the real product laid on it — its white
+ * catalogue background cut away so it sits on the surface with a soft shadow.
+ */
+@Composable
+private fun PulseGearTile(pick: PulseStorePick, modifier: Modifier) {
+  val surf = sportSurface(pick.sport)
+  val cut = rememberProductCutout(pick.image)
+  Box(modifier.clip(RoundedCornerShape(9.dp))) {
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) { drawSportSurface(surf) }
+    if (cut != null) {
+      Box(Modifier.fillMaxSize().padding(start = 6.dp, end = 6.dp, top = 22.dp, bottom = 6.dp)) {
+        // Shadow: the same silhouette in black, nudged down-right and softened.
+        Image(
+          bitmap = cut,
+          contentDescription = null,
+          contentScale = ContentScale.Fit,
+          colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.Black.copy(alpha = 0.32f)),
+          modifier = Modifier.fillMaxSize().offset(x = 2.dp, y = 3.dp).blur(3.dp),
+        )
+        Image(
+          bitmap = cut,
+          contentDescription = pick.title,
+          contentScale = ContentScale.Fit,
+          modifier = Modifier.fillMaxSize(),
+        )
+      }
+    }
+    Text(
+      sportDisplayName(pick.sport),
+      color = Color.White,
+      fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
+      maxLines = 1, overflow = TextOverflow.Ellipsis,
+      style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.35f), androidx.compose.ui.geometry.Offset(0f, 1f), 3f)),
+      modifier = Modifier.align(Alignment.TopCenter).padding(top = 5.dp, start = 4.dp, end = 4.dp),
+    )
+  }
+}
+
+/**
+ * Loads a Store product photo and cuts away its white catalogue background: a flood fill
+ * from the edges over near-white pixels (so white inside the product — a ball's panels, a
+ * shuttle's feathers behind its outline — stays), then crops to the product.
+ */
+@Composable
+private fun rememberProductCutout(url: String): androidx.compose.ui.graphics.ImageBitmap? {
+  val ctx = LocalContext.current
+  val result by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(initialValue = null, url) {
+    value = runCatching {
+      val req = coil.request.ImageRequest.Builder(ctx).data(url).allowHardware(false).size(320).build()
+      val d = (coil.Coil.imageLoader(ctx).execute(req) as? coil.request.SuccessResult)?.drawable
+      val src = (d as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return@runCatching null
+      kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { cutWhiteBackground(src) }?.asImageBitmap()
+    }.getOrNull()
+  }
+  return result
+}
+
+private fun cutWhiteBackground(src: android.graphics.Bitmap): android.graphics.Bitmap? {
+  val w = src.width; val h = src.height
+  if (w < 4 || h < 4) return null
+  val px = IntArray(w * h)
+  src.copy(android.graphics.Bitmap.Config.ARGB_8888, false).getPixels(px, 0, w, 0, 0, w, h)
+  fun nearWhite(c: Int): Boolean {
+    val r = (c shr 16) and 0xFF; val g = (c shr 8) and 0xFF; val b = c and 0xFF
+    // Only true catalogue white: a white ball's own panels sit at ~236-246 where they meet
+    // the ground, so a looser cut ran inside the ball (seen on the Nivia football).
+    return minOf(r, g, b) >= 248 && maxOf(r, g, b) - minOf(r, g, b) <= 8
+  }
+  val bg = BooleanArray(w * h)
+  val queue = IntArray(w * h)
+  var head = 0; var tail = 0
+  fun seed(i: Int) { if (!bg[i] && nearWhite(px[i])) { bg[i] = true; queue[tail++] = i } }
+  for (x in 0 until w) { seed(x); seed((h - 1) * w + x) }
+  for (y in 0 until h) { seed(y * w); seed(y * w + w - 1) }
+  while (head < tail) {
+    val i = queue[head++]; val x = i % w; val y = i / w
+    if (x > 0) seed(i - 1); if (x < w - 1) seed(i + 1)
+    if (y > 0) seed(i - w); if (y < h - 1) seed(i + w)
+  }
+  var minX = w; var minY = h; var maxX = -1; var maxY = -1
+  for (y in 0 until h) for (x in 0 until w) {
+    val i = y * w + x
+    if (bg[i]) { px[i] = 0; continue }
+    // Feather the rim: a pale pixel touching the cut-away ground fades with its brightness.
+    val touches = (x > 0 && bg[i - 1]) || (x < w - 1 && bg[i + 1]) || (y > 0 && bg[i - w]) || (y < h - 1 && bg[i + w])
+    if (touches) {
+      val c = px[i]; val lum = (((c shr 16) and 0xFF) + ((c shr 8) and 0xFF) + (c and 0xFF)) / 3
+      val a = (255 - ((lum - 180).coerceIn(0, 75) * 255 / 75)).coerceIn(60, 255)
+      px[i] = (a shl 24) or (c and 0xFFFFFF)
+    }
+    if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y
+  }
+  if (maxX < 0) return null
+  val out = android.graphics.Bitmap.createBitmap(px, w, h, android.graphics.Bitmap.Config.ARGB_8888)
+  return android.graphics.Bitmap.createBitmap(out, minX, minY, maxX - minX + 1, maxY - minY + 1)
+}
+
+/** One tile or card from a /control tile block. */
+private data class PulseTile(
+  val title: String, val subtitle: String, val cta: String, val image: String, val action: String, val url: String,
+) {
+  /** The key the parent's banner handler understands ("url:<link>" for links). */
+  fun actionKey(): String = if (action == "url") "url:$url" else action
+}
+
+private fun parsePulseTiles(json: String?): List<PulseTile> = runCatching {
+  val arr = org.json.JSONArray(json ?: return emptyList())
+  (0 until arr.length()).map { arr.getJSONObject(it) }.map {
+    PulseTile(it.optString("title"), it.optString("subtitle"), it.optString("cta"),
+      it.optString("image"), it.optString("action"), it.optString("url"))
+  }.filter { it.title.isNotBlank() && it.action.isNotBlank() && (it.action != "url" || it.url.startsWith("http")) }
+}.getOrDefault(emptyList())
+
+/** Photos of grounds near the player (their own listing photos) for tiles with no upload. */
+private fun pulseFallbackPhotos(venues: List<VenueItem>): List<String> =
+  venues.map { it.imageUrl }.filter { it.startsWith("http") || it.startsWith("/") }.distinct()
+    .map { com.haraan.app.data.ApiConfig.mediaUrl(it) ?: it }
+
+/** Which drawing a tile gets when /control gave it no photo. */
+private fun PulseTile.art(): String = when (action) {
+  "create_tournament" -> "trophy"
+  "create_match" -> "scoreboard"
+  "support" -> "chat"
+  "invite" -> "squad"
+  "store" -> "gear"
+  "membership" -> "trophy"
+  "events" -> "stadium"
+  else -> if (listOf("venue", "turf", "ground", "court").any { title.contains(it, true) }) "stadium" else "court"
+}
+
+/**
+ * Drawings for Pulse tiles and cards: one line colour plus one fill colour (two-tone, the
+ * way printed sports posters are inked), round caps, on a 100x100 grid scaled into the box.
+ */
+@Composable
+private fun PulseLineArt(kind: String, color: Color, modifier: Modifier = Modifier, weight: Float = 2.2f, fill: Color? = null) {
+  androidx.compose.foundation.Canvas(modifier) {
+    val u = minOf(size.width, size.height) / 100f
+    val ox = (size.width - 100f * u) / 2f
+    val oy = (size.height - 100f * u) / 2f
+    fun M(x: Float, y: Float) = androidx.compose.ui.geometry.Offset(ox + x * u, oy + y * u)
+    val st = androidx.compose.ui.graphics.drawscope.Stroke(weight.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+    val thin = androidx.compose.ui.graphics.drawscope.Stroke((weight * 0.6f).dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+    fun poly(vararg pts: Float, close: Boolean = true) = androidx.compose.ui.graphics.Path().apply {
+      moveTo(M(pts[0], pts[1]).x, M(pts[0], pts[1]).y)
+      var i = 2; while (i < pts.size) { lineTo(M(pts[i], pts[i + 1]).x, M(pts[i], pts[i + 1]).y); i += 2 }
+      if (close) close()
+    }
+    fun ink(path: androidx.compose.ui.graphics.Path, s: androidx.compose.ui.graphics.drawscope.Stroke = st, f: Color? = fill) {
+      if (f != null) drawPath(path, f)
+      drawPath(path, color, style = s)
+    }
+    fun line(x1: Float, y1: Float, x2: Float, y2: Float, s: androidx.compose.ui.graphics.drawscope.Stroke = st) =
+      drawLine(color, M(x1, y1), M(x2, y2), s.width, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+    fun circle(x: Float, y: Float, r: Float, s: androidx.compose.ui.graphics.drawscope.Stroke = st, f: Color? = null) {
+      if (f != null) drawCircle(f, r * u, M(x, y))
+      drawCircle(color, r * u, M(x, y), style = s)
+    }
+    fun rect(x: Float, y: Float, w: Float, h: Float, r: Float = 3f, s: androidx.compose.ui.graphics.drawscope.Stroke = st, f: Color? = null) {
+      if (f != null) drawRoundRect(f, M(x, y), Size(w * u, h * u), androidx.compose.ui.geometry.CornerRadius(r * u))
+      drawRoundRect(color, M(x, y), Size(w * u, h * u), androidx.compose.ui.geometry.CornerRadius(r * u), style = s)
+    }
+    fun curve(x0: Float, y0: Float, cx: Float, cy: Float, x1: Float, y1: Float) = androidx.compose.ui.graphics.Path().apply {
+      moveTo(M(x0, y0).x, M(x0, y0).y); quadraticTo(M(cx, cy).x, M(cx, cy).y, M(x1, y1).x, M(x1, y1).y)
+    }
+    when (kind) {
+      "court" -> {
+        // Floodlit ground: light beams from both towers, the outfield filled, pitch, stumps, fence.
+        for (x in listOf(14f, 86f)) {
+          drawPath(poly(x, 12f, if (x < 50) 30f else 70f, 92f, 50f, 92f),
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.Transparent), startY = M(0f, 12f).y, endY = M(0f, 92f).y))
+        }
+        ink(poly(28f, 48f, 72f, 48f, 98f, 94f, 2f, 94f))
+        ink(poly(44f, 48f, 56f, 48f, 64f, 94f, 36f, 94f), thin, color.copy(alpha = 0.18f))
+        line(42f, 55f, 58f, 55f, thin); line(35f, 86f, 65f, 86f, thin)
+        for (x in listOf(48f, 50f, 52f)) line(x, 48f, x, 55f, thin)
+        for (x in listOf(14f, 86f)) { line(x, 48f, x, 12f); rect(x - 8f, 6f, 16f, 8f, 1.5f, f = fill); for (k in 0..2) circle(x - 4.5f + k * 4.5f, 10f, 1f, thin) }
+        line(24f, 36f, 76f, 36f, thin); for (k in 0..6) line(26f + k * 8f, 36f, 26f + k * 8f, 48f, thin)
+      }
+      "trophy" -> {
+        val cup = androidx.compose.ui.graphics.Path().apply {
+          moveTo(M(30f, 16f).x, M(30f, 16f).y); lineTo(M(70f, 16f).x, M(70f, 16f).y)
+          cubicTo(M(70f, 46f).x, M(70f, 46f).y, M(62f, 56f).x, M(62f, 56f).y, M(50f, 58f).x, M(50f, 58f).y)
+          cubicTo(M(38f, 56f).x, M(38f, 56f).y, M(30f, 46f).x, M(30f, 46f).y, M(30f, 16f).x, M(30f, 16f).y); close()
+        }
+        ink(cup)
+        drawPath(curve(30f, 23f, 14f, 24f, 33f, 44f), color, style = st)
+        drawPath(curve(70f, 23f, 86f, 24f, 67f, 44f), color, style = st)
+        line(50f, 58f, 50f, 70f); rect(38f, 70f, 24f, 8f, 2f, f = fill); rect(30f, 78f, 40f, 10f, 2f, f = fill)
+        val star = androidx.compose.ui.graphics.Path(); for (i in 0..9) { val r = if (i % 2 == 0) 8f else 3.6f
+          val ang = Math.toRadians((-90 + i * 36).toDouble()); val pt = M(50f + r * Math.cos(ang).toFloat(), 34f + r * Math.sin(ang).toFloat())
+          if (i == 0) star.moveTo(pt.x, pt.y) else star.lineTo(pt.x, pt.y) }; star.close()
+        drawPath(star, color); 
+        line(18f, 10f, 22f, 14f, thin); line(82f, 10f, 78f, 14f, thin); line(50f, 4f, 50f, 9f, thin)
+      }
+      "scoreboard" -> {
+        rect(8f, 14f, 84f, 54f, 5f, f = fill); line(8f, 28f, 92f, 28f, thin)
+        for (k in 0..2) circle(18f + k * 6f, 21f, 1.4f, thin)
+        rect(16f, 36f, 32f, 8f, 2f, thin, color.copy(alpha = 0.25f)); rect(16f, 50f, 24f, 8f, 2f, thin, color.copy(alpha = 0.25f))
+        for ((x, y) in listOf(58f to 34f, 72f to 34f, 58f to 48f, 72f to 48f)) rect(x, y, 10f, 12f, 1.5f, thin)
+        line(30f, 68f, 26f, 92f); line(70f, 68f, 74f, 92f); line(16f, 92f, 84f, 92f)
+      }
+      "stadium" -> {
+        ink(curve(6f, 60f, 50f, 26f, 94f, 60f).apply { lineTo(M(86f, 70f).x, M(86f, 70f).y)
+          quadraticTo(M(50f, 44f).x, M(50f, 44f).y, M(14f, 70f).x, M(14f, 70f).y); close() })
+        drawPath(curve(20f, 76f, 50f, 56f, 80f, 76f), color, style = thin)
+        for (k in 0..6) { val x = 17f + k * 11f; val t = 1f - kotlin.math.abs(x - 50f) / 44f; line(x, 60f - 17f * t, x, 70f - 13f * t, thin) }
+        if (fill != null) drawOval(fill.copy(alpha = 0.6f), M(24f, 76f), Size(52f * u, 16f * u))
+        drawOval(color, M(24f, 76f), Size(52f * u, 16f * u), style = st)
+        line(50f, 76f, 50f, 92f, thin)
+        line(90f, 56f, 90f, 12f); rect(83f, 6f, 14f, 8f, 1.5f, f = fill)
+        line(2f, 94f, 98f, 94f)
+      }
+      "chat" -> {
+        val b1 = androidx.compose.ui.graphics.Path().apply {
+          addRoundRect(androidx.compose.ui.geometry.RoundRect(M(6f, 14f).x, M(6f, 14f).y, M(62f, 52f).x, M(62f, 52f).y, androidx.compose.ui.geometry.CornerRadius(9f * u)))
+        }
+        ink(b1); ink(poly(18f, 51f, 14f, 64f, 30f, 51f))
+        for (k in 0..2) circle(22f + k * 12f, 33f, 2.6f, thin, color)
+        val b2 = androidx.compose.ui.graphics.Path().apply {
+          addRoundRect(androidx.compose.ui.geometry.RoundRect(M(38f, 50f).x, M(38f, 50f).y, M(92f, 82f).x, M(92f, 82f).y, androidx.compose.ui.geometry.CornerRadius(9f * u)))
+        }
+        drawPath(b2, color, style = st); drawPath(poly(78f, 81f, 86f, 92f, 70f, 81f, close = false), color, style = st)
+        line(48f, 62f, 80f, 62f, thin); line(48f, 70f, 72f, 70f, thin)
+        circle(82f, 22f, 9f, f = fill); line(78.5f, 32f, 85.5f, 32f); line(79.5f, 36f, 84.5f, 36f)
+        line(82f, 4f, 82f, 8f, thin); line(95f, 22f, 98f, 22f, thin); line(92f, 12f, 94.5f, 9.5f, thin); line(70f, 12f, 67.5f, 9.5f, thin)
+      }
+      "squad" -> {
+        for ((x, y, r) in listOf(Triple(22f, 38f, 9f), Triple(78f, 38f, 9f), Triple(50f, 30f, 11f))) {
+          val body = androidx.compose.ui.graphics.Path().apply {
+            moveTo(M(x - r * 2f, y + r * 4.6f).x, M(x - r * 2f, y + r * 4.6f).y)
+            quadraticTo(M(x - r * 2f, y + r * 1.4f).x, M(x - r * 2f, y + r * 1.4f).y, M(x, y + r * 1.4f).x, M(x, y + r * 1.4f).y)
+            quadraticTo(M(x + r * 2f, y + r * 1.4f).x, M(x + r * 2f, y + r * 1.4f).y, M(x + r * 2f, y + r * 4.6f).x, M(x + r * 2f, y + r * 4.6f).y)
+            close()
+          }
+          // Back players first so the captain overlaps them.
+          ink(body, f = if (x == 50f) fill else fill?.copy(alpha = 0.55f))
+          circle(x, y, r, f = if (x == 50f) fill else fill?.copy(alpha = 0.55f))
+          if (x == 50f) { line(44f, 56f, 56f, 56f, thin); line(50f, 50f, 50f, 62f, thin) }
+        }
+        line(2f, 94f, 98f, 94f)
+      }
+      "gear" -> {
+        val bat = poly(31f, 10f, 37f, 10f, 37f, 32f, 43f, 37f, 43f, 86f, 34f, 94f, 25f, 86f, 25f, 37f, 31f, 32f)
+        ink(bat, f = fill?.copy(alpha = 0.55f))
+        rect(30f, 10f, 8f, 20f, 2f, thin, fill)
+        for (k in 0..3) line(30f, 14f + k * 4.5f, 38f, 14f + k * 4.5f, thin)
+        circle(70f, 78f, 15f, f = fill)
+        drawPath(curve(55.4f, 75f, 70f, 80f, 84.6f, 75f), color, style = thin)
+        drawPath(curve(55.4f, 81f, 70f, 86f, 84.6f, 81f), color, style = thin)
+        for (k in 0..4) { val x = 60f + k * 5f; val y = 77.6f + 2.2f * (1f - kotlin.math.abs(x - 70f) / 14f); line(x, y, x, y + 3f, thin) }
+        // stumps behind
+        for (x in listOf(58f, 64f, 70f)) line(x, 30f, x, 62f, thin); line(56f, 30f, 72f, 30f, thin)
+        line(2f, 94f, 98f, 94f)
+      }
+    }
+  }
+}
+
+/** Faint net lines on a card's picture area, the way a court is marked behind the art. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawNetLines(color: Color) {
+  val step = 18.dp.toPx()
+  var x = -size.height
+  while (x < size.width) {
+    drawLine(color, androidx.compose.ui.geometry.Offset(x, size.height), androidx.compose.ui.geometry.Offset(x + size.height, 0f), 1.dp.toPx())
+    x += step
+  }
+}
+
+/**
+ * A green panel holding a 2x2 grid: a drawn floodlit ground with the panel's line on it, then
+ * three white tiles — a title in caps, one plain line, and a small drawing of what it opens.
+ */
+@Composable
+private fun PulseTilePanel(
+  color: String?, heroImage: String?, heroText: String, tiles: List<PulseTile>,
+  @Suppress("UNUSED_PARAMETER") fallbackPhoto: String?, onTile: (PulseTile) -> Unit,
+) {
+  val panel = runCatching { Color(android.graphics.Color.parseColor(color ?: "")) }.getOrDefault(PulseGreen)
+  val cellShape = RoundedCornerShape(14.dp)
+  Column(
+    Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(panel).padding(12.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    val cells: List<PulseTile?> = listOf(null) + tiles
+    cells.chunked(2).forEach { row ->
+      Row(Modifier.fillMaxWidth().height(122.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        row.forEach { tile ->
+          if (tile == null) {
+            Box(Modifier.weight(1f).fillMaxHeight().clip(cellShape).border(1.dp, Color.White.copy(alpha = 0.18f), cellShape)) {
+              if (!heroImage.isNullOrBlank()) {
+                AsyncImage(model = heroImage, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.6f))))
+              } else {
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF0B7A43), Color(0xFF0A6B3B)))))
+                PulseLineArt("court", Color.White, Modifier.fillMaxWidth().fillMaxHeight(0.78f).padding(horizontal = 4.dp).offset(y = 2.dp),
+                  weight = 1.6f, fill = Color(0xFFB9F05A).copy(alpha = 0.28f))
+              }
+              Text(
+                heroText, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 21.sp,
+                letterSpacing = (-0.3).sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 10.dp, vertical = 8.dp),
+              )
+            }
+          } else {
+            Box(Modifier.weight(1f).fillMaxHeight().clip(cellShape).background(Color.White).clickable { onTile(tile) }) {
+              Box(Modifier.align(Alignment.BottomEnd).offset(x = 22.dp, y = 22.dp).size(96.dp).background(Color(0xFFE3F4EA), CircleShape))
+              PulseLineArt(tile.art(), PulseGreen, Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 6.dp).size(58.dp),
+                weight = 1.7f, fill = Color(0xFFC9EBD7))
+              Column(Modifier.fillMaxSize().padding(14.dp)) {
+                Text(tile.title.uppercase(), color = PulseGreenInk, fontSize = 14.5.sp, fontWeight = FontWeight.ExtraBold,
+                  lineHeight = 17.sp, letterSpacing = 0.3.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (tile.subtitle.isNotBlank()) Text(tile.subtitle, color = Color(0xFF52606D), fontSize = 12.sp,
+                  lineHeight = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.padding(top = 6.dp, end = 56.dp))
+              }
+            }
+          }
+        }
+        if (row.size == 1) Spacer(Modifier.weight(1f))
+      }
+    }
+  }
+}
+
+/**
+ * Swipeable promo cards in green and white: the line in white, a white line drawing of what
+ * the card opens over faint net lines (or the card's own photo from /control), and the button
+ * as a darker strip along the bottom.
+ */
+@Composable
+private fun PulsePromoCards(cards: List<PulseTile>, @Suppress("UNUSED_PARAMETER") photos: List<String>, onCard: (PulseTile) -> Unit) {
+  androidx.compose.foundation.lazy.LazyRow(
+    contentPadding = PaddingValues(horizontal = 16.dp),
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    items(cards.size) { i ->
+      val card = cards[i]
+      Column(
+        Modifier.width(206.dp).height(252.dp).clip(RoundedCornerShape(16.dp)).background(PulseGreen).clickable { onCard(card) },
+      ) {
+        Text(
+          card.title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 22.sp,
+          letterSpacing = (-0.3).sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 2.dp),
+        )
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+          if (card.image.isNotBlank()) {
+            AsyncImage(model = card.image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+          } else {
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+              drawNetLines(Color.White.copy(alpha = 0.06f))
+              // A court edge sweeping in from the corner, as on a printed match poster.
+              drawLine(Color.White.copy(alpha = 0.22f), androidx.compose.ui.geometry.Offset(0f, size.height * 0.30f),
+                androidx.compose.ui.geometry.Offset(size.width, size.height * 0.86f), 3.dp.toPx())
+            }
+            PulseLineArt(card.art(), Color.White, Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.96f).padding(horizontal = 18.dp),
+              weight = 2f, fill = Color(0xFFB9F05A).copy(alpha = 0.9f))
+          }
+        }
+        Text(
+          card.cta.ifBlank { "Open" }, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold,
+          textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.fillMaxWidth().background(PulseGreenInk).padding(vertical = 12.dp, horizontal = 10.dp),
+        )
+      }
+    }
+  }
+}
+
+/** A venue photo, from the venue's own listing. */
+@Composable
+private fun VenuePhoto(ground: VenueItem, modifier: Modifier = Modifier) {
+  AsyncImage(
+    model = com.haraan.app.data.ApiConfig.mediaUrl(ground.imageUrl) ?: ground.imageUrl,
+    contentDescription = ground.title, contentScale = ContentScale.Crop, modifier = modifier,
+  )
+}
+
+/** Whose ground this is ("S3 Sports, Tirupati"), small, over the photo. */
+@Composable
+private fun PhotoCredit(ground: VenueItem, modifier: Modifier = Modifier) {
+  Text(
+    ground.title,
+    color = Color.White.copy(alpha = 0.9f), fontSize = 10.sp,
+    maxLines = 1, overflow = TextOverflow.Ellipsis,
+    modifier = modifier.background(Color.Black.copy(alpha = 0.4f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+  )
+}
+
+/** Invite 1: a real ground near the player, full bleed; the line low on the left. */
+@Composable
+private fun PulseGroundSlide(ground: VenueItem, onOpen: () -> Unit) {
+  Box(Modifier.fillMaxSize().background(Color(0xFF1B2430)).clickable(onClick = onOpen)) {
+    VenuePhoto(ground, Modifier.fillMaxSize())
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.3f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.8f))))
+    PhotoCredit(ground, Modifier.align(Alignment.TopEnd).padding(10.dp))
+    Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.Bottom) {
+      Column(Modifier.weight(1f)) {
+        Text("Got a game this week?", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.3).sp)
+        Text("Start the match on Haraan. Friends join with the code.", color = Color.White.copy(alpha = 0.88f),
+          fontSize = 12.5.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 3.dp))
+      }
+      Spacer(Modifier.width(12.dp))
+      Text(
+        "Start a match", color = Color(0xFF111111), fontSize = 13.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier.background(Color.White, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 9.dp),
+      )
+    }
+  }
+}
+
+/** Invite 2: white panel with the WhatsApp key on the left, another nearby ground on the right. */
+@Composable
+private fun PulseWhatsAppSlide(ground: VenueItem?, onOpen: () -> Unit) {
+  Row(Modifier.fillMaxSize().background(Color.White).clickable(onClick = onOpen)) {
+    Column(Modifier.weight(1f).fillMaxHeight().padding(16.dp), verticalArrangement = Arrangement.Center) {
+      Text("Playing with friends?", color = Color(0xFF111B21), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.3).sp, lineHeight = 23.sp)
+      Text("Get them on Haraan — scores and stats for the whole team.", color = Color(0xFF54656F),
+        fontSize = 12.5.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 4.dp))
+      Row(
+        Modifier.padding(top = 12.dp).background(Color(0xFF25D366), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Image(painterResource(id = com.haraan.app.R.drawable.ic_whatsapp_mark), contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(7.dp))
+        Text("Invite on WhatsApp", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+      }
+    }
+    if (ground != null) {
+      Box(Modifier.weight(0.85f).fillMaxHeight()) {
+        VenuePhoto(ground, Modifier.fillMaxSize())
+        PhotoCredit(ground, Modifier.align(Alignment.BottomEnd).padding(8.dp))
+      }
+    }
+  }
+}
+
+/** Store 1: Amazon navy on the left with the product's own name, its photo on white on the right. */
+@Composable
+private fun PulseStoreHeroSlide(product: PulseStorePick, onOpen: () -> Unit) {
+  Row(Modifier.fillMaxSize().background(Color.White).clickable(onClick = onOpen)) {
+    Column(
+      Modifier.weight(1.1f).fillMaxHeight().background(Color(0xFF232F3E)).padding(16.dp),
+      verticalArrangement = Arrangement.Center,
+    ) {
+      Text("${sportDisplayName(product.sport)} · Haraan Store", color = Color(0xFFFF9900), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+      Text(product.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, lineHeight = 22.sp,
+        maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
+      Row(
+        Modifier.padding(top = 12.dp).background(Color(0xFFFFD814), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text("See it on ", color = Color(0xFF0F1111), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Image(painterResource(id = com.haraan.app.R.drawable.ic_amazon_mark), contentDescription = "Amazon", modifier = Modifier.size(14.dp))
+        Text(" amazon.in", color = Color(0xFF0F1111), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+      }
+    }
+    AsyncImage(model = product.image, contentDescription = product.title, contentScale = ContentScale.Fit,
+      modifier = Modifier.weight(1f).fillMaxHeight().padding(12.dp))
+  }
+}
+
+/**
+ * The Pulse spotlight: full-width photo banners that move on by themselves every few
+ * seconds, the next one peeking in at the right edge, page marks underneath. Pauses while
+ * the finger is on it. Draws nothing when there is nothing real to show.
+ */
+@Composable
+private fun PulseSpotlight(spots: List<PulseSpot>) {
+  if (spots.isEmpty()) return
+  val n = spots.size
+  val pageCount = if (n > 1) 10_000 else 1
+  val pager = rememberPagerState(initialPage = if (n > 1) 5_000 - 5_000 % n else 0) { pageCount }
+  val dragged by pager.interactionSource.collectIsDraggedAsState()
+  if (n > 1) {
+    LaunchedEffect(pager.settledPage, dragged) {
+      if (dragged) return@LaunchedEffect
+      delay(4_000)
+      pager.animateScrollToPage(pager.currentPage + 1, animationSpec = tween(600, easing = FastOutSlowInEasing))
+    }
+  }
+  val shape = RoundedCornerShape(20.dp)
+  Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+    HorizontalPager(
+      state = pager,
+      contentPadding = PaddingValues(start = 16.dp, end = if (n > 1) 36.dp else 16.dp),
+      pageSpacing = 10.dp,
+      modifier = Modifier.fillMaxWidth().height(212.dp),
+    ) { page ->
+      val spot = spots[page % n]
+      if (spot.custom != null) {
+        Box(Modifier.fillMaxSize().clip(shape)) { spot.custom.invoke() }
+      } else
+      Box(
+        Modifier
+          .fillMaxSize()
+          .clip(shape)
+          .background(Color(0xFF0B6B3C))
+          .clickable(onClick = spot.onClick)
+      ) {
+        AsyncImage(
+          model = spot.image,
+          contentDescription = spot.title,
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize(),
+        )
+        // Ink rising from the bottom so the words read over any photo.
+        Box(
+          Modifier.fillMaxSize().background(
+            Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.10f), 0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.80f))
+          )
+        )
+        if (spot.kicker.isNotBlank()) {
+          Text(
+            text = spot.kicker.uppercase(),
+            color = Color.White,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+              .align(Alignment.TopStart)
+              .padding(12.dp)
+              .background(Color.Black.copy(alpha = 0.42f), RoundedCornerShape(6.dp))
+              .padding(horizontal = 8.dp, vertical = 4.dp),
+          )
+        }
+        Row(
+          modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 16.dp, end = 14.dp, bottom = 14.dp),
+          verticalAlignment = Alignment.Bottom,
+        ) {
+          Column(Modifier.weight(1f)) {
+            Text(
+              text = spot.title,
+              color = Color.White,
+              fontSize = 20.sp,
+              fontWeight = FontWeight.ExtraBold,
+              lineHeight = 24.sp,
+              letterSpacing = (-0.3).sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            if (!spot.subtitle.isNullOrBlank()) {
+              Text(
+                text = spot.subtitle,
+                color = Color.White.copy(alpha = 0.86f),
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp),
+              )
+            }
+          }
+          Spacer(Modifier.width(10.dp))
+          Box(
+            Modifier.size(38.dp).background(Color.White, CircleShape),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = PulseGreen, modifier = Modifier.size(18.dp))
+          }
+        }
+      }
+    }
+    if (n > 1) {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+        horizontalArrangement = Arrangement.Center,
+      ) {
+        val current = pager.currentPage % n
+        repeat(n) { i ->
+          val w by animateDpAsState(if (i == current) 18.dp else 6.dp, tween(280), label = "spotDot")
+          Box(
+            Modifier
+              .padding(horizontal = 2.5.dp)
+              .size(width = w, height = 6.dp)
+              .clip(CircleShape)
+              .background(if (i == current) PulseGreen else Color(0xFFCBD5E1))
+          )
+        }
+      }
+    }
+  }
+}
+
 private const val PULSE_BANNER_HEIGHT = 84
 
 /**
@@ -4423,6 +5185,72 @@ private fun GameHubSegmentedSwitch(
   }
 }
 
+/** Pulse's venue card: a big real photo, then name, place, rating with its count, price. */
+@Composable
+private fun PulseGroundCard(venue: VenueItem, onClick: () -> Unit) {
+  val ink = Color(0xFF111827)
+  val grey = Color(0xFF6B7280)
+  Column(Modifier.fillMaxWidth().clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { onClick() }) {
+    AsyncImage(
+      model = venue.imageUrl, contentDescription = venue.title, contentScale = ContentScale.Crop,
+      modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(14.dp)).background(Color(0xFFE5E7EB)),
+    )
+    Spacer(Modifier.height(10.dp))
+    Row(verticalAlignment = Alignment.Top) {
+      Column(Modifier.weight(1f)) {
+        Text(venue.title, color = ink, fontSize = 16.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(2.dp))
+        val place = listOf(venue.location, venue.distance).filter { it.isNotBlank() }.joinToString(" · ")
+        if (place.isNotBlank()) Text(place, color = grey, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val sports = venue.sports.ifEmpty { listOf(venue.category) }.filter { it.isNotBlank() }
+          .joinToString(", ") { it.replaceFirstChar { c -> c.uppercase() } }
+        if (sports.isNotBlank()) Text(sports, color = grey, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
+      val r = venue.rating.toFloatOrNull()
+      if (r != null && r > 0f) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp, top = 2.dp)) {
+          Text("★", color = ink, fontSize = 13.sp)
+          Text(" ${venue.rating}", color = ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+          if (venue.ratingsCount > 0) Text(" (${venue.ratingsCount})", color = grey, fontSize = 13.sp)
+        }
+      }
+    }
+    Spacer(Modifier.height(4.dp))
+    if (venue.bookable && venue.price > 0) {
+      Text(
+        buildAnnotatedString {
+          withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = ink)) { append("₹${venue.price}") }
+          withStyle(SpanStyle(color = grey)) { append(" an hour · Book on Haraan") }
+        },
+        fontSize = 14.sp,
+      )
+    } else {
+      Text("Book at the ground", color = grey, fontSize = 14.sp)
+    }
+  }
+}
+
+/** One plain row into the Store: the Amazon mark, a line, a chevron. */
+@Composable
+private fun PulseStoreRow(onOpen: () -> Unit) {
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+      .clip(RoundedCornerShape(12.dp)).border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(12.dp))
+      .background(Color.White).clickable { onOpen() }.padding(horizontal = 14.dp, vertical = 13.dp),
+  ) {
+    Column(Modifier.weight(1f)) {
+      Text("Gear for your next game", color = Color(0xFF111827), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Bats, balls, shoes · buy on ", color = Color(0xFF6B7280), fontSize = 13.sp)
+        Image(painterResource(id = com.haraan.app.R.drawable.ic_amazon_mark), contentDescription = "Amazon", modifier = Modifier.size(13.dp))
+        Text(" amazon.in", color = Color(0xFF111827), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+      }
+    }
+    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Color(0xFF9CA3AF))
+  }
+}
+
 @Composable
 private fun PopularArenaCard(
   venue: VenueItem,
@@ -4503,6 +5331,8 @@ private fun PopularArenaCard(
           Text(text = "★", color = HaraanColors.RatingGold, fontSize = 11.sp)
           Spacer(modifier = Modifier.width(3.dp))
           Text(text = venue.rating, color = HaraanColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+          // How many rated it, so a perfect score from two players doesn't pass as a verdict.
+          if (venue.ratingsCount > 0) Text(text = " (${venue.ratingsCount})", color = HaraanColors.TextSecondary, fontSize = 11.sp)
         }
       }
     }
@@ -4616,85 +5446,74 @@ private fun PopularArenaCard(
   }
 }
 
+private val PulseSportKeys = listOf(
+  "cricket", "football", "badminton", "pickleball", "basketball", "volleyball", "tennis", "table_tennis", "kabaddi",
+)
+
 /**
- * Pulse sport tabs: one white segmented bar that scrolls sideways. Each sport is a green
- * icon + dark name; the selected one becomes a green pill with white ink (it grows in), and
- * the bar scrolls so the chosen sport stays in view.
+ * Pulse sport tabs: plain words on the page with a hairline under the row, the chosen sport
+ * in ink with a short green rule under it — a listings filter bar, not a row of pills.
+ * Only sports a nearby venue offers are listed ([offered]; null = all, while loading).
+ * The selected sport always stays, so a filter can't vanish from under the user.
  */
 @Composable
-private fun PulseSportTabs(selected: String, onSelected: (String) -> Unit) {
-  data class Tab(val key: String, val label: String, val icon: ImageVector)
-  val tabs = listOf(
-    Tab("All", "All", Icons.Filled.Apps),
-    Tab("cricket", "Cricket", Icons.Filled.SportsCricket),
-    Tab("football", "Football", Icons.Filled.SportsFootball),
-    Tab("badminton", "Badminton", Icons.Filled.SportsTennis),
-    Tab("basketball", "Basketball", Icons.Filled.SportsBasketball),
-    Tab("volleyball", "Volleyball", Icons.Filled.SportsVolleyball),
-    Tab("tennis", "Tennis", Icons.Filled.SportsTennis),
-    Tab("table_tennis", "Table tennis", Icons.Filled.SportsTennis),
-    Tab("kabaddi", "Kabaddi", Icons.Filled.SportsKabaddi),
-  )
-  // Green & white: a white track with dark labels, the selected sport a green pill with white ink.
-  val black = PulseGreen
-  val pill = RoundedCornerShape(50)
+private fun PulseSportTabs(selected: String, onSelected: (String) -> Unit, offered: Set<String>?) {
+  val keys = listOf("All") + PulseSportKeys.filter { offered == null || it in offered || it == selected }
   val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-  val selectedIndex = tabs.indexOfFirst { it.key == selected }.coerceAtLeast(0)
-  // Keep the chosen sport in view, with its left neighbour peeking so the row reads as
-  // scrollable.
+  val selectedIndex = keys.indexOf(selected).coerceAtLeast(0)
+  // Keep the chosen sport in view, its left neighbour peeking so the row reads as scrollable.
   LaunchedEffect(selectedIndex) {
     listState.animateScrollToItem((selectedIndex - 1).coerceAtLeast(0))
   }
-
-  androidx.compose.foundation.lazy.LazyRow(
-    state = listState,
-    modifier = Modifier
-      .padding(horizontal = 16.dp)
-      .fillMaxWidth()
-      .clip(pill)
-      .background(Color.White)
-      .border(1.dp, Color(0xFFE2E8F0), pill),
-    contentPadding = PaddingValues(4.dp),
-    horizontalArrangement = Arrangement.spacedBy(2.dp),
-  ) {
-    items(tabs.size) { i ->
-      val t = tabs[i]
-      val on = t.key == selected
-      val lift by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.75f, stiffness = 420f), label = "sportTabLift")
-      val ink by animateColorAsState(if (on) Color.White else Color(0xFF1F2937), tween(180), label = "sportTabInk")
-      val iconInk by animateColorAsState(if (on) Color.White else PulseGreen, tween(180), label = "sportTabIconInk")
-      Box(
-        modifier = Modifier
-          .height(40.dp)
-          .clip(pill)
-          .clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null,
-          ) { onSelected(t.key) },
-        contentAlignment = Alignment.Center,
-      ) {
-        // The white pill grows in under the selected sport.
-        if (lift > 0.01f) {
+  Box(Modifier.fillMaxWidth()) {
+    // The hairline the tabs stand on, edge to edge.
+    Box(
+      Modifier
+        .align(Alignment.BottomStart)
+        .fillMaxWidth()
+        .height(1.dp)
+        .background(Color(0xFFE5E7EB))
+    )
+    androidx.compose.foundation.lazy.LazyRow(
+      state = listState,
+      modifier = Modifier.fillMaxWidth(),
+      contentPadding = PaddingValues(horizontal = 16.dp),
+      horizontalArrangement = Arrangement.spacedBy(22.dp),
+    ) {
+      items(keys.size) { i ->
+        val key = keys[i]
+        val on = key == selected
+        val rule by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = 500f), label = "sportTabRule")
+        val ink by animateColorAsState(if (on) Color(0xFF0F172A) else Color(0xFF6B7280), tween(160), label = "sportTabInk")
+        // Column at the word's own width (LazyRow items get no max width, so the rule
+        // can't fill a parent there — it takes the width of the word instead).
+        Column(
+          modifier = Modifier
+            .height(42.dp)
+            .width(androidx.compose.foundation.layout.IntrinsicSize.Max)
+            .clickable(
+              interactionSource = remember { MutableInteractionSource() },
+              indication = null,
+            ) { onSelected(key) },
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.Bottom,
+        ) {
+          Text(
+            text = if (key == "All") "All sports" else sportDisplayName(key),
+            color = ink,
+            fontSize = 14.5.sp,
+            fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+            letterSpacing = (-0.1).sp,
+            maxLines = 1,
+            modifier = Modifier.padding(bottom = 10.dp),
+          )
+          // The rule grows out from the centre under the chosen word, sitting on the hairline.
           Box(
             Modifier
-              .matchParentSize()
-              .graphicsLayer { alpha = lift; scaleX = 0.88f + 0.12f * lift; scaleY = 0.88f + 0.12f * lift }
-              .shadow((4f * lift).dp, pill, ambientColor = black.copy(alpha = 0.12f), spotColor = black.copy(alpha = 0.28f))
-              .background(black, pill)
-          )
-        }
-        Row(
-          modifier = Modifier.padding(horizontal = 14.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Icon(t.icon, contentDescription = null, tint = iconInk, modifier = Modifier.size(17.dp))
-          Spacer(Modifier.width(6.dp))
-          Text(
-            text = t.label,
-            color = ink,
-            fontSize = 13.5.sp,
-            fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold,
-            maxLines = 1,
+              .fillMaxWidth()
+              .graphicsLayer { scaleX = rule; alpha = rule }
+              .height(2.5.dp)
+              .background(PulseGreen, RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
           )
         }
       }
@@ -4739,19 +5558,16 @@ private fun VenueActionKey(primary: Boolean, label: String, modifier: Modifier =
   }
 }
 
-/** "Not bookable online" as a soft amber pill — a status, not an error. */
+/** A listed (not online-bookable) venue, said plainly where the price would be. */
 @Composable
 private fun NotBookablePill(modifier: Modifier = Modifier) {
   Text(
-    text = "Not bookable online",
-    color = Color(0xFF52525B),
-    fontSize = 11.5.sp,
-    fontWeight = FontWeight.SemiBold,
+    text = "Book at the ground",
+    color = Color(0xFF64748B),
+    fontSize = 12.5.sp,
+    fontWeight = FontWeight.Medium,
     maxLines = 1,
-    modifier = modifier
-      .background(Color(0xFFF4F4F5), RoundedCornerShape(50))
-      .border(1.dp, Color(0xFFE4E4E7), RoundedCornerShape(50))
-      .padding(horizontal = 9.dp, vertical = 3.dp),
+    modifier = modifier,
   )
 }
 
@@ -4833,6 +5649,8 @@ private data class VenueItem(
   val bookable: Boolean = true,
   // The city it is filed under (blank on older servers).
   val city: String = "",
+  // How many players rated it (0 = unknown / older server).
+  val ratingsCount: Int = 0,
 ) {
   /** Same rule as the website (Venue::isInCity): its city, or its area naming the city. */
   fun isInCity(name: String): Boolean =
@@ -5861,6 +6679,15 @@ private fun CrexMatchesScreen(
       if (elapsed < 900) kotlinx.coroutines.delay(900 - elapsed)
       boardRefreshFailed = !ok
       boardRefreshing = false
+    }
+  }
+
+  // "Host a tournament" from a Pulse tile: the same gated path as the Tournaments tab button.
+  val tournamentRequested by com.haraan.app.ui.matches.ActionBoardNav.tournamentRequested.collectAsState()
+  LaunchedEffect(tournamentRequested) {
+    if (tournamentRequested) {
+      com.haraan.app.ui.matches.ActionBoardNav.consumeTournament()
+      requireRankedAccess { createTournamentSport = "" }
     }
   }
 

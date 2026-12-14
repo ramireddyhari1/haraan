@@ -34,6 +34,8 @@ data class VenueApiItem(
     val longitude: Double? = null,
     /** The city the venue is filed under (blank on older servers). */
     val city: String = "",
+    /** How many players rated it — shown next to the rating so a 5.0 from two people reads honestly. */
+    val ratingsCount: Int = 0,
 )
 
 /** One bookable slot template for a venue (GET /api/venues/{id} → slots). */
@@ -252,6 +254,7 @@ class VenueRepository {
                 latitude = if (o.isNull("latitude")) null else o.optDouble("latitude").takeIf { !it.isNaN() },
                 longitude = if (o.isNull("longitude")) null else o.optDouble("longitude").takeIf { !it.isNaN() },
                 city = o.optString("city").takeIf { it != "null" }.orEmpty(),
+                ratingsCount = o.optInt("ratings_count", 0),
             )
         }
     }
