@@ -218,13 +218,18 @@ private fun BattingScore(
     overs: String,
     stats: List<Pair<String, String>>,
     batting: Boolean = true,
+    /** The side's full name ("Seethapuram"); the code is still used for the crest. */
+    fullName: String = "",
 ) {
     val code = teamShortCode(name)
     Column(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             HeroCrest(code, Modifier.size(26.dp), iconRef = logo)
             Spacer(Modifier.width(8.dp))
-            Text(code, color = HeroInk, fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp)
+            Text(
+                fullName.ifBlank { code }, color = HeroInk, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+            )
             // Once the match is over nobody is batting — the line just names the side.
             if (batting) Text("  ·  batting", color = HeroInk.copy(alpha = 0.6f), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
         }
@@ -357,13 +362,16 @@ private data class FinishedRow(
 
 /** The fielding side on one quiet line: crest, code, and its score or "Yet to bat". */
 @Composable
-private fun FieldingLine(name: String, logo: String, score: String) {
+private fun FieldingLine(name: String, logo: String, score: String, fullName: String = "") {
     val code = teamShortCode(name)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         HeroCrest(code, Modifier.size(20.dp), iconRef = logo)
         Spacer(Modifier.width(8.dp))
-        Text(code, color = HeroInk.copy(alpha = 0.82f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp)
-        Spacer(Modifier.weight(1f))
+        Text(
+            fullName.ifBlank { code }, color = HeroInk.copy(alpha = 0.82f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(10.dp))
         Text(
             score.ifBlank { "Yet to bat" },
             color = HeroInk.copy(alpha = if (score.isBlank()) 0.6f else 0.85f),
@@ -783,6 +791,7 @@ fun LiveScoreCard(state: MatchUiState, modifier: Modifier = Modifier) {
                         overs = battingOvers,
                         stats = stats,
                         batting = state.isLive,
+                        fullName = if (battingIsTeam2) state.team2FullName else state.team1FullName,
                     )
                     if (state.isLive) HeroLastBall(state = state)
                 }
@@ -795,6 +804,7 @@ fun LiveScoreCard(state: MatchUiState, modifier: Modifier = Modifier) {
                     name = if (battingIsTeam2) state.team1 else state.team2,
                     logo = if (battingIsTeam2) state.team1Logo else state.team2Logo,
                     score = fieldingScore,
+                    fullName = if (battingIsTeam2) state.team1FullName else state.team2FullName,
                 )
 
                 if (state.isLive) {
