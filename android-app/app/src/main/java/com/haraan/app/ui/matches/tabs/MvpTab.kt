@@ -179,7 +179,7 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
         // ── Milestones: career marks crossed and the day's feats ──
         val milestones = state.milestones.orEmpty()
         if (!state.isLive && milestones.isNotEmpty()) {
-            item(key = "milestones-label") { SectionLabel("MILESTONES") }
+            item(key = "milestones-label") { SectionLabel("Milestones") }
             item(key = "milestones") {
                 MilestonesRow(
                     state = state,
@@ -194,7 +194,7 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
         }
 
         item(key = "heroes-label") {
-            SectionLabel(if (state.isLive) "LEADING THE MATCH" else "HEROES OF THE MATCH")
+            SectionLabel(if (state.isLive) "Leading the match" else "Heroes of the match")
         }
         fun congratulate(award: String, p: MvpPlayer) {
             if (p.canBeMessaged()) congratulating = AwardShare(award, p) else sharing = AwardShare(award, p)
@@ -251,7 +251,7 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
 
         // ── Fan vote: the viewers' own Player of the match, next to the official pick ──
         if (!state.isLive && state.fanVote != null) {
-            item(key = "fan-vote-label") { SectionLabel("FAN VOTE") }
+            item(key = "fan-vote-label") { SectionLabel("Fan vote") }
             item(key = "fan-vote") { FanVoteCard(state = state, matchId = matchId, officialPotm = potm) }
         }
 
@@ -259,7 +259,7 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
         val named = setOfNotNull(potm.name, bestBat?.name, bestBowl?.name, warrior?.name)
         val rest = players.filter { it.name !in named }
         if (rest.isNotEmpty()) {
-            item(key = "star-label") { SectionLabel("STAR PERFORMANCES") }
+            item(key = "star-label") { SectionLabel("Star performances") }
             items(rest.chunked(2), key = { it.first().name }) { pair ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -277,7 +277,7 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
 
         // ── Badges unlocked with this match ──
         if (!state.isLive && badges.isNotEmpty()) {
-            item(key = "badges-label") { SectionLabel("BADGES UNLOCKED") }
+            item(key = "badges-label") { SectionLabel("Badges unlocked") }
             item(key = "badges") { BadgesUnlockedRow(badges) { celebrating = it } }
         }
 
@@ -417,11 +417,11 @@ private fun contributionLine(state: MatchUiState, p: MvpPlayer): String? {
 private fun ChasingPack(state: MatchUiState, players: List<MvpPlayer>, topPoints: Int) {
     Column {
         Text(
-            "THE REST OF THE MATCH",
-            color = CrexColors.TextMuted,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 1.3.sp,
+            "The rest of the match",
+            color = CrexColors.TextPrimary,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.2).sp,
             modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
         )
         Column(
@@ -742,11 +742,11 @@ private enum class Award { BATTER, BOWLER, WARRIOR }
 private fun SectionLabel(text: String) {
     Text(
         text,
-        color = CrexColors.TextMuted,
-        fontSize = 10.sp,
-        fontWeight = FontWeight.ExtraBold,
-        letterSpacing = 1.4.sp,
-        modifier = Modifier.padding(start = 2.dp, top = 2.dp)
+        color = CrexColors.TextPrimary,
+        fontSize = 18.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.2).sp,
+        modifier = Modifier.padding(start = 2.dp, top = 10.dp, bottom = 2.dp)
     )
 }
 
