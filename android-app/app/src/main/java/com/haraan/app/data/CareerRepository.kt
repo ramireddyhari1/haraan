@@ -17,7 +17,17 @@ import java.net.URLEncoder
  */
 
 /** A tag the player's figures earned ("Hard hitter"), with the figures that earned it. */
-data class CareerTag(val key: String, val label: String, val sport: String?, val why: String)
+data class CareerTag(
+  val key: String,
+  val label: String,
+  val sport: String?,
+  val why: String,
+  /** bat, bowl, field, all (all-rounder), attack, defence, any. */
+  val kind: String = "any",
+)
+
+/** Style tags not unlocked yet: [matches] played of the [needed] the admin set (50). */
+data class CareerTagsLocked(val sport: String, val matches: Int, val needed: Int)
 
 /** The next locked badge on one ladder, with the player's real value against it. */
 data class CareerGoal(
@@ -31,7 +41,7 @@ data class CareerGoal(
   val threshold: Int,
 )
 
-data class CareerPath(val tags: List<CareerTag>, val next: List<CareerGoal>)
+data class CareerPath(val tags: List<CareerTag>, val next: List<CareerGoal>, val locked: CareerTagsLocked? = null)
 
 /** Which career tabs the admin has switched on. */
 data class CareerTabs(val trophies: Boolean = true, val badges: Boolean = true)
@@ -95,7 +105,10 @@ fun parseCareerPath(o: JSONObject?): CareerPath? {
   o ?: return null
   return CareerPath(
     tags = o.optJSONArray("tags").mapObjects { t ->
-      CareerTag(t.optString("key"), t.optString("label"), t.str("sport"), t.optString("why"))
+      CareerTag(t.optString("key"), t.optString("label"), t.str("sport"), t.optString("why"), t.optString("kind", "any"))
+    },
+    locked = o.optJSONObject("locked")?.let { l ->
+      CareerTagsLocked(l.optString("sport", "cricket"), l.optInt("matches", 0), l.optInt("needed", 50).coerceAtLeast(1))
     },
     next = o.optJSONArray("next").mapObjects { g ->
       CareerGoal(

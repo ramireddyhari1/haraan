@@ -115,12 +115,24 @@ class CareerBattingService
         // A maiden is decided at the over boundary, never from a total.
         $overCharged = 0;
         $overBowler = '';
+        // Feats only a ball-by-ball replay can see (badges): each bowler's run of wickets
+        // on consecutive deliveries (a hat-trick spans overs, so it is per bowler), each
+        // batter's boundaries in the over being bowled, and the chase - the first
+        // innings' total, this innings' total, and whether the target has been reached.
+        $wicketRun = [];
+        $overBoundaries = [];
+        $firstInningsTotal = null;
+        $inningsTotal = 0;
+        $chaseWon = false;
 
         $ensureBat = function (&$tally, string $id) use ($idName) {
             if ($id !== '' && !isset($tally[$id])) {
                 $tally[$id] = [
                     'name' => $idName[$id] ?? $id,
                     'runs' => 0, 'balls' => 0, 'fours' => 0, 'sixes' => 0, 'out' => false,
+                    // Overs in which this batter hit 4+ boundaries; 1 if they hit the
+                    // runs that won a chase.
+                    'boundary_overs' => 0, 'winning_runs' => 0,
                     // zone index => ['shots','fours','sixes','runs']. Only the balls the
                     // scorer actually placed; a missing zone is left out, never guessed.
                     'zones' => [],
@@ -134,6 +146,8 @@ class CareerBattingService
                     'wickets' => 0, 'balls' => 0, 'runs' => 0, 'maidens' => 0,
                     // Dot balls, wides and no-balls, counted as deliveries (not runs).
                     'dots' => 0, 'wides' => 0, 'noballs' => 0,
+                    // Wickets on three of this bowler's deliveries in a row.
+                    'hattricks' => 0,
                 ];
             }
         };
@@ -162,8 +176,12 @@ class CareerBattingService
             $p = json_decode($act->payload, true) ?: [];
 
             if ($type === 'start') {
+                if ($bat !== null && $innings === []) {
+                    $firstInningsTotal = $inningsTotal; // the innings now ending was the first
+                }
                 $flush();
                 $bat = []; $bowl = []; $field = []; $legal = 0;
+                $wicketRun = []; $overBoundaries = []; $inningsTotal = 0; $chaseWon = false;
                 $strikerId = self::normalizeId($p['striker_id'] ?? null);
                 $nonStrikerId = self::normalizeId($p['non_striker_id'] ?? null);
                 $bowlerId = self::normalizeId($p['bowler_id'] ?? null);
@@ -208,6 +226,7 @@ class CareerBattingService
                 default: continue 2;
             }
             $total = $runsOffBat + $extras;
+            $hitter = $type === 'wide' ? '' : $strikerId; // before any strike change below
 
             // Striker faces every ball except a wide; byes/legbyes add no batting runs.
             if ($strikerId !== '' && isset($bat[$strikerId]) && $type !== 'wide') {
@@ -254,6 +273,33 @@ class CareerBattingService
                 }
                 if ($wicket && CricketRules::bowlerCredited($p)) {
                     $bowl[$bowlerId]['wickets'] += 1;
+                    $wicketRun[$bowlerId] = ($wicketRun[$bowlerId] ?? 0) + 1;
+                    if ($wicketRun[$bowlerId] === 3) {
+                        $bowl[$bowlerId]['hattricks'] += 1;
+                    }
+                } elseif ($isLegal || $wicket) {
+                    // A ball without a wicket of his breaks the run; a wide or no-ball
+                    // doesn't, as in the Laws' hat-trick.
+                    $wicketRun[$bowlerId] = 0;
+                }
+            }
+
+            if ($hitter !== '' && isset($bat[$hitter])) {
+                if ($type === 'runs' && ($runsOffBat === 4 || $runsOffBat === 6)) {
+                    $overBoundaries[$hitter] = ($overBoundaries[$hitter] ?? 0) + 1;
+                    if ($overBoundaries[$hitter] === 4) {
+                        $bat[$hitter]['boundary_overs'] += 1;
+                    }
+                }
+            }
+
+            // The chase: the second innings of a two-innings match is won by the ball that
+            // passes the first innings' total; runs off the bat on it are the winning runs.
+            $inningsTotal += $total;
+            if ($firstInningsTotal !== null && count($innings) === 1 && ! $chaseWon && $inningsTotal > $firstInningsTotal) {
+                $chaseWon = true;
+                if ($runsOffBat > 0 && $hitter !== '' && isset($bat[$hitter])) {
+                    $bat[$hitter]['winning_runs'] = 1;
                 }
             }
 
@@ -300,6 +346,7 @@ class CareerBattingService
                     }
                     $overCharged = 0;
                     $overBowler = '';
+                    $overBoundaries = [];
                     [$strikerId, $nonStrikerId] = [$nonStrikerId, $strikerId];
                 }
             }

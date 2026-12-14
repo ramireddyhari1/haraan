@@ -86,6 +86,22 @@ data class RecentMatch(
   val side: String? = null,
 )
 
+/** A badge pinned (or picked as rarest) for the top of a profile — `badge_showcase`. */
+data class ShowcaseBadge(
+  val key: String,
+  val label: String,
+  val description: String?,
+  val icon: String,
+  val tier: String,
+  /** How many times the feat was done (×N), 0 when the badge isn't counted. */
+  val count: Int,
+  /** True when the player chose these pins; false when they are the rarest by default. */
+  val pinned: Boolean,
+)
+
+/** A live form badge (On Fire, Unstoppable, Player of the Week) — `form_badges`. */
+data class FormBadge(val key: String, val label: String, val icon: String, val tier: String, val detail: String)
+
 data class AchievementDto(
   val key: String,
   val icon: String,
@@ -330,6 +346,10 @@ data class PlayerProfile(
   val profileComplete: Boolean,
   val recentMatches: List<RecentMatch>,
   val achievements: List<AchievementDto> = emptyList(),
+  /** The badges this player shows off at the top of their profile; empty on older servers. */
+  val badgeShowcase: List<ShowcaseBadge> = emptyList(),
+  /** Form badges held right now; empty when none (or on older servers). */
+  val formBadges: List<FormBadge> = emptyList(),
   /** Earned tags + the next milestones. Null when the admin switched the card off. */
   val careerPath: CareerPath? = null,
   val careerTabs: CareerTabs = CareerTabs(),
@@ -740,6 +760,12 @@ class ProfileRepository(
       profileComplete = json.optBoolean("profile_complete", false),
       recentMatches = recent,
       achievements = achievements,
+      badgeShowcase = parseShowcase(json.optJSONArray("badge_showcase")),
+      formBadges = json.optJSONArray("form_badges")?.let { a ->
+        (0 until a.length()).mapNotNull { i -> a.optJSONObject(i) }.map { o ->
+          FormBadge(o.optString("key"), o.optString("label"), o.optString("icon"), o.optString("tier", "gold"), o.optString("detail"))
+        }
+      } ?: emptyList(),
       careerPath = parseCareerPath(json.optJSONObject("career_path")),
       careerTabs = parseCareerTabs(json.optJSONObject("career_tabs")),
       profileViews = json.optIntOrNull("profile_views"),
@@ -891,6 +917,45 @@ class ProfileRepository(
    * Inline edit of just the display name + bio (the profile's Edit button). Returns true on
    * success. Lighter than [saveProfile], which needs the full setup payload.
    */
+  /**
+   * Pin up to three earned badges to the top of the profile (an empty list unpins). Returns
+   * the showcase as the server now shows it, or null when the save failed.
+   */
+  suspend fun setBadgeShowcase(token: String, keys: List<String>): List<ShowcaseBadge>? = withContext(Dispatchers.IO) {
+    val body = JSONObject().put("keys", org.json.JSONArray(keys))
+    val connection = (URL("${baseUrl.trimEnd('/')}/api/players/me/badges/showcase").openConnection() as HttpURLConnection).apply {
+      requestMethod = "PUT"
+      doOutput = true
+      connectTimeout = 15000
+      readTimeout = 15000
+      setRequestProperty("Content-Type", "application/json")
+      setRequestProperty("Accept", "application/json")
+      setRequestProperty("Authorization", "Bearer $token")
+    }
+    try {
+      connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+      if (connection.responseCode !in 200..299) return@withContext null
+      val text = connection.inputStream.bufferedReader().use { it.readText() }
+      parseShowcase(JSONObject(text).optJSONArray("badge_showcase"))
+    } catch (_: Exception) {
+      null
+    } finally {
+      connection.disconnect()
+    }
+  }
+
+  private fun parseShowcase(a: org.json.JSONArray?): List<ShowcaseBadge> =
+    a?.let { arr ->
+      (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i) }.map { o ->
+        ShowcaseBadge(
+          key = o.optString("key"), label = o.optString("label"),
+          description = o.optString("description", null).cleanNull(),
+          icon = o.optString("icon"), tier = o.optString("tier", "bronze"),
+          count = o.optInt("count", 0), pinned = o.optBoolean("pinned", false),
+        )
+      }
+    } ?: emptyList()
+
   suspend fun updateBasics(token: String, name: String, bio: String?): Boolean = withContext(Dispatchers.IO) {
     val body = JSONObject().put("name", name.trim())
     body.put("bio", bio?.trim() ?: "")

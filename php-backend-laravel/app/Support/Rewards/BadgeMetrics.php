@@ -41,7 +41,26 @@ final class BadgeMetrics
         'tackle_points' => 'Tackle points (kabaddi)',
         'points_won' => 'Points won (badminton, table tennis, volleyball, tennis)',
         'aces' => 'Aces (tennis, badminton, table tennis, volleyball)',
+        // Cricket feats: how many times the player did it IN ONE MATCH (innings / spell).
+        'feat_fifty' => 'Innings of 50+ (cricket)',
+        'feat_century' => 'Innings of 100+ (cricket)',
+        'feat_quickfire' => 'Innings of 30+ at a strike rate of 200+ (cricket)',
+        'feat_six_machine' => 'Innings with 5+ sixes (cricket)',
+        'feat_boundary_rush' => 'Overs with 4+ boundaries off the player’s bat (cricket)',
+        'feat_hattrick' => 'Hat-tricks: wickets on 3 of the bowler’s balls in a row (cricket)',
+        'feat_three_for' => 'Spells of 3+ wickets (cricket)',
+        'feat_five_for' => 'Spells of 5+ wickets (cricket)',
+        'feat_maiden' => 'Maiden overs (cricket)',
+        'feat_tight_spell' => 'Spells of 2+ overs at 4 an over or less (cricket)',
+        'feat_safe_hands' => 'Matches with 3+ catches (cricket)',
+        'feat_all_rounder' => 'Matches with 25+ runs and 2+ wickets (cricket)',
+        'feat_finisher' => 'Winning runs hit in a chase (cricket)',
     ];
+
+    /**
+     * The order a badge's tier ranks in — the profile showcase puts the rarest first.
+     */
+    public const TIER_RANK = ['bronze' => 1, 'silver' => 2, 'gold' => 3, 'platinum' => 4, 'legend' => 5];
 
     /**
      * The ladder title on the profile's Badges tab — short, in the player's words.
@@ -54,6 +73,11 @@ final class BadgeMetrics
         'fifties' => 'Fifties', 'hundreds' => 'Hundreds', 'catches' => 'Catches', 'goals' => 'Goals',
         'assists' => 'Assists', 'points' => 'Points', 'raid_points' => 'Raid points',
         'tackle_points' => 'Tackle points', 'points_won' => 'Points won', 'aces' => 'Aces',
+        'feat_fifty' => 'Half-Century', 'feat_century' => 'Century', 'feat_quickfire' => 'Quickfire',
+        'feat_six_machine' => 'Six Machine', 'feat_boundary_rush' => 'Boundary Rush', 'feat_hattrick' => 'Hat-trick',
+        'feat_three_for' => 'Three-for', 'feat_five_for' => 'Five-for', 'feat_maiden' => 'Maiden Master',
+        'feat_tight_spell' => 'Tight Spell', 'feat_safe_hands' => 'Safe Hands', 'feat_all_rounder' => 'All-rounder',
+        'feat_finisher' => 'Finisher',
     ];
 
     /** Metrics read from player_sport_careers, and the sport a badge without one means. */
@@ -63,7 +87,16 @@ final class BadgeMetrics
         'goals' => 'football', 'assists' => 'football',
         'points' => 'basketball', 'raid_points' => 'kabaddi', 'tackle_points' => 'kabaddi',
         'points_won' => 'badminton', 'aces' => 'tennis',
+        'feat_fifty' => 'cricket', 'feat_century' => 'cricket', 'feat_quickfire' => 'cricket', 'feat_six_machine' => 'cricket',
+        'feat_boundary_rush' => 'cricket', 'feat_hattrick' => 'cricket', 'feat_three_for' => 'cricket', 'feat_five_for' => 'cricket',
+        'feat_maiden' => 'cricket', 'feat_tight_spell' => 'cricket', 'feat_safe_hands' => 'cricket', 'feat_all_rounder' => 'cricket',
+        'feat_finisher' => 'cricket',
     ];
+
+    public static function isFeat(string $metric): bool
+    {
+        return str_starts_with($metric, 'feat_');
+    }
 
     public static function exists(string $metric): bool
     {

@@ -125,7 +125,8 @@ final class MatchPlayerStatsCalculator
                 $roster->mergeById($pid, $t['name'] ?? null, function (array $s) use ($t, $inningsNo): array {
                     $bat = $s['batting'] ?? ['innings' => [], 'runs' => 0, 'balls' => 0, 'fours' => 0, 'sixes' => 0, 'outs' => 0, 'zones' => []];
                     $bat['innings'][] = ['no' => $inningsNo + 1, 'runs' => $t['runs'], 'balls' => $t['balls'],
-                        'fours' => $t['fours'], 'sixes' => $t['sixes'], 'out' => (bool) $t['out']];
+                        'fours' => $t['fours'], 'sixes' => $t['sixes'], 'out' => (bool) $t['out'],
+                        'boundary_overs' => (int) ($t['boundary_overs'] ?? 0), 'winning_runs' => (int) ($t['winning_runs'] ?? 0)];
                     $bat['runs'] += $t['runs'];
                     $bat['balls'] += $t['balls'];
                     $bat['fours'] += $t['fours'];
@@ -150,7 +151,8 @@ final class MatchPlayerStatsCalculator
                     $bowl = $s['bowling'] ?? ['innings' => [], 'balls' => 0, 'runs' => 0, 'wickets' => 0, 'maidens' => 0];
                     $bowl['innings'][] = ['no' => $inningsNo + 1, 'balls' => $b['balls'], 'runs' => $b['runs'],
                         'wickets' => $b['wickets'], 'maidens' => $b['maidens'] ?? 0,
-                        'dots' => $b['dots'] ?? 0, 'wides' => $b['wides'] ?? 0, 'noballs' => $b['noballs'] ?? 0];
+                        'dots' => $b['dots'] ?? 0, 'wides' => $b['wides'] ?? 0, 'noballs' => $b['noballs'] ?? 0,
+                        'hattricks' => (int) ($b['hattricks'] ?? 0)];
                     $bowl['balls'] += $b['balls'];
                     $bowl['runs'] += $b['runs'];
                     $bowl['wickets'] += $b['wickets'];

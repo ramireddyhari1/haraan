@@ -357,6 +357,8 @@ Route::middleware('auth.jwt')->prefix('teams')->group(function (): void {
 
 Route::middleware('auth.jwt')->prefix('players')->group(function (): void {
     Route::get('/me', [PlayersController::class, 'me']);
+    // Pin up to three earned badges to the top of the profile.
+    Route::put('/me/badges/showcase', [PlayersController::class, 'setBadgeShowcase'])->middleware('throttle:30,1');
     Route::post('/profile', [PlayersController::class, 'saveProfile']);
     // Inline name + bio edit (profile Edit button), lighter than the full /profile save.
     Route::post('/profile/basics', [PlayersController::class, 'updateBasics']);

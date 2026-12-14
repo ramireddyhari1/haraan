@@ -216,7 +216,7 @@ private enum class BadgeTier(val label: String, val color: Color) {
 }
 
 private data class RepChip(val icon: ImageVector, val label: String, val green: Boolean)
-private data class Achievement(val icon: ImageVector, val label: String, val tier: BadgeTier, val unlocked: Boolean, val progress: String? = null)
+private data class Achievement(val icon: ImageVector, val label: String, val tier: BadgeTier, val unlocked: Boolean, val progress: String? = null, val iconKey: String = "", val tierKey: String = "bronze")
 
 /** Backend sends a stable icon key + tier string; map them to Compose icons / tiers. */
 private fun achievementIcon(key: String): ImageVector = when (key) {
@@ -302,7 +302,7 @@ private fun deriveExtras(p: PlayerProfile): PlayerExtras {
         if (streakWins >= 2) add(RepChip(Icons.Default.Whatshot, "$streakWins-win streak", green = false))
     }
     val achievements = p.achievements.map {
-        Achievement(achievementIcon(it.icon), it.label, achievementTier(it.tier), it.unlocked, it.progress)
+        Achievement(achievementIcon(it.icon), it.label, achievementTier(it.tier), it.unlocked, it.progress, iconKey = it.icon, tierKey = it.tier)
     }
     return PlayerExtras(level, tier, profilePct, steps, p.playerRole ?: "Cricketer", streakWins, chips, achievements)
 }
@@ -1187,6 +1187,29 @@ private fun ProfileContent(
         }
     }
 
+    // ── Showcase ─────────────────────────────────────────────────────────
+    // The pinned (or rarest) badges at the top; your own pins change in place on save.
+    var showcase by remember(p.playerId, p.badgeShowcase) { mutableStateOf(p.badgeShowcase) }
+    var pinOpen by remember { mutableStateOf(false) }
+    var pinSaving by remember { mutableStateOf(false) }
+    val pinBook = badgeBook
+    if (pinOpen && pinBook != null) {
+        com.haraan.app.ui.badges.PinBadgesSheet(
+            book = pinBook,
+            current = showcase.filter { it.pinned }.map { it.key },
+            saving = pinSaving,
+            onDismiss = { pinOpen = false },
+            onSave = { keys ->
+                scope.launch {
+                    pinSaving = true
+                    val saved = TokenStore.getToken(context)?.let { ProfileRepository().setBadgeShowcase(it, keys) }
+                    pinSaving = false
+                    if (saved != null) { showcase = saved; pinOpen = false }
+                }
+            },
+        )
+    }
+
     LaunchedEffect(p.playerId) { loadPosts() }
     // Re-read whenever a pull-to-refresh settles too: a tournament created a minute ago, or
     // one that just went live, should appear without leaving the screen.
@@ -1282,6 +1305,18 @@ private fun ProfileContent(
                 onSetBlocked = onSetBlocked,
                 onEdit = if (isSelf) ({ showEditProfile = true }) else null,
             )
+        }
+
+        // The badges this player shows off, and any live form badge (On Fire…).
+        if (showcase.isNotEmpty() || p.formBadges.isNotEmpty()) {
+            item {
+                Spacer(Modifier.height(14.dp))
+                com.haraan.app.ui.badges.BadgeShowcaseCard(
+                    showcase = showcase,
+                    form = p.formBadges,
+                    onEdit = if ((p.social?.isSelf ?: isSelf) && badgeBook != null) ({ pinOpen = true }) else null,
+                )
+            }
         }
 
         if (!showTabs) {
@@ -2756,12 +2791,17 @@ private fun HeroCard(
             }
             if (tags.isNotEmpty()) {
                 Spacer(Modifier.width(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     CareerTagPills(tags, openTag) { k -> openTag = if (openTag == k) null else k }
                 }
             }
         }
         CareerTagMeaning(tags, openTag)
+        if (isSelf && tags.isEmpty()) CareerTagsLockedLine(p.careerPath?.locked)
         // Setup nudge — yours only. It used to render on every profile, so opening a
         // stranger told you to go "Set state · Set district" about a person you don't know.
         if (isSelf && e.profilePct < 100 && e.profileSteps.isNotEmpty()) {
@@ -3155,8 +3195,7 @@ private fun progressFraction(progress: String?): Float? {
 @Composable
 private fun AchievementBadge(item: Achievement, index: Int = 0) {
     val locked = !item.unlocked
-    val tint = item.tier.color
-    val frac = if (locked) progressFraction(item.progress) else null
+    val tint = com.haraan.app.ui.badges.tierInk(item.tierKey)
 
     // Earned badges catch the light once, in turn; a tap catches it again.
     val shine = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -3166,9 +3205,6 @@ private fun AchievementBadge(item: Achievement, index: Int = 0) {
         shine.snapTo(0f)
         shine.animateTo(1f, tween(900, delayMillis = if (taps == 0) 300 + index * 140 else 0, easing = FastOutSlowInEasing))
     }
-    // Locked progress rings fill once from empty.
-    val ring = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(frac) { if (frac != null) ring.animateTo(frac, tween(900, delayMillis = 250 + index * 90, easing = FastOutSlowInEasing)) }
 
     Column(
         Modifier
@@ -3178,63 +3214,11 @@ private fun AchievementBadge(item: Achievement, index: Int = 0) {
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                val c = Offset(size.width / 2, size.height / 2)
-                val outer = size.minDimension / 2
-                if (locked) {
-                    // Track + how far along it is (only when the server says).
-                    val sw = 3.dp.toPx()
-                    val arcSize = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw)
-                    drawArc(Color(0xFFE8EBF0), -90f, 360f, false, Offset(sw / 2, sw / 2), arcSize, style = DrawStroke(sw))
-                    if (frac != null && ring.value > 0f) {
-                        drawArc(BlueBright, -90f, 360f * ring.value, false, Offset(sw / 2, sw / 2), arcSize, style = DrawStroke(sw, cap = StrokeCap.Round))
-                    }
-                    drawCircle(Color(0xFFF4F6F9), outer - 7.dp.toPx(), c)
-                } else {
-                    // Earned: a tinted medallion with a rim in the tier's metal.
-                    drawCircle(tint.copy(alpha = 0.14f), outer, c)
-                    drawCircle(tint.copy(alpha = 0.55f), outer - 1.dp.toPx(), c, style = DrawStroke(2.dp.toPx()))
-                    drawCircle(Color.White.copy(alpha = 0.7f), outer - 6.dp.toPx(), c, style = DrawStroke(1.dp.toPx()))
-                    // The shine: a soft band sweeping across, clipped to the disc.
-                    if (shine.value in 0.001f..0.999f) {
-                        val x = -outer + shine.value * size.width * 1.6f
-                        val clip = androidx.compose.ui.graphics.Path().apply {
-                            addOval(androidx.compose.ui.geometry.Rect(c, outer))
-                        }
-                        clipPath(clip) {
-                            drawRect(
-                                Brush.linearGradient(
-                                    listOf(Color.Transparent, Color.White.copy(alpha = 0.75f), Color.Transparent),
-                                    start = Offset(x - 18.dp.toPx(), 0f), end = Offset(x + 18.dp.toPx(), size.height),
-                                ),
-                            )
-                        }
-                    }
-                }
-            }
-            // The badge says what it is even when locked — a padlock alone said nothing.
-            Icon(
-                item.icon, null,
-                tint = if (locked) Color(0xFFB4BBC6) else tint,
-                modifier = Modifier.size(if (locked) 22.dp else 26.dp),
-            )
-            if (locked) {
-                Box(
-                    Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .background(Surface)
-                        .padding(2.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFE8EBF0)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Default.Lock, null, tint = Text3, modifier = Modifier.size(10.dp))
-                }
-            }
-        }
+        // The cast-metal medal; one still to be earned is struck in grey with a lock.
+        com.haraan.app.ui.badges.BadgeMedal(
+            tier = item.tierKey, icon = item.iconKey, size = 70.dp, unlocked = !locked,
+            modifier = Modifier.graphicsLayer { val s = 1f + 0.06f * kotlin.math.sin(shine.value * Math.PI.toFloat()); scaleX = s; scaleY = s },
+        )
         Spacer(Modifier.height(7.dp))
         Text(
             item.label,
@@ -3243,7 +3227,8 @@ private fun AchievementBadge(item: Achievement, index: Int = 0) {
             maxLines = 2, textAlign = TextAlign.Center, lineHeight = 13.sp,
         )
         // Locked: how far ("0/50"); earned: the metal.
-        val sub = if (locked) item.progress ?: item.tier.label else item.tier.label
+        val metal = com.haraan.app.ui.badges.tierLabel(item.tierKey)
+        val sub = if (locked) item.progress ?: metal else metal
         Text(
             sub,
             color = if (locked) Text3 else tint,

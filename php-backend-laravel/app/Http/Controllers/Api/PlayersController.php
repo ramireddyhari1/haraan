@@ -231,6 +231,11 @@ final class PlayersController extends Controller
             'recent_matches' => $recent,
             'achievements' => $this->buildAchievements($pid, $user),
 
+            // The badges this player shows off at the top of their profile (their pins, else
+            // their rarest), and the live form badges they hold right now (On Fire…).
+            'badge_showcase' => PlatformRules::bool('player_profile.badges_enabled') ? app(BadgeService::class)->showcase($user) : [],
+            'form_badges' => PlatformRules::bool('player_profile.badges_enabled') ? app(BadgeService::class)->form($user) : [],
+
             // The career layer: earned tags + the next milestones, which of the Trophies /
             // Badges tabs are on, and how many people opened this profile. Each is switched
             // and tuned in /control → Platform rules → Player profile.
@@ -2200,6 +2205,30 @@ final class PlayersController extends Controller
         }
 
         return response()->json(app(\App\Services\Stats\CricketMilestones::class)->forPlayer((string) $target->player_id));
+    }
+
+    /**
+     * PUT /api/players/me/badges/showcase {keys: [..]} — pin up to three earned badges to the
+     * top of the profile, in order. An empty list unpins them (the rarest show instead).
+     */
+    public function setBadgeShowcase(Request $request): JsonResponse
+    {
+        $user = $request->attributes->get('auth_user');
+        if (! $user instanceof User) {
+            return response()->json(['error' => 'Unauthorized'], 401);
+        }
+        $data = $request->validate([
+            'keys' => ['present', 'array', 'max:'.BadgeService::SHOWCASE_SIZE],
+            'keys.*' => ['string', 'max:40'],
+        ]);
+
+        try {
+            $showcase = app(BadgeService::class)->setShowcase($user, $data['keys']);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['error' => $e->getMessage()], 422);
+        }
+
+        return response()->json(['badge_showcase' => $showcase]);
     }
 
     /**

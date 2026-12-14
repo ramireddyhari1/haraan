@@ -120,6 +120,11 @@ final class PlayerCareerService
             'ducks' => 0, 'dots_bowled' => 0, 'wides' => 0, 'no_balls' => 0,
             // Matches per discipline - "30 matches, 22 innings" needs both numbers.
             'matches' => 0, 'batting_matches' => 0, 'bowling_matches' => 0,
+            // Single-match feats, counted each time they happen (the badges' feat ladders).
+            'feat_fifty' => 0, 'feat_century' => 0, 'feat_quickfire' => 0, 'feat_six_machine' => 0,
+            'feat_boundary_rush' => 0, 'feat_hattrick' => 0, 'feat_three_for' => 0, 'feat_five_for' => 0,
+            'feat_maiden' => 0, 'feat_tight_spell' => 0, 'feat_safe_hands' => 0, 'feat_all_rounder' => 0,
+            'feat_finisher' => 0,
         ];
         $high = 0;
         $highNotOut = false;
@@ -138,8 +143,26 @@ final class PlayerCareerService
             if (($s['bowling']['innings'] ?? []) !== []) {
                 $t['bowling_matches']++;
             }
+            $matchRuns = 0;
+            $matchWickets = 0;
             foreach ($s['batting']['innings'] ?? [] as $inn) {
                 $runs = (int) $inn['runs'];
+                $matchRuns += $runs;
+                $balls = (int) $inn['balls'];
+                if ($runs >= 50) {
+                    $t['feat_fifty']++;
+                }
+                if ($runs >= 100) {
+                    $t['feat_century']++;
+                }
+                if ($runs >= 30 && $balls > 0 && $runs * 100 >= 200 * $balls) {
+                    $t['feat_quickfire']++;
+                }
+                if ((int) $inn['sixes'] >= 5) {
+                    $t['feat_six_machine']++;
+                }
+                $t['feat_boundary_rush'] += (int) ($inn['boundary_overs'] ?? 0);
+                $t['feat_finisher'] += (int) ($inn['winning_runs'] ?? 0);
                 $t['batting_innings']++;
                 $t['runs'] += $runs;
                 $t['balls_faced'] += (int) $inn['balls'];
@@ -167,6 +190,20 @@ final class PlayerCareerService
             foreach ($s['bowling']['innings'] ?? [] as $inn) {
                 $w = (int) $inn['wickets'];
                 $r = (int) $inn['runs'];
+                $matchWickets += $w;
+                $b = (int) $inn['balls'];
+                if ($w >= 3) {
+                    $t['feat_three_for']++;
+                }
+                if ($w >= 5) {
+                    $t['feat_five_for']++;
+                }
+                $t['feat_hattrick'] += (int) ($inn['hattricks'] ?? 0);
+                $t['feat_maiden'] += (int) ($inn['maidens'] ?? 0);
+                // Two overs or more at 4 an over or better.
+                if ($b >= 12 && $r * 6 <= 4 * $b) {
+                    $t['feat_tight_spell']++;
+                }
                 $t['bowling_innings']++;
                 $t['wickets'] += $w;
                 $t['balls_bowled'] += (int) $inn['balls'];
@@ -188,6 +225,12 @@ final class PlayerCareerService
             }
             foreach (['catches', 'run_outs', 'stumpings'] as $k) {
                 $t[$k] += (int) ($s['fielding'][$k] ?? 0);
+            }
+            if ((int) ($s['fielding']['catches'] ?? 0) >= 3) {
+                $t['feat_safe_hands']++;
+            }
+            if ($matchRuns >= 25 && $matchWickets >= 2) {
+                $t['feat_all_rounder']++;
             }
         }
 

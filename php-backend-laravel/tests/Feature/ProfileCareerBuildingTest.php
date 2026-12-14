@@ -194,26 +194,75 @@ class ProfileCareerBuildingTest extends TestCase
         $this->assertSame(0, $path['next'][0]['value']);
     }
 
+    public function test_tags_wait_for_fifty_matches_and_show_how_many_are_left(): void
+    {
+        $u = $this->player('HRNL');
+        $this->career('HRNL', 'cricket', 32, 25, [
+            'runs' => 2000, 'balls_faced' => 1000, 'outs' => 20, 'batting_innings' => 32, 'sixes' => 120,
+        ]);
+
+        $path = $this->as($u)->getJson('/api/players/HRNL')->json('career_path');
+        $this->assertSame([], $path['tags']);
+        $this->assertSame(['sport' => 'cricket', 'matches' => 32, 'needed' => 50], $path['locked']);
+
+        PlatformRules::save(['player_profile.tags_min_matches' => 30]);
+        $path = $this->getJson('/api/players/HRNL')->json('career_path');
+        $this->assertNull($path['locked']);
+        $this->assertContains('hard_hitter', array_column($path['tags'], 'key'));
+    }
+
     public function test_tags_come_from_real_figures_and_follow_the_admin_thresholds(): void
     {
         $this->player('HRNH');
-        $this->career('HRNH', 'cricket', 12, 9, [
-            'runs' => 300, 'balls_faced' => 200, 'outs' => 8, 'batting_innings' => 12, 'sixes' => 14,
-            'wickets' => 3, 'balls_bowled' => 30, 'runs_conceded' => 40, 'catches' => 2,
+        PlatformRules::save(['player_profile.tags_max' => 12]); // every tag, to check each rule
+        // A batter who hits hard and a bowler who is cheap but rarely strikes.
+        $this->career('HRNH', 'cricket', 60, 40, [
+            'runs' => 1200, 'balls_faced' => 750, 'outs' => 40, 'batting_innings' => 58,
+            'fours' => 90, 'sixes' => 70,
+            'wickets' => 20, 'balls_bowled' => 600, 'runs_conceded' => 640, 'dots_bowled' => 290,
+            'catches' => 30, 'run_outs' => 3, 'stumpings' => 0,
         ]);
 
         $tags = collect($this->getJson('/api/players/HRNH')->json('career_path.tags'))->keyBy('key');
-        $this->assertSame('Strike rate 150.0 over 200 balls', $tags['hard_hitter']['why']);
-        $this->assertTrue($tags->has('six_hitter'));
-        $this->assertTrue($tags->has('winner'), '75% wins in 12 matches');
-        $this->assertFalse($tags->has('strike_bowler'));
+        $this->assertSame('Strike rate 160.0 over 750 balls', $tags['hard_hitter']['why']);
+        $this->assertSame('bat', $tags['hard_hitter']['kind']);
+        $this->assertTrue($tags->has('run_machine'), '1200 runs at 30.0');
+        $this->assertFalse($tags->has('anchor'), 'a hard hitter is not an anchor');
+        $this->assertSame('Economy 6.40 over 100 overs', $tags['economical']['why']);
+        $this->assertTrue($tags->has('dot_ball_bowler'), '48% dots');
+        $this->assertFalse($tags->has('strike_bowler'), 'a wicket every 30 balls');
+        $this->assertFalse($tags->has('wicket_taker'));
+        $this->assertSame('30 catches', $tags['safe_hands']['why']);
+        $this->assertFalse($tags->has('all_rounder'), 'only 20 wickets');
 
-        PlatformRules::save(['player_profile.tag_hard_hitter_strike_rate' => 160]);
+        // The header shows two: the best batting tag, then the best bowling one.
+        $keys = array_column($this->getJson('/api/players/HRNH')->json('career_path.tags'), 'key');
+        $this->assertSame(['hard_hitter', 'economical', 'safe_hands'], array_slice($keys, 0, 3));
+
+        PlatformRules::save(['player_profile.tag_hard_hitter_strike_rate' => 170]);
         $tags = collect($this->getJson('/api/players/HRNH')->json('career_path.tags'))->keyBy('key');
         $this->assertFalse($tags->has('hard_hitter'));
+        $this->assertTrue($tags->has('anchor'), 'below the hard-hitting mark, a 30 average is an anchor');
 
         PlatformRules::save(['player_profile.career_path_enabled' => false]);
         $this->assertNull($this->getJson('/api/players/HRNH')->json('career_path'));
+    }
+
+    public function test_a_wicket_taking_all_rounder_leads_with_all_rounder(): void
+    {
+        $this->player('HRNA');
+        $this->career('HRNA', 'cricket', 80, 40, [
+            'runs' => 900, 'balls_faced' => 800, 'outs' => 60, 'batting_innings' => 70,
+            'wickets' => 70, 'balls_bowled' => 900, 'runs_conceded' => 1200,
+            'catches' => 10, 'run_outs' => 12, 'stumpings' => 0,
+        ]);
+
+        $keys = array_column($this->getJson('/api/players/HRNA')->json('career_path.tags'), 'key');
+        $this->assertSame('all_rounder', $keys[0]);
+        $this->assertContains('wicket_taker', $keys);
+        $this->assertContains('strike_bowler', $keys, 'a wicket every 12.9 balls');
+        $this->assertContains('rocket_arm', $keys);
+        $this->assertNotContains('economical', $keys, 'economy 8.00');
     }
 
     // --------------------------------------------------------------------------- views

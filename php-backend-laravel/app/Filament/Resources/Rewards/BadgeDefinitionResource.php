@@ -86,7 +86,7 @@ class BadgeDefinitionResource extends Resource
             ->columns([
                 TextColumn::make('name')->weight('bold')->description(fn (BadgeDefinition $r): string => $r->key),
                 TextColumn::make('tier')->badge()->color(fn (string $state): string => match ($state) {
-                    'gold' => 'warning', 'silver' => 'gray', default => 'info'
+                    'legend' => 'danger', 'platinum' => 'success', 'gold' => 'warning', 'silver' => 'gray', default => 'info'
                 }),
                 TextColumn::make('metric')->formatStateUsing(fn (string $state, BadgeDefinition $r): string => (BadgeMetrics::METRICS[$state] ?? $state).' · '.$r->threshold),
                 TextColumn::make('sport')->placeholder('Every sport')

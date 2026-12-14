@@ -17,7 +17,7 @@ final class BadgeDefinition extends Model
 {
     use AuditsAdminChanges;
 
-    public const TIERS = ['bronze' => 'Bronze', 'silver' => 'Silver', 'gold' => 'Gold'];
+    public const TIERS = ['bronze' => 'Bronze', 'silver' => 'Silver', 'gold' => 'Gold', 'platinum' => 'Platinum', 'legend' => 'Legend'];
 
     protected $fillable = [
         'key', 'name', 'description', 'icon', 'tier', 'metric', 'sport', 'threshold', 'show_progress', 'bonus_xp', 'is_active', 'sort',

@@ -796,6 +796,7 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             'sport_attributes'  => 'array',
             'staff_permissions' => 'array',
             'capabilities'      => 'array',
+            'badge_showcase'    => 'array',
             'privacy_public_profile' => 'boolean',
             'privacy_show_stats'     => 'boolean',
             'privacy_show_district'  => 'boolean',

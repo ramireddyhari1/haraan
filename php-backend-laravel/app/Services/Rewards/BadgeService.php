@@ -337,6 +337,141 @@ final class BadgeService
         }, array_slice($out, 0, $limit));
     }
 
+    /** How many badges a profile can pin to its showcase. */
+    public const SHOWCASE_SIZE = 3;
+
+    /**
+     * The badges at the top of a profile — the ones a player shows off. Their own pins when
+     * they chose some (still held, still active), else their rarest: highest tier first, the
+     * most recent first within a tier. Feat badges carry how many times the feat was done.
+     *
+     * @return list<array{key: string, label: string, description: string|null, icon: string, tier: string, sport: string|null, count: int, pinned: bool, unlocked_at: string|null}>
+     */
+    public function showcase(User $user): array
+    {
+        $this->sync($user, null, false); // anything reached but not yet recorded, quietly
+        $held = PlayerBadge::query()->where('user_id', $user->id)->pluck('unlocked_at', 'badge_key');
+        if ($held->isEmpty()) {
+            return [];
+        }
+        $defs = $this->definitions()->whereIn('key', $held->keys()->all())->keyBy('key');
+        if ($defs->isEmpty()) {
+            return [];
+        }
+
+        $pins = array_values(array_filter(
+            (array) ($user->badge_showcase ?? []),
+            static fn ($k): bool => is_string($k) && $defs->has($k),
+        ));
+        $pinned = $pins !== [];
+        if (! $pinned) {
+            $rank = BadgeMetrics::TIER_RANK;
+            $pins = $defs->sort(function (BadgeDefinition $a, BadgeDefinition $b) use ($rank, $held): int {
+                return [($rank[$b->tier] ?? 0), optional($held->get($b->key))->getTimestamp() ?? 0]
+                    <=> [($rank[$a->tier] ?? 0), optional($held->get($a->key))->getTimestamp() ?? 0];
+            })
+                // One badge per ladder: "Half-Century ×10" says it all, without "×3" beside it.
+                ->unique(fn (BadgeDefinition $d): string => ($d->sport ?? '').'|'.$d->metric)
+                ->keys()->all();
+        }
+
+        $metrics = $this->metrics($user);
+
+        return array_map(function (string $key) use ($defs, $held, $metrics, $pinned): array {
+            /** @var BadgeDefinition $d */
+            $d = $defs->get($key);
+            $counted = BadgeMetrics::isFeat($d->metric) || $d->metric === 'player_of_match';
+
+            return [
+                'key' => $d->key,
+                'label' => $d->name,
+                'description' => $d->description ?: null,
+                'icon' => $d->icon,
+                'tier' => $d->tier,
+                'sport' => BadgeMetrics::sportFor($d->metric, $d->sport),
+                'count' => $counted ? (int) $this->valueFor($d, $metrics) : 0,
+                'pinned' => $pinned,
+                'unlocked_at' => optional($held->get($d->key))->toIso8601String(),
+            ];
+        }, array_slice($pins, 0, self::SHOWCASE_SIZE));
+    }
+
+    /**
+     * Pin up to {@see SHOWCASE_SIZE} held badges, in order. An empty list unpins them all, so
+     * the showcase goes back to the player's rarest badges.
+     *
+     * @param  list<string>  $keys
+     *
+     * @throws \InvalidArgumentException when a key is not a badge the player holds
+     */
+    public function setShowcase(User $user, array $keys): array
+    {
+        $keys = array_values(array_unique(array_map('strval', $keys)));
+        if (count($keys) > self::SHOWCASE_SIZE) {
+            throw new \InvalidArgumentException('Pin up to '.self::SHOWCASE_SIZE.' badges.');
+        }
+        $held = PlayerBadge::query()->where('user_id', $user->id)->whereIn('badge_key', $keys)->pluck('badge_key')->all();
+        $active = $this->definitions()->whereIn('key', $keys)->pluck('key')->all();
+        foreach ($keys as $k) {
+            if (! in_array($k, $held, true) || ! in_array($k, $active, true)) {
+                throw new \InvalidArgumentException('You can only pin badges you have earned.');
+            }
+        }
+
+        $user->forceFill(['badge_showcase' => $keys === [] ? null : $keys])->saveQuietly();
+
+        return $this->showcase($user);
+    }
+
+    /**
+     * Form badges: live status, not trophies. They are held only while the run lasts, so they
+     * are computed on read and never stored in player_badges.
+     *  - On Fire / Unstoppable: the player's current run of wins (3+ / 5+), newest match back.
+     *  - Player of the Week: the most XP in the player's district since Monday.
+     *
+     * @return list<array{key: string, label: string, icon: string, tier: string, detail: string}>
+     */
+    public function form(User $user): array
+    {
+        $pid = (string) $user->player_id;
+        if ($pid === '') {
+            return [];
+        }
+        $out = [];
+
+        $recent = DB::table('match_xp_ledger')->where('player_id', $pid)
+            ->orderByDesc('awarded_at')->orderByDesc('id')->limit(50)->pluck('won');
+        $run = 0;
+        foreach ($recent as $won) {
+            if (! (bool) $won) {
+                break;
+            }
+            $run++;
+        }
+        if ($run >= 5) {
+            $out[] = ['key' => 'form_unstoppable', 'label' => 'Unstoppable', 'icon' => 'feat_bolt', 'tier' => 'platinum', 'detail' => $run.' wins in a row'];
+        } elseif ($run >= 3) {
+            $out[] = ['key' => 'form_on_fire', 'label' => 'On Fire', 'icon' => 'feat_flame', 'tier' => 'gold', 'detail' => $run.' wins in a row'];
+        }
+
+        if (filled($user->district)) {
+            $top = DB::table('match_xp_ledger')
+                ->join('users', 'users.player_id', '=', 'match_xp_ledger.player_id')
+                ->where('users.district', $user->district)
+                ->where('match_xp_ledger.awarded_at', '>=', now()->startOfWeek())
+                ->groupBy('match_xp_ledger.player_id')
+                ->selectRaw('match_xp_ledger.player_id as pid, SUM(match_xp_ledger.xp) as xp')
+                ->orderByDesc('xp')->orderBy('pid')
+                ->first();
+            if ($top !== null && (string) $top->pid === $pid && (int) $top->xp > 0) {
+                $out[] = ['key' => 'form_player_of_week', 'label' => 'Player of the Week', 'icon' => 'feat_crown', 'tier' => 'legend',
+                    'detail' => 'Most XP in '.$user->district.' this week'];
+            }
+        }
+
+        return $out;
+    }
+
     /** Badges unlocked in this match that the player hasn't seen celebrated yet, plus seen ones. */
     public function forMatch(User $user, int $matchId): Collection
     {

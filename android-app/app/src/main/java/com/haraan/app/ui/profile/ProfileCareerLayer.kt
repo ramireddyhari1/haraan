@@ -77,6 +77,7 @@ import com.haraan.app.data.BadgeBook
 import com.haraan.app.data.BadgeLadder
 import com.haraan.app.data.BadgeRung
 import com.haraan.app.data.CareerTag
+import com.haraan.app.data.CareerTagsLocked
 import com.haraan.app.data.Trophy
 import com.haraan.app.data.TrophyCase
 import com.haraan.app.ui.Feel
@@ -103,6 +104,8 @@ private val Hairline = Color(0xFFE7EBF1)
 private val Tnum = TextStyle(fontFeatureSettings = "tnum")
 
 internal fun tierColor(tier: String): Color = when (tier.lowercase()) {
+    "legend" -> Color(0xFF7A2FD1)
+    "platinum" -> Color(0xFF1C6E99)
     "gold" -> Color(0xFFB8860B)
     "silver" -> Color(0xFF8E99A8)
     else -> Color(0xFFCD7F32)
@@ -142,6 +145,14 @@ private fun tagMeaning(key: String): String? = when (key) {
     "strike_bowler" -> "Takes wickets often."
     "economical" -> "Hard to score off."
     "safe_hands" -> "Holds on to catches."
+    "run_machine" -> "Piles up runs, match after match."
+    "boundary_hunter" -> "Scores mostly in fours and sixes."
+    "finisher" -> "Finishes chases."
+    "wicket_taker" -> "Keeps taking wickets."
+    "dot_ball_bowler" -> "Bowls dot after dot."
+    "sharp_keeper" -> "Quick hands behind the stumps."
+    "rocket_arm" -> "Runs batters out."
+    "gun_fielder" -> "Makes things happen in the field."
     "all_rounder" -> "Counts with bat and ball."
     "goal_scorer" -> "Finds the net."
     "playmaker" -> "Sets up goals."
@@ -151,18 +162,19 @@ private fun tagMeaning(key: String): String? = when (key) {
     "ace_server" -> "Wins points on serve."
     "winner" -> "Ends up on the winning side."
     "regular" -> "Turns up and plays."
-    "rising" -> "New and playing often."
     else -> null
 }
 
 /**
- * The tags a player's figures earned — two at most, plain outlined pills. They sit on the
- * identity's credentials line beside "Rank #"; tap one for what it means ([CareerTagMeaning]).
+ * The tags a player's figures earned — two, plain outlined pills, then a "+N" pill that opens
+ * the rest. They sit on the identity's credentials line beside "Rank #"; tap one for what it
+ * means ([CareerTagMeaning]).
  */
 @Composable
 internal fun CareerTagPills(tags: List<CareerTag>, open: String?, onToggle: (String) -> Unit) {
+    var all by remember { mutableStateOf(false) }
     // Same outlined pill as "Rank #" beside them: one quiet style, no candy tints.
-    tags.take(2).forEach { t ->
+    (if (all) tags else tags.take(2)).forEach { t ->
         val on = open == t.key
         Text(
             t.label,
@@ -176,6 +188,31 @@ internal fun CareerTagPills(tags: List<CareerTag>, open: String?, onToggle: (Str
                 .padding(horizontal = 11.dp, vertical = 4.dp),
         )
     }
+    if (tags.size > 2) {
+        Text(
+            if (all) "Less" else "+${tags.size - 2}",
+            color = Text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .border(1.dp, HaraanColors.BorderLight, RoundedCornerShape(999.dp))
+                .pressable(haptic = Feel.SELECT) { all = !all }
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+    }
+}
+
+/** Yours only, before any tag is earned: how far off the 50-match unlock is. */
+@Composable
+internal fun CareerTagsLockedLine(locked: CareerTagsLocked?) {
+    locked ?: return
+    val left = (locked.needed - locked.matches).coerceAtLeast(0)
+    if (left == 0) return
+    Text(
+        "Player tags like Hard hitter unlock at ${locked.needed} matches  ·  $left to go",
+        color = Text3, fontSize = 12.sp, lineHeight = 16.sp, style = Tnum,
+        modifier = Modifier.padding(top = 6.dp),
+    )
 }
 
 /** What the open tag means and the figures behind it, under the credentials line. */
@@ -452,63 +489,15 @@ private fun LadderCard(l: BadgeLadder, onOpen: (BadgeRung) -> Unit) {
 }
 
 /**
- * A badge coin, drawn: a metal disc (bronze, silver or gold by tier) with a stamped rosette,
- * the sport's mark and the target number. A coin still to be earned is struck in plain grey
- * with a lock on its rim.
+ * A badge on the Badges tab: the cast-metal medal for its tier and centrepiece
+ * ([com.haraan.app.ui.badges.BadgeMedal]). One still to be earned is the same medal in grey
+ * with a lock.
  */
 @Composable
-private fun BadgeCoin(r: BadgeRung, glyph: ImageVector, size: Dp) {
-    val (light, mid, dark) = when {
-        // Not earned: a flat, pale blank — nothing like a silver coin.
-        !r.unlocked -> Triple(Color(0xFFF3F5F8), Color(0xFFEDF0F4), Color(0xFFCDD3DB))
-        r.tier.lowercase() == "gold" -> Triple(Color(0xFFFFF1B8), Color(0xFFE9C25A), Color(0xFFB07F12))
-        r.tier.lowercase() == "silver" -> Triple(Color(0xFFFAFBFC), Color(0xFFCDD3DA), Color(0xFF8C96A3))
-        else -> Triple(Color(0xFFF8D7B4), Color(0xFFD99A5E), Color(0xFF9A5A23))
-    }
-    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val c = Offset(this.size.width / 2, this.size.height / 2)
-            val R = this.size.minDimension / 2
-            // The disc: lit from the upper left.
-            drawCircle(
-                Brush.radialGradient(listOf(light, mid, dark), center = Offset(c.x - R * 0.35f, c.y - R * 0.4f), radius = R * 1.7f),
-                R, c,
-            )
-            // The stamped rosette: a 16-point burst, a shade under the disc.
-            val burst = Path()
-            val n = 16
-            for (k in 0 until n * 2) {
-                val a = (PI * k / n - PI / 2).toFloat()
-                val rr = if (k % 2 == 0) R * 0.84f else R * 0.72f
-                val p = Offset(c.x + rr * cos(a), c.y + rr * sin(a))
-                if (k == 0) burst.moveTo(p.x, p.y) else burst.lineTo(p.x, p.y)
-            }
-            burst.close()
-            drawPath(burst, dark.copy(alpha = 0.16f))
-            // Rim: a dark edge and a bright inner bead.
-            drawCircle(dark.copy(alpha = 0.85f), R - 1.2.dp.toPx(), c, style = Stroke(2.2.dp.toPx()))
-            drawCircle(Color.White.copy(alpha = 0.55f), R * 0.9f, c, style = Stroke(1.dp.toPx()))
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            val ink = if (r.unlocked) Color.White else Color(0xFFB4BCC7)
-            Icon(glyph, null, tint = ink.copy(alpha = 0.9f), modifier = Modifier.size(size * 0.26f))
-            Text(
-                compact(r.threshold),
-                color = ink,
-                fontSize = (size.value * if (compact(r.threshold).length > 3) 0.2f else 0.25f).sp,
-                fontWeight = FontWeight.ExtraBold, style = Tnum.copy(
-                    shadow = if (r.unlocked) androidx.compose.ui.graphics.Shadow(dark.copy(alpha = 0.7f), Offset(0f, 2f), 3f) else null,
-                ),
-            )
-        }
-        if (!r.unlocked) {
-            Box(
-                Modifier.align(Alignment.BottomEnd).size(size * 0.28f).clip(CircleShape)
-                    .background(Color(0xFF9AA2AD)).border(2.dp, Surface, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.Lock, null, tint = Color.White, modifier = Modifier.size(size * 0.14f)) }
-        }
-    }
+private fun BadgeCoin(r: BadgeRung, @Suppress("UNUSED_PARAMETER") glyph: ImageVector, size: Dp) {
+    com.haraan.app.ui.badges.BadgeMedal(
+        tier = r.tier, icon = r.icon, size = size, unlocked = r.unlocked, contentDescription = r.label,
+    )
 }
 
 private val UnlockDate = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH)
