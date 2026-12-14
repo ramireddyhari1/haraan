@@ -156,4 +156,14 @@ final class MatchTagsTest extends TestCase
         $this->assertSame([], MatchTags::forMatch($this->match('turf'), [$this->row('Ravi', ['runs' => 2, 'ballsFaced' => 3])]));
         $this->assertSame([], MatchTags::forMatch($this->match('turf', false), [$this->row('Ravi', ['runs' => 40, 'ballsFaced' => 20])]));
     }
+
+    public function test_api_sends_the_ground_label_live_and_finished(): void
+    {
+        $box = $this->match('box', finished: false);
+        $this->getJson("/api/live-matches/{$box->id}")->assertOk()->assertJsonPath('groundLabel', 'Box cricket');
+        $mat = $this->match('matting');
+        $this->getJson("/api/live-matches/{$mat->id}")->assertOk()->assertJsonPath('groundLabel', 'Matting pitch');
+        $none = $this->match('');
+        $this->getJson("/api/live-matches/{$none->id}")->assertOk()->assertJsonPath('groundLabel', '');
+    }
 }

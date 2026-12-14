@@ -724,6 +724,9 @@ class LiveMatchController extends Controller
             // above, so a client can switch on whichever one is present.
             'board' => app(\App\Services\MatchEventRecorder::class)->boardPayload($match),
             'formatLabel' => (string) ($match->competition ?? ''),
+            // The ground it is played on (box cricket, matting, turf...), set at create time
+            // under sport_state.format.ground. Blank when the creator never picked one.
+            'groundLabel' => self::groundLabel($match),
             'venue' => (string) ($match->venue ?? ''),
             // When the match began. `scheduled_at` is the time the creator SET; it is null
             // for the many matches started on the spot, and there `created_at` is the honest
@@ -1980,6 +1983,23 @@ class LiveMatchController extends Controller
 
     /** The match whose squads resolve a fielder's name inside dismissalText(). */
     private ?LiveMatch $matchForDismissals = null;
+
+    /** The ground type as a short label for the scoreboard header, or '' when unset. */
+    public static function groundLabel(LiveMatch $match): string
+    {
+        $state = is_array($match->sport_state) ? $match->sport_state : [];
+        $ground = strtolower(trim((string) ($state['format']['ground'] ?? '')));
+
+        return match ($ground) {
+            'box' => 'Box cricket',
+            'turf' => 'Turf pitch',
+            'matting' => 'Matting pitch',
+            'cement' => 'Cement pitch',
+            'astro' => 'Astro turf',
+            'mud' => 'Mud pitch',
+            default => '',
+        };
+    }
 
     /**
      * A live match the scorer has paused: `{reason, at}` (at = epoch ms), else null. Only

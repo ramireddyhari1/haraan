@@ -373,6 +373,7 @@ fun CommentaryTab(state: MatchUiState, modifier: Modifier = Modifier) {
             items(state.commentary) { line ->
                 when {
                     line.kind == "header" -> CommentaryHeader(line.text)
+                    line.kind == "milestone" && line.milestoneKind == "target" -> MatchResultCard(line, state)
                     line.kind == "milestone" -> MilestoneBanner(line)
                     line.kind == "batter_in" -> NewBatterRow(line)
                     line.wicket -> WicketBanner(line, state)
@@ -732,6 +733,17 @@ private fun MilestoneBanner(line: CommentaryLine) {
             }
         }
     }
+}
+
+/** The end of the match in the feed: a raised final-score card. */
+@Composable
+private fun MatchResultCard(line: CommentaryLine, state: MatchUiState) {
+    com.haraan.app.ui.matches.FinalScoreCard(
+        state = state,
+        headerRight = line.detail,
+        fallbackResult = line.text,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+    )
 }
 
 /**

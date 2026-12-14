@@ -335,6 +335,8 @@ data class MatchUiState(
     val venueBadgeArea: String = "",
     /** Format / competition label, e.g. "20 Over Match". */
     val competition: String = "",
+    /** Ground type, e.g. "Box cricket" or "Matting pitch"; blank when not picked. */
+    val groundLabel: String = "",
     /** "21 Aug 2026, 5:15 PM", or blank when the match records no time at all. */
     val startLabel: String = "",
     /** True when [startLabel] is a time the creator SET, false when it is when they began. */

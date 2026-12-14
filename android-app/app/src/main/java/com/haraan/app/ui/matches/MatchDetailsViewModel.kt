@@ -261,6 +261,7 @@ class MatchDetailsViewModel : ViewModel() {
             venueBadgeName = o.optJSONObject("venueBadge")?.optString("name").orEmpty(),
             venueBadgeArea = o.optJSONObject("venueBadge")?.optString("area").orEmpty(),
             competition = o.optString("formatLabel"),
+            groundLabel = o.optString("groundLabel"),
             battingTeam = o.optInt("battingTeam", 1),
             scoreBlocked = o.optName("scoreBlocked"),
             shotPlotting = o.optBoolean("shotPlotting", false),

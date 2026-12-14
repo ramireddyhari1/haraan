@@ -272,6 +272,67 @@ private fun BattingScore(
     }
 }
 
+/** Both innings of a finished match, one row each, the winner first; then the result. */
+@Composable
+private fun FinishedScores(state: MatchUiState) {
+    val win = Color(0xFF2563EB) // brand blue
+    val rows = listOf(1, 2).mapNotNull { team ->
+        val inn = state.inningsCards.lastOrNull { it.battingTeam == team }
+        val name = if (team == 1) state.team1 else state.team2
+        val logo = if (team == 1) state.team1Logo else state.team2Logo
+        when {
+            inn != null -> Triple(team, name to logo, "${inn.runs}/${inn.wickets}" to inn.overs)
+            else -> Triple(team, name to logo, "" to "")
+        }
+    }.sortedBy { if (it.first == state.winnerTeam) 0 else 1 }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        rows.forEach { (team, who, figures) ->
+            val (name, logo) = who
+            val (score, overs) = figures
+            val won = team == state.winnerTeam
+            val strong = won || state.winnerTeam == 0
+            val ink = if (strong) HeroInk else HeroInk.copy(alpha = 0.55f)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                HeroCrest(teamShortCode(name), Modifier.size(32.dp), iconRef = logo)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    teamShortCode(name), color = ink, fontSize = 17.sp,
+                    fontWeight = if (won) FontWeight.ExtraBold else FontWeight.SemiBold, letterSpacing = 0.4.sp,
+                )
+                if (won) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "WON", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(win).padding(horizontal = 7.dp, vertical = 3.dp),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                if (score.isBlank()) {
+                    Text("Did not bat", color = ink, fontSize = 13.sp)
+                } else {
+                    Text(
+                        score, color = ink,
+                        fontSize = if (won) 34.sp else 28.sp,
+                        fontWeight = FontWeight.Black,
+                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                    Text(
+                        "($overs)", color = HeroInk.copy(alpha = 0.6f), fontSize = 13.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                        modifier = Modifier.width(48.dp),
+                    )
+                }
+            }
+        }
+        val result = state.resultLabel.trim()
+        if (result.isNotBlank()) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(HeroInk.copy(alpha = 0.16f)))
+            Text(result, color = win, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
 /** The fielding side on one quiet line: crest, code, and its score or "Yet to bat". */
 @Composable
 private fun FieldingLine(name: String, logo: String, score: String) {
@@ -595,7 +656,9 @@ fun LiveScoreCard(state: MatchUiState, modifier: Modifier = Modifier) {
             .background(CrexColors.Background)
             .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
-      val band = 18.dp
+      // The scrolling ribbon is a live-match thing: once the match is over the card loses
+      // its band, the last-ball signal and the crawl, so it reads as a final score.
+      val band = if (state.isLive) 18.dp else 0.dp
       Box(modifier = Modifier.fillMaxWidth()) {
         // White label band behind the card — the host for the scrolling event ribbon
         Spacer(
@@ -655,7 +718,10 @@ fun LiveScoreCard(state: MatchUiState, modifier: Modifier = Modifier) {
                 // Format on the left, toss on the right — the small print above a TV score.
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        state.competition.ifBlank { if (state.isLive) "Live" else state.status.ifBlank { "Match" } }.uppercase(),
+                        listOf(
+                            state.competition.ifBlank { if (state.isLive) "Live" else state.status.ifBlank { "Match" } },
+                            state.groundLabel,
+                        ).filter { it.isNotBlank() }.joinToString("  ·  ").uppercase(),
                         color = HeroInk.copy(alpha = 0.72f), fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, maxLines = 1,
                         modifier = Modifier.weight(1f),
@@ -670,6 +736,14 @@ fun LiveScoreCard(state: MatchUiState, modifier: Modifier = Modifier) {
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
+
+                if (!state.isLive) {
+                    // Finished: no side is batting any more, so neither owns the card. Both
+                    // innings at the same size, the winner first in full ink with a WON tag,
+                    // then the result.
+                    FinishedScores(state)
+                    return@Column
+                }
 
                 // The batting side owns the card; the last ball sits beside its score.
                 val stats = buildList {
@@ -688,7 +762,7 @@ fun LiveScoreCard(state: MatchUiState, modifier: Modifier = Modifier) {
                         stats = stats,
                         batting = state.isLive,
                     )
-                    HeroLastBall(state = state)
+                    if (state.isLive) HeroLastBall(state = state)
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -704,10 +778,23 @@ fun LiveScoreCard(state: MatchUiState, modifier: Modifier = Modifier) {
                 if (state.isLive) {
                     Spacer(modifier = Modifier.height(10.dp))
                     ThisOverStrip(state.thisOver)
+                } else {
+                    val result = state.resultLabel.trim()
+                    if (result.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            result,
+                            color = HeroInk,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
 
         }
-        ScoringRibbon(modifier = Modifier.matchParentSize(), state = state, band = band)
+        if (state.isLive) ScoringRibbon(modifier = Modifier.matchParentSize(), state = state, band = band)
       }
     }
 }
