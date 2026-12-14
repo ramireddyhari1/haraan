@@ -30,6 +30,22 @@ interface BallCheck {
      */
     fun score(crop: ByteArray, out: FloatArray)
 
+    /**
+     * Score [n] crops laid end to end in [crops] ([CROP]x[CROP]x3 each); [out] gets three floats
+     * per crop. Where the detector can, in batches on [threads] threads: the AI's own look over
+     * a delivery ([FlightScan]) scores thousands. One at a time otherwise.
+     */
+    fun scoreMany(crops: ByteArray, n: Int, out: FloatArray, threads: Int = 1) {
+        val size = CROP * CROP * 3
+        val one = ByteArray(size)
+        val o = FloatArray(3)
+        for (i in 0 until n) {
+            crops.copyInto(one, 0, i * size, (i + 1) * size)
+            score(one, o)
+            o.copyInto(out, i * 3)
+        }
+    }
+
     fun close()
 
     companion object {

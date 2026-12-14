@@ -21,6 +21,8 @@ class ClipDelivery(
     val flight: Flight3d?,
 ) {
     val frames = ArrayList<Pair<Double, ByteArray>>()
+    /** What the chain called, kept so the AI's second look can fit it again. */
+    internal var called: CalledDelivery? = null
     internal var tailUntilMs = calledMs + ClipDeliveryAnalyzer.REPLAY_TAIL_MS
 
     /** Where it pitched, metres from the batter's stumps, or null when not fitted. */
@@ -417,6 +419,13 @@ object ClipDeliveryAnalyzer {
             }
             tWarm = System.nanoTime() - warm0
             analyseRange(first, last, layered?.let { VideoFrameStream.Layers(fps, first, debugMaxLayer ?: LAYERED_MAX_LAYER) })
+            // Not on a layered clip yet: its frame indices are not the retriever's.
+            if (aiSecondLook && layered == null && deliveries.isNotEmpty()) {
+                BallCheck.installed?.let { check ->
+                    runCatching { secondLook(check, retriever, ::upright, frames, fps, params, batch, chain, deliveries) }
+                        .onFailure { android.util.Log.w(TAG, "AI second look failed", it) }
+                }
+            }
         } finally {
             chain.release()
             fast.release()
@@ -425,8 +434,7 @@ object ClipDeliveryAnalyzer {
         }
         runCatching {
             val ms = { ns: Long -> ns / 1_000_000 }
-            android.util.Log.i(
-                TAG,
+            tell(
                 "timing total ${ms(System.nanoTime() - tStart)}ms frames=$analysed streaming=$streaming " +
                     "decodeWait=${stream?.let { ms(it.waitNs) }} sample=${stream?.let { ms(it.sampleNs) }} " +
                     "stumps=${ms(chain.stumpsNs)} ball=${ms(chain.ballNs)} warm=${ms(tWarm)}",
@@ -434,7 +442,11 @@ object ClipDeliveryAnalyzer {
         }
         runCatching {
             for (d in deliveries) {
-                android.util.Log.i(TAG, "delivery start=%.0f called=%.0f speed=%s bounce=%s pts=${d.path.points.size}".format(d.startMs, d.calledMs, d.speedKmh?.let { "%.1f".format(it) }, d.bounceM?.let { "%.1f".format(it) }))
+                tell("delivery start=%.0f called=%.0f speed=%s bounce=%s pts=${d.path.points.size}".format(d.startMs, d.calledMs, d.speedKmh?.let { "%.1f".format(it) }, d.bounceM?.let { "%.1f".format(it) }) +
+                    // Where the batter's stumps were seen, and where the replay draws them (the 3D ground's).
+                    " seen=${d.called?.lock?.anchor?.base?.let { "%.3f,%.3f".format(it.x, it.y) }}" +
+                    " drawn=${d.path.stumps.getOrNull(1)?.let { "%.3f,%.3f top %.3f,%.3f".format(it.first.x, it.first.y, it.second.x, it.second.y) }}" +
+                    " bowler seen=${nearBaseOf(chain)} drawn=${d.path.bowlerStumps.getOrNull(1)?.first?.let { "%.3f,%.3f".format(it.x, it.y) }}")
             }
         }
         progress.update(1f, deliveries.size, null)
@@ -453,8 +465,135 @@ object ClipDeliveryAnalyzer {
     private fun deliveryOf(called: CalledDelivery): ClipDelivery? {
         val f3 = called.flight ?: return null
         val path = called.path ?: return null
-        return ClipDelivery(called.calledMs.toDouble(), called.track.first().timestampMs.toDouble(), path, f3.speedKmh, f3)
+        return ClipDelivery(called.calledMs.toDouble(), called.track.first().timestampMs.toDouble(), path, f3.speedKmh, f3).also { it.called = called }
     }
+
+    /**
+     * THE AI'S SECOND LOOK at each delivery found (debug builds, while it is proven): its stretch
+     * of the clip decoded again, every frame, the AI looking over the corridor ([FlightScan]) and
+     * the physics solver keeping the one path a delivery could take ([FlightSolver]). That path,
+     * fitted as the tracker's would be, replaces the tracker's when the fit accepts it: on 18
+     * labelled night deliveries it held 97% of each ball, where the tracker split balls, lost
+     * them in the dark and ran on to the bat.
+     */
+    @android.annotation.SuppressLint("NewApi")
+    private fun secondLook(
+        check: BallCheck,
+        retriever: MediaMetadataRetriever,
+        upright: (Bitmap) -> Bitmap,
+        frames: Int,
+        fps: Double,
+        params: MediaMetadataRetriever.BitmapParams,
+        batch: Int,
+        chain: DeliveryChain,
+        deliveries: MutableList<ClipDelivery>,
+    ) {
+        val y = ByteArray(ClipFrames.SENSOR_W * ClipFrames.SENSOR_H)
+        val u = ByteArray(ClipFrames.SENSOR_W / 2 * (ClipFrames.SENSOR_H / 2))
+        val pixels = IntArray(ClipFrames.UPRIGHT_W * ClipFrames.UPRIGHT_H)
+        val corridor = chain.currentCorridor
+        // The AI's path for each delivery, where it gave one: a ball the tracker split in two
+        // comes back as the same path twice.
+        val paths = arrayOfNulls<List<BallSighting>>(deliveries.size)
+        val drop = HashSet<Int>()
+        for ((n, d) in deliveries.withIndex()) {
+            val called = d.called ?: continue
+            // The second piece of a ball the tracker split: inside a path the AI already gave.
+            val began = called.track.first().timestampMs
+            val same = (0 until n).firstOrNull { i ->
+                i !in drop && paths[i]?.let { began >= it.first().timestampMs - SAME_BALL_MS && began <= it.last().timestampMs } == true
+            }
+            if (same != null) {
+                drop += n
+                tell("one ball: delivery at %.0f ms is inside the AI's flight of %.0f ms".format(d.calledMs, deliveries[same].calledMs))
+                continue
+            }
+            val t0 = System.nanoTime()
+            val from = ((began - ClipFlightAnalyzer.LEAD_MS) * fps / 1000.0).toInt().coerceIn(0, frames - 1)
+            // Long enough for a whole flight even when the tracker lost the ball early.
+            val until = maxOf(called.track.last().timestampMs + ClipFlightAnalyzer.TAIL_MS, began + WHOLE_FLIGHT_MS)
+            val to = (until * fps / 1000.0).toInt().coerceIn(from, frames - 1)
+            val scan = FlightScan(check, ClipFlightAnalyzer.scanArea(corridor), threads = SECOND_LOOK_THREADS)
+            var at = from
+            while (at <= to) {
+                val got = runCatching { retriever.getFramesAtIndex(at, minOf(batch, to - at + 1), params) }.getOrNull() ?: break
+                for ((k, raw) in got.withIndex()) {
+                    val up = upright(raw)
+                    up.getPixels(pixels, 0, ClipFrames.UPRIGHT_W, 0, 0, ClipFrames.UPRIGHT_W, ClipFrames.UPRIGHT_H)
+                    up.recycle()
+                    ClipFrames.toSensorYuv(pixels, y, u)
+                    scan.frame(y, ((at + k) * 1000.0 / fps).toLong())
+                }
+                if (got.isEmpty()) break
+                at += got.size
+            }
+            val ai = ClipFlightAnalyzer.solved(scan, called.lock, corridor, 1000.0 / fps)
+            val again = ai.takeIf { it.size >= FlightEnd.MIN_FLIGHT_POINTS }?.let { chain.refit(called, it) }
+            val better = again?.let(::deliveryOf)
+            val ms = (System.nanoTime() - t0) / 1_000_000
+            runCatching {
+                tell(
+                    "ai second look %.0f ms: tracker ${called.track.size} pts %s km/h -> AI ${ai.size} pts %s km/h (${scan.spots.size} spots, ${scan.cropsScored} crops, ${to - from + 1} frames, ${ms} ms)%s".format(
+                        d.calledMs, d.speedKmh?.let { "%.1f".format(it) }, better?.speedKmh?.let { "%.1f".format(it) },
+                        if (better == null) " NO DELIVERY: dropped" else "",
+                    ),
+                )
+            }
+            /*
+             * THE AI'S VETO. Looking at every frame of the stretch, it found no delivery there
+             * that the fit accepts: what the tracker called was not a ball bowled. The 12-03
+             * night clip's two false calls (19.1 s, 52.5 s) were both of this kind; its five
+             * real balls, labelled, gave the AI a whole path each (2026-12-11).
+             */
+            if (better == null) {
+                drop += n
+                continue
+            }
+            better.frames += d.frames
+            better.tailUntilMs = d.tailUntilMs
+            deliveries[n] = better
+            paths[n] = ai
+        }
+        /*
+         * ONE BALL, ONE DELIVERY. The tracker split the 12-03 night balls at 0.6 s and 13.3 s
+         * in two (lost in the dark, picked up again); the AI's path for both pieces began on the
+         * same frame. The one holding more of the flight is kept.
+         */
+        for (i in paths.indices) for (j in i + 1 until paths.size) {
+            val a = paths[i] ?: continue
+            val b = paths[j] ?: continue
+            if (i in drop || j in drop) continue
+            if (kotlin.math.abs(a.first().timestampMs - b.first().timestampMs) <= SAME_BALL_MS) {
+                val loser = if (b.size > a.size) i else j
+                drop += loser
+                tell("one ball: deliveries at %.0f and %.0f ms are the same flight, kept %.0f".format(
+                    deliveries[i].calledMs, deliveries[j].calledMs, deliveries[if (loser == i) j else i].calledMs,
+                ))
+            }
+        }
+        for (k in drop.sortedDescending()) deliveries.removeAt(k)
+    }
+
+    private fun nearBaseOf(chain: DeliveryChain) = chain.bowlersEnd?.base?.let { "%.3f,%.3f".format(it.x, it.y) }
+
+    /** Two AI paths starting this close are one ball. */
+    private const val SAME_BALL_MS = 100L
+
+    /** The AI reads at least this long from a delivery's first sighting: a whole flight and its end. */
+    private const val WHOLE_FLIGHT_MS = 1_800L
+
+    /** Threads for the AI's second look: the clip's own analysis is over, the CPU is free. */
+    private const val SECOND_LOOK_THREADS = 4
+
+    /** To the log, and to the debug replay's trace file (the phone's log drops lines). */
+    private fun tell(line: String) {
+        android.util.Log.i(TAG, line)
+        debugTrace?.invoke(line)
+    }
+
+    /** Debug: the AI's second look at each delivery ([secondLook]); the net replay can turn it off. */
+    @Volatile
+    var aiSecondLook = true
 
     private fun jpegOf(up: Bitmap): ByteArray {
         val small = Bitmap.createScaledBitmap(up, REPLAY_W, REPLAY_H, true)

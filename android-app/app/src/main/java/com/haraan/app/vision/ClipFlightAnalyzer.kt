@@ -24,7 +24,13 @@ import java.io.File
  * 3D fit, the path drawn on the replay — reads it exactly as it reads a live flight.
  */
 class ClipFlightAnalyzer {
-    class Result(val track: List<BallSighting>, val fps: Double, val framesAnalysed: Int)
+    class Result(
+        val track: List<BallSighting>,
+        val fps: Double,
+        val framesAnalysed: Int,
+        /** What the AI scan made of the same frames, for the log: null when it did not run. */
+        val ai: String? = null,
+    )
 
     /**
      * Tracks the ball in [clip] between [fromSensorMs] and [toSensorMs] (camera clock), where
@@ -62,6 +68,9 @@ class ClipFlightAnalyzer {
             if (corridor != null && corridor.size >= 6) {
                 tracker.setCorridor(corridor[0], corridor[1], corridor[2], corridor[3], Point2(corridor[4].toDouble(), corridor[5].toDouble()))
             }
+            // THE AI'S OWN LOOK at the same frames (debug builds, while it is proven): see FlightScan.
+            val scan = BallCheck.installed?.takeIf { aiFlight }?.let { FlightScan(it, scanArea(corridor), threads = 2) }
+            var ended: List<BallSighting>? = null
             val y = ByteArray(ClipFrames.SENSOR_W * ClipFrames.SENSOR_H)
             val u = ByteArray(ClipFrames.SENSOR_W / 2 * (ClipFrames.SENSOR_H / 2))
             val pixels = IntArray(ClipFrames.UPRIGHT_W * ClipFrames.UPRIGHT_H)
@@ -77,18 +86,30 @@ class ClipFlightAnalyzer {
                     raw.recycle()
                     ClipFrames.toSensorYuv(pixels, y, u)
                     val ts = (clipStartSensorMs + (at + k) * 1000.0 / fps).toLong()
+                    scan?.frame(y, ts)
+                    analysed++
+                    if (ended != null) continue
                     val sighting = tracker.onFrame(y, ClipFrames.SENSOR_W, ClipFrames.SENSOR_H, ClipFrames.SENSOR_W, 90, ts)
                     runCatching { sizer.frame(y, ClipFrames.SENSOR_W, ClipFrames.SENSOR_H, ClipFrames.SENSOR_W, 90, ts, sighting, tracker.lastCandidates) }
-                    analysed++
                     val track = sizer.sized(tracker.track())
-                    // Done as soon as the flight is: what follows is the batter and the bat.
+                    // Done as soon as the flight is: what follows is the batter and the bat. The
+                    // AI scan reads on to the end of the stretch: the tracker may have stopped early.
                     if (wicket != null && FlightEnd.check(track, ts, uprightAspect, wicket) != null) {
-                        return track.takeIf { it.size >= FlightEnd.MIN_FLIGHT_POINTS }?.let { Result(it, fps, analysed) }
+                        if (scan == null) {
+                            return track.takeIf { it.size >= FlightEnd.MIN_FLIGHT_POINTS }?.let { Result(it, fps, analysed) }
+                        }
+                        ended = track
                     }
                 }
                 at += n
             }
-            return sizer.sized(tracker.track()).takeIf { it.size >= FlightEnd.MIN_FLIGHT_POINTS }?.let { Result(it, fps, analysed) }
+            val tracked = (ended ?: sizer.sized(tracker.track())).takeIf { it.size >= FlightEnd.MIN_FLIGHT_POINTS }
+            if (scan == null) return tracked?.let { Result(it, fps, analysed) }
+            val ai = solved(scan, wicket, corridor, 1000.0 / fps)
+            val said = "AI scan ${scan.spots.size} spots (${scan.cropsScored} crops, ${scan.tilesSeen} tiles) -> ${ai.size} pts; tracker ${tracked?.size ?: 0} pts"
+            runCatching { Log.i(TAG, said) }
+            val pick = if (ai.size >= FlightEnd.MIN_FLIGHT_POINTS) ai else tracked
+            return pick?.let { Result(it, fps, analysed, said) }
         } catch (t: Throwable) {
             runCatching { Log.w(TAG, "clip analysis failed", t) }
             return null
@@ -100,6 +121,32 @@ class ClipFlightAnalyzer {
 
     companion object {
         private const val TAG = "ClipFlightAnalyzer"
+
+        /** Debug: let the AI scan and the physics solver read the ball ([FlightScan], [FlightSolver]). */
+        @Volatile
+        var aiFlight = true
+
+        /** The corridor widened a little on each side: the AI looks there. Null: the whole picture. */
+        internal fun scanArea(corridor: FloatArray?): FloatArray? = corridor?.takeIf { it.size >= 4 }?.let {
+            floatArrayOf(it[0] - AREA_MARGIN, it[1] - AREA_MARGIN, it[2] + AREA_MARGIN, it[3] + AREA_MARGIN)
+        }
+
+        /**
+         * The delivery [FlightSolver] finds in [scan]'s spots, as a track like the tracker's
+         * (upright normalised, camera ms), or empty. It must head for the batter's stumps:
+         * [wicket]'s foot, else the corridor's target.
+         */
+        internal fun solved(scan: FlightScan, wicket: WicketLock?, corridor: FloatArray?, frameMs: Double): List<BallSighting> {
+            val w = ClipFrames.UPRIGHT_W
+            val h = ClipFrames.UPRIGHT_H
+            val foot = wicket?.anchor?.base ?: corridor?.takeIf { it.size >= 6 }?.let { Point2(it[4].toDouble(), it[5].toDouble()) }
+            val target = foot?.let { Point2(it.x * w, it.y * h) }
+            return FlightSolver.solve(scan.spots, target, frameMs).map {
+                BallSighting(Math.round(it.tMs), it.x / w, it.y / h, it.p, 0)
+            }
+        }
+
+        private const val AREA_MARGIN = 0.08f
 
         /** Frames decoded per call: one sequential decode instead of a seek per frame. */
         private const val BATCH = 16

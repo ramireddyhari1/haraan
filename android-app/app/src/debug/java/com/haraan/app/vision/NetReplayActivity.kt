@@ -92,6 +92,8 @@ class NetReplayActivity : ComponentActivity() {
         val to = intent?.getIntExtra("to", Int.MAX_VALUE) ?: Int.MAX_VALUE
         val every = intent?.getIntExtra("every", 1) ?: 1
         OpenCvBallTracker.aiRescue = intent?.getBooleanExtra("rescue", false) ?: false
+        // --ez ai false: the clip read without the AI second look (FlightScan + FlightSolver), for a before/after.
+        ClipDeliveryAnalyzer.aiSecondLook = intent?.getBooleanExtra("ai", true) ?: true
         // As Track a clip does: the trained detector, if switched on (it is by default in debug).
         BallCheck.sync(applicationContext)
         // --ez trace true: the tracker's per-frame lines into files/trace.txt.

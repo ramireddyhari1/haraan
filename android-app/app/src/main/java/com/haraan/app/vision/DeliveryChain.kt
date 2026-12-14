@@ -147,6 +147,9 @@ class DeliveryChain(
         return call(tail, l.withFarSpan(), tail.last().timestampMs)
     }
 
+    /** [called] fitted again with [track] in place of the tracker's — the AI's whole flight ([FlightSolver]). */
+    fun refit(called: CalledDelivery, track: List<BallSighting>): CalledDelivery? = call(track, called.lock, called.calledMs)
+
     /** The ball tracker's own rejection counts, for the scoreboard. */
     fun ballDiagnostics() = ball.diagnostics()
 
