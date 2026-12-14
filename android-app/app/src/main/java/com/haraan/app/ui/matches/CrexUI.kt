@@ -278,36 +278,43 @@ private fun FinishedScores(state: MatchUiState) {
     val win = Color(0xFF2563EB) // brand blue
     val rows = listOf(1, 2).mapNotNull { team ->
         val inn = state.inningsCards.lastOrNull { it.battingTeam == team }
-        val name = if (team == 1) state.team1 else state.team2
+        val code = if (team == 1) state.team1 else state.team2
+        // The full team name ("Seethapuram"), falling back to the code when there is none.
+        val full = (if (team == 1) state.team1FullName else state.team2FullName).ifBlank { code }
         val logo = if (team == 1) state.team1Logo else state.team2Logo
-        when {
-            inn != null -> Triple(team, name to logo, "${inn.runs}/${inn.wickets}" to inn.overs)
-            else -> Triple(team, name to logo, "" to "")
-        }
-    }.sortedBy { if (it.first == state.winnerTeam) 0 else 1 }
+        FinishedRow(
+            team, code, full, logo,
+            score = inn?.let { "${it.runs}/${it.wickets}" }.orEmpty(),
+            overs = inn?.overs.orEmpty(),
+        )
+    }.sortedBy { if (it.team == state.winnerTeam) 0 else 1 }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        rows.forEach { (team, who, figures) ->
-            val (name, logo) = who
-            val (score, overs) = figures
+        rows.forEach { (team, code, full, logo, score, overs) ->
             val won = team == state.winnerTeam
             val strong = won || state.winnerTeam == 0
             val ink = if (strong) HeroInk else HeroInk.copy(alpha = 0.55f)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                HeroCrest(teamShortCode(name), Modifier.size(32.dp), iconRef = logo)
+                HeroCrest(teamShortCode(code), Modifier.size(32.dp), iconRef = logo)
                 Spacer(Modifier.width(10.dp))
-                Text(
-                    teamShortCode(name), color = ink, fontSize = 17.sp,
-                    fontWeight = if (won) FontWeight.ExtraBold else FontWeight.SemiBold, letterSpacing = 0.4.sp,
-                )
-                if (won) {
-                    Spacer(Modifier.width(8.dp))
+                // Full name and the WON tag share the free width; a long name ellipsises
+                // rather than pushing the score.
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "WON", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp,
-                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(win).padding(horizontal = 7.dp, vertical = 3.dp),
+                        full, color = ink, fontSize = 16.sp,
+                        fontWeight = if (won) FontWeight.ExtraBold else FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (won) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "WON", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp,
+                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(win).padding(horizontal = 7.dp, vertical = 3.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
                 }
-                Spacer(Modifier.weight(1f))
                 if (score.isBlank()) {
                     Text("Did not bat", color = ink, fontSize = 13.sp)
                 } else {
@@ -326,12 +333,27 @@ private fun FinishedScores(state: MatchUiState) {
             }
         }
         val result = state.resultLabel.trim()
-        if (result.isNotBlank()) {
+        // The day it was played, from "11 Dec 2026, 2:50 PM".
+        val date = state.startLabel.substringBefore(",").trim()
+        if (result.isNotBlank() || date.isNotBlank()) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(HeroInk.copy(alpha = 0.16f)))
-            Text(result, color = win, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    result, color = win, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                )
+                if (date.isNotBlank()) {
+                    Spacer(Modifier.width(10.dp))
+                    Text(date, color = HeroInk.copy(alpha = 0.65f), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+            }
         }
     }
 }
+
+private data class FinishedRow(
+    val team: Int, val code: String, val full: String, val logo: String, val score: String, val overs: String,
+)
 
 /** The fielding side on one quiet line: crest, code, and its score or "Yet to bat". */
 @Composable
