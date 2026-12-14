@@ -77,6 +77,10 @@ fun SquadsTab(state: MatchUiState, onOpenPlayer: (SquadMember) -> Unit) {
                 )
                 PlayerGrid(bench, onOpenPlayer)
             }
+            // The same signature that closes every ActionBoard tab and the website's pages.
+            Box(Modifier.padding(horizontal = 20.dp)) {
+                com.haraan.app.ui.main.MadeWithLoveMark(topPadding = 36.dp)
+            }
         }
         Spacer(Modifier.height(90.dp))
     }

@@ -4048,7 +4048,7 @@ private val PulseBand = Brush.verticalGradient(listOf(Color(0xFF0F8A4E), Color(0
  * the background; only the heart carries colour.
  */
 @Composable
-private fun MadeWithLoveMark(topPadding: androidx.compose.ui.unit.Dp = 40.dp) {
+internal fun MadeWithLoveMark(topPadding: androidx.compose.ui.unit.Dp = 40.dp) {
   val ink = Color(0xFF0F172A).copy(alpha = 0.11f)
   val style = androidx.compose.ui.text.TextStyle(
     fontFamily = com.haraan.app.ui.theme.PlusJakartaSans,
