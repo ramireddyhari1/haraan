@@ -770,7 +770,7 @@ class LiveMatchController extends Controller
             // Ball-by-ball commentary feed (newest first), replayed from the log.
             'commentary' => $commentary,
             // Impact ranking (MVP tab) derived from the same replayed cards.
-            'mvp' => $this->buildMvp($match, $cards, $viewer),
+            'mvp' => $mvp = $this->buildMvp($match, $cards, $viewer),
             // Which side won: 1 = team1/home, 2 = team2/away, 0 = live, tied or unknown.
             // Same reading the XP ledger uses, so the MVP tab's Player of the Match always
             // comes from the side the ledger paid the win to.
@@ -784,7 +784,12 @@ class LiveMatchController extends Controller
             'milestones' => $this->buildMilestones($match),
             // Badges the players unlocked with this match (the reward engine stamps each
             // unlock with the match that earned it). Finished matches only.
-            'badgesUnlocked' => $this->buildBadgesUnlocked($match),
+            // Ahead of them, the fun one-match tags ("Thirty Club!", "Net Ripper!") worked
+            // out from the MVP figures — box cricket and normal grounds have their own sets.
+            'badgesUnlocked' => array_slice(array_merge(
+                $this->buildMatchTags($match, $mvp),
+                $this->buildBadgesUnlocked($match),
+            ), 0, 40),
             // Fan vote: viewers pick their own Player of the match after the match ends.
             // Null while live, or when switched off in /control.
             'fanVote' => \App\Services\Stats\MatchFanVote::summary($match, $viewer),
@@ -1705,6 +1710,18 @@ class LiveMatchController extends Controller
         }
     }
 
+    /** One-match tags from the MVP figures — see MatchTags. */
+    private function buildMatchTags(LiveMatch $match, array $mvp): array
+    {
+        try {
+            return \App\Services\Stats\MatchTags::forMatch($match, $mvp);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return [];
+        }
+    }
+
     /** What this match meant beyond its scorecard — see CricketMilestones. */
     private function buildMilestones(LiveMatch $match): array
     {
@@ -1888,6 +1905,7 @@ class LiveMatchController extends Controller
                 'ballsBowled'  => $r['ballsBowled'],
                 'runsConceded' => $r['runsConceded'],
                 'maidens'      => $r['maidens'],
+                'out'          => $r['out'],
             ];
         }
 

@@ -156,41 +156,38 @@ internal fun BadgesUnlockedRow(badges: List<MatchBadge>, onOpen: (Int) -> Unit) 
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         badges.forEachIndexed { i, b ->
-            val accent = tierAccent(artTier(b.tier))
             val view = LocalView.current
+            // Plain white card: the medal and the player's face as two equal circles, the
+            // medal overlapping the face, then the badge name, a rule, and who earned it.
             Column(
                 Modifier
-                    .width(158.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Brush.verticalGradient(listOf(accent.copy(alpha = 0.10f), Color.White, Color.White)))
-                    .border(1.dp, Color(0xFFE7E9EE), RoundedCornerShape(20.dp))
+                    .width(160.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.White)
+                    .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(18.dp))
                     .clickable {
                         view.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
                         onOpen(i)
                     }
-                    .padding(top = 14.dp, bottom = 12.dp),
+                    .padding(top = 18.dp, bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(Modifier.width(130.dp).height(88.dp)) {
-                    BadgeArt(b, 86.dp, Modifier.align(Alignment.CenterStart))
-                    Head(b, 50.dp, 2.dp, Modifier.align(Alignment.BottomEnd))
+                Box(Modifier.width(122.dp).height(76.dp)) {
+                    Head(b, 76.dp, 0.dp, Modifier.align(Alignment.CenterEnd))
+                    BadgeArt(b, 76.dp, Modifier.align(Alignment.CenterStart))
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(18.dp))
                 Text(
-                    b.label, color = Ink, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 17.sp,
-                    modifier = Modifier.padding(horizontal = 10.dp).height(36.dp),
+                    b.label, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 12.dp),
                 )
+                Spacer(Modifier.height(12.dp))
+                Box(Modifier.padding(horizontal = 14.dp).fillMaxWidth().height(1.dp).background(Color(0xFFE5E7EB)))
+                Spacer(Modifier.height(12.dp))
                 Text(
-                    artTier(b.tier).uppercase(), color = accent, fontSize = 9.5.sp,
-                    fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp,
-                )
-                Spacer(Modifier.height(8.dp))
-                Box(Modifier.width(120.dp).height(1.dp).background(Color(0xFFEDEFF3)))
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    b.name, color = Color(0xFF374151), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 10.dp),
+                    b.name, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp),
                 )
             }
         }
