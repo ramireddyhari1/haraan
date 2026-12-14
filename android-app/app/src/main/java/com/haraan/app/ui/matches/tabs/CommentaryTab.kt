@@ -582,106 +582,92 @@ private fun DrawScope.drawCricketBall(color: Color) {
  * printed in two colours, and it costs one row instead of two cards per dismissal.
  */
 /**
- * A milestone, given the room a milestone deserves.
- *
- * Everything else in this feed is a line of text. A fifty rendered as another line of text
- * is the same failure the hero card had before the boundary burst: the biggest moment of
- * an innings drawn exactly like the smallest. So this is a BANNER — full width, the
- * event's own colour, the number set enormous behind the words — and it is the only thing
- * in the feed that looks like this, which is what makes it register while scrolling.
- *
- * Colour carries the rank: a hundred is gold, a fifty is the brand blue, a stand is green,
- * a chase won is the winning red. No emoji anywhere near it — a trophy glyph would make it
- * look like a mobile game, not a scoreboard.
+ * A fifty, hundred or fifty stand, laid out the way CREX does it: one solid banner in the
+ * batting side's dark colour, the face on the left, the name with "Scored 50 in 28 balls"
+ * under it, and the figure large in gold on the right. Name and balls are read from the
+ * server's own line ("<name> brings up a FIFTY", "52 off 28 · 3x4 · 2x6"), so nothing here
+ * is invented.
  */
 @Composable
 private fun MilestoneBanner(line: CommentaryLine) {
-    val accent = when (line.milestoneKind) {
-        "century" -> Color(0xFFD97706)
-        "partnership" -> Color(0xFF15803D)
-        "target" -> Color(0xFFDC2626)
-        else -> CrexColors.AccentBlue
+    val isStand = line.milestoneKind == "partnership"
+    val name = if (isStand) {
+        line.text.substringBefore(" — ").substringBefore(" - ").trim()
+    } else {
+        line.text.substringBefore(" brings up").substringBefore(" moves to").trim()
     }
-    val eyebrow = when (line.milestoneKind) {
-        "century" -> "MILESTONE"
-        "partnership" -> "PARTNERSHIP"
-        "target" -> "MATCH WON"
-        else -> "MILESTONE"
+    val runs = line.detail.substringBefore(" off ", "").trim().toIntOrNull()
+    val balls = Regex("""off (\d+)""").find(line.detail)?.groupValues?.get(1)
+    val shots = line.detail.split("·").drop(1).joinToString("  ") { it.trim() }
+    val sub = when {
+        isStand && balls != null -> "${line.label} stand in $balls balls"
+        isStand -> "${line.label} partnership"
+        balls != null -> "Scored ${line.label} in $balls balls"
+        else -> line.detail
     }
+    // CREX colours the banner by team; each innings' batting side gets its own dark tone.
+    val bg = if (line.innings % 2 == 1) MilestoneBrown else MilestoneMaroon
 
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 7.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .then(if (!isStand) Modifier.opensPlayer(name) else Modifier)
             .clip(RoundedCornerShape(16.dp))
-            .background(
-                Brush.horizontalGradient(
-                    listOf(accent.copy(alpha = 0.16f), accent.copy(alpha = 0.05f))
-                )
-            )
-            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+            .background(bg)
+            .padding(start = 14.dp, end = 18.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        // The number, enormous and faint, bled off the right edge. It reads as texture at a
-        // glance and as the figure itself when you look — the same trick the MVP card uses,
-        // so the two feel like one product.
-        Text(
-            line.label,
-            color = accent.copy(alpha = 0.13f),
-            fontSize = 112.sp,
-            fontWeight = FontWeight.Black,
-            maxLines = 1,
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp),
-            style = TextStyle(fontFeatureSettings = "tnum")
-        )
-
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 18.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // ZONE 1 — the player. Large enough to be the reason you stop scrolling. A
-            // partnership belongs to two people, so rather than picking one of them to
-            // portray it shows the number itself at the same size: the column is never
-            // empty, and the card keeps one shape whatever kind of milestone it is.
-            if (line.milestoneKind == "fifty" || line.milestoneKind == "century") {
-                MilestoneFace(line.text, line.photoUrl, accent)
-            } else {
-                MilestoneDisc(line.label, accent)
+        if (isStand) {
+            Box(
+                Modifier.size(52.dp.fontScaled()).clip(CircleShape).background(Color.White.copy(alpha = 0.10f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    name.split("&").joinToString("") { it.trim().take(1).uppercase() },
+                    color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold
+                )
             }
-            Spacer(Modifier.width(16.dp))
-
-            // ZONE 2 — what happened, in three descending weights: what kind of moment,
-            // then the sentence, then the figures behind it.
-            Column(modifier = Modifier.weight(1f)) {
+        } else {
+            PlayerFace(
+                playerId = line.playerId,
+                photoUrl = line.photoUrl,
+                name = name,
+                size = 52.dp.fontScaled(),
+                ring = Color.Transparent,
+                ringWidth = 0.dp,
+                faceBg = Color.White.copy(alpha = 0.10f),
+                initialColor = Color.White
+            )
+        }
+        Spacer(Modifier.width(if (!isStand && memberTierOf(name, line.playerId).isMember) 18.dp else 14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                name.ifBlank { line.text }, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(sub, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, maxLines = 1)
+            if (!isStand && (shots.isNotBlank() || (runs != null && runs != line.label.toIntOrNull()))) {
+                Spacer(Modifier.height(2.dp))
                 Text(
-                    eyebrow,
-                    color = accent,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 1.5.sp
+                    listOfNotNull(runs?.takeIf { it != line.label.toIntOrNull() }?.let { "$it runs" }, shots.ifBlank { null })
+                        .joinToString("  ·  "),
+                    color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, maxLines = 1
                 )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    line.text,
-                    color = CrexColors.TextPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Black,
-                    lineHeight = 22.sp,
-                    maxLines = 3,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                )
-                if (line.detail.isNotBlank()) {
-                    Spacer(Modifier.height(7.dp))
-                    Text(
-                        line.detail,
-                        color = CrexColors.TextSecondary,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
             }
         }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            line.label, color = MilestoneGold, fontSize = 34.sp, fontWeight = FontWeight.Bold,
+            style = TextStyle(fontFeatureSettings = "tnum"), maxLines = 1
+        )
     }
 }
+
+private val MilestoneBrown = Color(0xFF4E3532)
+private val MilestoneMaroon = Color(0xFF6B2A30)
+private val MilestoneGold = Color(0xFFEBCB7A)
 
 /** The end of the match in the feed: a raised final-score card. */
 @Composable
@@ -692,62 +678,6 @@ private fun MatchResultCard(line: CommentaryLine, state: MatchUiState) {
         fallbackResult = line.text,
         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
     )
-}
-
-/**
- * Zone 1 for a milestone with no single owner — a stand, or a chase won.
- *
- * The number at portrait size keeps every milestone card the same shape, so the feed does
- * not visibly reflow between a fifty and a partnership. Filling the slot with a generic
- * icon instead would say nothing that the words beside it do not already say.
- */
-@Composable
-private fun MilestoneDisc(label: String, accent: Color) {
-    Box(
-        modifier = Modifier
-            .size(84.dp)
-            .clip(CircleShape)
-            .background(accent.copy(alpha = 0.16f))
-            .border(2.5.dp, accent.copy(alpha = 0.6f), CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            label,
-            color = accent,
-            fontSize = if (label.length > 3) 18.sp else 26.sp,
-            fontWeight = FontWeight.Black,
-            style = TextStyle(fontFeatureSettings = "tnum")
-        )
-    }
-}
-
-/** The milestone-maker's face; initials in the event colour when they have no photo. */
-@Composable
-private fun MilestoneFace(text: String, photoUrl: String, accent: Color) {
-    Box(
-        modifier = Modifier
-            .size(84.dp)
-            .clip(CircleShape)
-            .background(accent.copy(alpha = 0.16f))
-            .border(2.5.dp, accent.copy(alpha = 0.6f), CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        if (photoUrl.isNotBlank()) {
-            AsyncImage(
-                model = photoUrl,
-                contentDescription = null,
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().clip(CircleShape),
-            )
-        } else {
-            Image(
-                painter = painterResource(id = R.drawable.ic_default_player_avatar),
-                contentDescription = text,
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().clip(CircleShape),
-            )
-        }
-    }
 }
 
 @Composable
