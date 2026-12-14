@@ -432,6 +432,31 @@ private fun ThisOverStrip(balls: List<String>) {
     }
 }
 
+/**
+ * How the latest wicket of the current innings fell, as an umpire's word: "RUN OUT",
+ * "LBW", "BOWLED", "CAUGHT", "STUMPED", "HIT WICKET". Read from the batting card's
+ * dismissal ("run out (X)", "lbw b Y", "c X b Y"…); null when the card has no wicket yet,
+ * so the caller falls back to plain "OUT".
+ */
+internal fun lastDismissalKind(innings: List<InningsCard>): String? {
+    val card = innings.lastOrNull() ?: return null
+    val fow = card.fallOfWickets.lastOrNull() ?: return null
+    val how = card.batters.lastOrNull { it.name == fow.batter && it.out }?.dismissal
+        ?.trim()?.lowercase().orEmpty()
+    return when {
+        how.isBlank() -> null
+        how.startsWith("run out") -> "RUN OUT"
+        how.startsWith("lbw") -> "LBW"
+        how.startsWith("st ") || how.startsWith("stumped") -> "STUMPED"
+        how.startsWith("c & b") || how.startsWith("c and b") -> "CAUGHT & BOWLED"
+        how.startsWith("c ") || how.startsWith("caught") -> "CAUGHT"
+        how.startsWith("b ") || how.startsWith("bowled") -> "BOWLED"
+        how.startsWith("hit wicket") || how.startsWith("hw") -> "HIT WICKET"
+        how.startsWith("retired") -> "RETIRED"
+        else -> null
+    }
+}
+
 @Composable
 private fun HeroLastBall(state: MatchUiState) {
     Column(
@@ -465,7 +490,7 @@ private fun HeroLastBall(state: MatchUiState) {
             if (inPlay) {
                 // The scorer tapped BALL: the bowler is running in. Loops until the result
                 // lands, then the slot hands back to the last-ball glyph and its burst.
-                DeliveryInPlay(Modifier.size(width = 90.dp, height = 84.dp))
+                DeliveryInPlay(Modifier.size(width = 80.dp, height = 76.dp))
             } else {
                 // The umpire gives the signal for the last ball; the caption under him
                 // names it, or reads the runs when there is no signal to give.
@@ -479,18 +504,20 @@ private fun HeroLastBall(state: MatchUiState) {
                             runs = runs,
                             ballKey = ballKey,
                             color = HeroInk,
-                            modifier = Modifier.size(width = 100.dp, height = 118.dp),
+                            modifier = Modifier.size(width = 80.dp, height = 92.dp),
                         )
                     } else {
                         UmpireSignal(
                             ball = lastBall,
                             ballKey = ballKey,
                             holdMs = HeroFlashMs,
-                            modifier = Modifier.size(width = 100.dp, height = 118.dp),
+                            modifier = Modifier.size(width = 80.dp, height = 92.dp),
                         )
                     }
                     val caption = when {
                         state.thisOver.isEmpty() -> "LAST BALL"
+                        // A wicket names how it fell, read from the scorecard's dismissal.
+                        call == UmpireCall.OUT -> lastDismissalKind(state.inningsCards) ?: call.caption
                         call != UmpireCall.STAND -> call.caption
                         runs == "0" -> "DOT BALL"
                         runs == "1" -> "RUN"
@@ -498,7 +525,7 @@ private fun HeroLastBall(state: MatchUiState) {
                     }
                     Text(
                         caption, color = HeroInk,
-                        fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp, maxLines = 1,
+                        fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp, maxLines = 1,
                     )
                 }
             }
@@ -718,7 +745,7 @@ fun LiveScoreCard(state: MatchUiState, modifier: Modifier = Modifier) {
                     if (pulse.value > 0f) drawRect(pulseColor.copy(alpha = pulse.value * 0.42f))
                 }
                 .border(1.dp, HeroHairline, RoundedCornerShape(RibbonCardRadius - band))
-                .padding(horizontal = 18.dp, vertical = 14.dp)
+                .padding(horizontal = 18.dp, vertical = if (state.isLive) 10.dp else 14.dp)
         ) {
                 // Innings replayed from the ball log are the truth for who is in and what the
                 // first side made; the flat score fields only guess the batting side from the
@@ -769,7 +796,7 @@ fun LiveScoreCard(state: MatchUiState, modifier: Modifier = Modifier) {
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(if (state.isLive) 4.dp else 10.dp))
 
                 if (!state.isLive) {
                     // Finished: no side is batting any more, so neither owns the card. Both
@@ -800,9 +827,9 @@ fun LiveScoreCard(state: MatchUiState, modifier: Modifier = Modifier) {
                     if (state.isLive) HeroLastBall(state = state)
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Box(Modifier.fillMaxWidth().height(1.dp).background(HeroInk.copy(alpha = 0.16f)))
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 FieldingLine(
                     name = if (battingIsTeam2) state.team1 else state.team2,
@@ -812,7 +839,7 @@ fun LiveScoreCard(state: MatchUiState, modifier: Modifier = Modifier) {
                 )
 
                 if (state.isLive) {
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     ThisOverStrip(state.thisOver)
                 } else {
                     val result = state.resultLabel.trim()
