@@ -53,7 +53,6 @@ import com.haraan.app.ui.matches.CrexColors
 import com.haraan.app.ui.matches.MatchUiState
 import com.haraan.app.ui.matches.RecentOver
 import com.haraan.app.ui.theme.HaraanColors
-import com.haraan.app.ui.theme.premiumCardShadow
 import com.haraan.app.ui.membership.MemberTierChip
 import com.haraan.app.ui.membership.memberFrame
 import com.haraan.app.ui.membership.memberTierOf
@@ -394,11 +393,12 @@ private fun CommentaryHeader(text: String) {
 }
 
 /**
- * Premium red WICKET banner shown inline in the feed for every dismissal — the out
- * batter's name + figures, how they went, and the score at the fall. Name/figures/score
- * are cross-referenced from the replayed innings (fall-of-wickets → batting card) so it's
- * all real; if a live wicket hasn't landed in the card yet it degrades to the dismissal
- * line alone.
+ * A dismissal, laid out the way CREX does it: a deep-red banner for the batter who is out
+ * (face with an OUT tag, name, runs (balls) in yellow, the wicket number, the dismissal in
+ * scorecard notation, 4s/6s and SR), then the ball itself as a plain feed entry: the over
+ * with "<bowler> to <batter>", and the commentary beside a red W. Every figure comes from
+ * the replayed innings (fall-of-wickets -> batting card); a part that isn't there yet is
+ * left out rather than guessed.
  */
 @Composable
 private fun WicketBanner(line: CommentaryLine, state: MatchUiState) {
@@ -406,182 +406,156 @@ private fun WicketBanner(line: CommentaryLine, state: MatchUiState) {
     val fow = card?.fallOfWickets?.firstOrNull { it.over == line.over }
     val batterName = fow?.batter?.takeIf { it.isNotBlank() }
     val bat = batterName?.let { name -> card?.batters?.firstOrNull { it.name == name } }
-    val figures = bat?.let { "${it.runs} (${it.balls})" }
-    // The feed text reads "<bowler> to <batter>, OUT! <how>" — the card already carries
-    // WICKET, the batter and the figures, so only the "<how>" tail is new information.
-    // (removePrefix alone missed it: the OUT! sits mid-string, not at the front.) Falls
-    // back to the whole line if a source ever phrases a dismissal without the marker.
-    val dismissal = line.text
-        .substringAfter("OUT!", line.text)
-        .trim().removePrefix(",").trim()
-        .ifBlank { "out" }
-    val scoreAtFall = fow?.let { "${it.score}-${it.wicketNo}" }
+    val name = batterName ?: line.battingName.ifBlank { "Batter" }
+    val notation = bat?.dismissal?.trim().orEmpty().takeUnless { it.equals("not out", ignoreCase = true) }.orEmpty()
+    // The feed text reads "<bowler> to <batter>, OUT! <how>": the head goes on the over
+    // line, the tail is the commentary. Without that shape, the bowler comes from the
+    // scorecard's "... b <bowler>".
+    val hasOut = line.text.contains("OUT!")
+    val story = line.text.substringAfter("OUT!", line.text).trim().removePrefix(",").trim()
+    val head = if (hasOut) line.text.substringBefore("OUT!").trim().removeSuffix(",").trim() else ""
+    val bowler = notation.substringAfterLast(" b ", "").ifBlank { notation.removePrefix("b ").takeIf { notation.startsWith("b ") }.orEmpty() }
+    val ballLine = head.ifBlank { if (bowler.isNotBlank()) "$bowler to $name" else "" }
 
-    val faceSize = 62.dp.fontScaled()
-    val shape = RoundedCornerShape(18.dp)
-
-    Row(
-        modifier = Modifier
+    Column(
+        Modifier
             .fillMaxWidth()
-            .opensPlayer(batterName)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-            .premiumCardShadow(radius = 18.dp, ambient = 10.dp, contact = 2.dp)
-            .clip(shape)
             .background(CrexColors.Surface)
-            .border(1.dp, WicketRed.copy(alpha = 0.22f), shape)
-            // One red edge on a white card — the colour marks the moment, the card stays
-            // in the same family as every other row in the feed.
-            .drawBehind { drawRect(WicketRed, size = Size(4.dp.toPx(), size.height)) }
-            .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .drawBehind { drawLine(CrexColors.Border, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
+            .padding(top = 12.dp, bottom = 14.dp)
     ) {
-        // The player is the subject of a dismissal, not the ball — so their face leads
-        // and the W rides it as a badge, cut out of the photo by a white collar.
-        Box(contentAlignment = Alignment.BottomEnd) {
-            PlayerFace(
-                playerId = line.playerId,
-                photoUrl = line.photoUrl,
-                name = batterName ?: line.battingName,
-                size = faceSize,
-                ring = WicketRed,
-                ringWidth = 2.5.dp,
-                faceBg = WicketTint,
-                initialColor = WicketRed
-            )
-            Box(
-                modifier = Modifier
-                    .offset(x = 4.dp, y = 3.dp)
-                    .size(24.dp.fontScaled()).clip(CircleShape).background(CrexColors.Surface),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier.size(19.dp.fontScaled()).clip(CircleShape).background(WicketRed),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        "W", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                        style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+        // The banner.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .opensPlayer(batterName)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Brush.horizontalGradient(listOf(OutMaroon, OutRed)))
+                .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(contentAlignment = Alignment.BottomCenter) {
+                Box(Modifier.padding(bottom = 8.dp)) {
+                    PlayerFace(
+                        playerId = line.playerId,
+                        photoUrl = line.photoUrl,
+                        name = name,
+                        size = 50.dp.fontScaled(),
+                        ring = Color.White.copy(alpha = 0.35f),
+                        ringWidth = 1.5.dp,
+                        faceBg = OutMaroonDeep,
+                        initialColor = Color.White
                     )
                 }
-            }
-        }
-        Spacer(Modifier.width(if (memberTierOf(batterName ?: line.battingName, line.playerId).isMember) 20.dp else 14.dp))
-        Column(Modifier.weight(1f)) {
-            // "WICKET" alone. The dismissal line below already says how.
-            Text("WICKET", color = WicketRed, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
-            Spacer(Modifier.height(2.dp))
-            Text(
-                batterName ?: line.battingName.ifBlank { "Batter" },
-                color = CrexColors.TextPrimary, fontSize = 18.sp, lineHeight = 22.sp,
-                fontFamily = com.haraan.app.theme.ArchivoDisplay,
-                maxLines = 2,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-            )
-            if (figures != null) {
                 Text(
-                    figures,
-                    color = CrexColors.TextSecondary, fontSize = 15.sp,
-                    fontFamily = com.haraan.app.theme.ArchivoDisplay,
-                    style = TextStyle(fontFeatureSettings = "tnum")
+                    "OUT",
+                    color = OutYellow, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp,
+                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(OutMaroonDeep)
+                        .border(1.dp, OutYellow.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
                 )
             }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                dismissal, color = CrexColors.TextSecondary,
-                fontSize = 13.5.sp, lineHeight = 18.sp, maxLines = 3,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        // The picture of the wicket, then what it cost — stacked, so neither sits on the other.
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Canvas(Modifier.size(width = 70.dp.fontScaled(), height = 58.dp.fontScaled())) { drawBowledScene() }
-            if (scoreAtFall != null) {
-                Text(
-                    scoreAtFall, color = CrexColors.TextPrimary, fontSize = 20.sp,
-                    fontFamily = com.haraan.app.theme.ArchivoDisplay,
-                    style = TextStyle(fontFeatureSettings = "tnum")
-                )
+            Spacer(Modifier.width(if (memberTierOf(name, line.playerId).isMember) 16.dp else 12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        name, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (bat != null) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "${bat.runs} (${bat.balls})", color = OutYellow, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                            style = TextStyle(fontFeatureSettings = "tnum"), maxLines = 1
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (notation.isNotBlank()) {
+                        Text(
+                            notation, color = Color.White.copy(alpha = 0.82f), fontSize = 13.sp,
+                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    if (fow != null) {
+                        Text(
+                            "Wkt #${fow.wicketNo}", color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
             }
-            if (line.over.isNotBlank()) {
-                Text("${line.over} ov", color = CrexColors.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            if (bat != null) {
+                Spacer(Modifier.width(10.dp))
+                OutStat("4s/6s", "${bat.fours}/${bat.sixes}")
+                Spacer(Modifier.width(14.dp))
+                OutStat("SR", bat.strikeRate)
+            }
+        }
+        // The ball, as a plain feed entry under the banner.
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                line.over, color = CrexColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+                modifier = Modifier.width(44.dp.fontScaled())
+            )
+            if (ballLine.isNotBlank()) {
+                Text(ballLine, color = CrexColors.TextMuted, fontSize = 13.sp, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
+        }
+        if (story.isNotBlank()) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
+                Box(Modifier.width(44.dp.fontScaled())) {
+                    Box(
+                        Modifier.padding(top = 1.dp).size(24.dp.fontScaled()).clip(CircleShape).background(WicketRed),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "W", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+                        )
+                    }
+                }
+                Text(
+                    story, color = CrexColors.TextPrimary, fontSize = 15.sp, lineHeight = 22.sp,
+                    fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f)
+                )
             }
         }
     }
 }
 
-// Illustration palette for the bowled scene — real wood and real leather, not brand flat.
-private val WicketTint = Color(0xFFFDECEC)
-private val WoodFill = Color(0xFFE6C79A)
-private val WoodLine = Color(0xFF9A7240)
-private val WoodLight = Color(0xFFF6E3C4)
-private val SceneLeather = Color(0xFFC62828)
-private val SceneLeatherDark = Color(0xFF8E1B1B)
-
-/**
- * A hand-drawn "bowled" moment: a crease and ground shadow, leg and middle stumps standing,
- * the off stump knocked back, both bails flying, and the ball with its seam coming through
- * on a short motion trail. Outlined wood with a highlight stripe so it reads as an
- * illustration with a hand behind it, not a flat icon.
- */
-private fun DrawScope.drawBowledScene() {
-    val w = size.width
-    val h = size.height
-    val baseY = h * 0.90f
-    val stumpH = h * 0.62f
-    val stumpW = w * 0.075f
-    val gap = w * 0.15f
-    val midX = w * 0.50f
-    val outline = 1.2.dp.toPx()
-
-    // Pale red disc behind the scene — the card's one patch of colour.
-    drawCircle(WicketRed.copy(alpha = 0.08f), radius = h * 0.48f, center = Offset(midX, h * 0.52f))
-    // Ground shadow + crease.
-    drawOval(Color.Black.copy(alpha = 0.07f), topLeft = Offset(midX - gap * 1.9f, baseY - h * 0.035f), size = Size(gap * 3.8f, h * 0.07f))
-    drawLine(WicketRed.copy(alpha = 0.35f), Offset(w * 0.08f, baseY), Offset(w * 0.92f, baseY), strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round)
-
-    fun stump(x: Float) {
-        val tl = Offset(x - stumpW / 2, baseY - stumpH)
-        val sz = Size(stumpW, stumpH)
-        drawRoundRect(WoodFill, tl, sz, CornerRadius(stumpW / 2))
-        drawRoundRect(WoodLight, Offset(tl.x + stumpW * 0.22f, tl.y + stumpW * 0.6f), Size(stumpW * 0.22f, stumpH * 0.7f), CornerRadius(stumpW))
-        drawRoundRect(WoodLine, tl, sz, CornerRadius(stumpW / 2), style = Stroke(outline))
-    }
-    stump(midX - gap)   // leg
-    stump(midX)         // middle
-    rotate(degrees = 24f, pivot = Offset(midX + gap, baseY)) { stump(midX + gap) }  // off, knocked back
-
-    // Bails mid-flight, each with its own spin.
-    val bailW = w * 0.17f
-    val bailH = h * 0.065f
-    fun bail(c: Offset, deg: Float) = rotate(deg, pivot = c) {
-        val tl = Offset(c.x - bailW / 2, c.y - bailH / 2)
-        drawRoundRect(WoodFill, tl, Size(bailW, bailH), CornerRadius(bailH / 2))
-        drawRoundRect(WoodLine, tl, Size(bailW, bailH), CornerRadius(bailH / 2), style = Stroke(outline))
-    }
-    bail(Offset(midX - gap * 0.9f, baseY - stumpH - h * 0.16f), -32f)
-    bail(Offset(midX + gap * 1.7f, baseY - stumpH - h * 0.06f), 40f)
-
-    // The ball, through the gate, with a short trail behind it.
-    val r = h * 0.11f
-    val ball = Offset(midX + gap * 2.25f, baseY - stumpH * 0.42f)
-    val trail = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round)
-    for ((i, dy) in listOf(-0.45f, 0f, 0.45f).withIndex()) {
-        val len = r * (2.6f - i % 2 * 0.8f)
-        drawLine(
-            SceneLeather.copy(alpha = 0.30f),
-            Offset(ball.x - r * 1.5f - len, ball.y + r * dy),
-            Offset(ball.x - r * 1.5f, ball.y + r * dy),
-            strokeWidth = trail.width, cap = StrokeCap.Round
+@Composable
+private fun OutStat(label: String, value: String) {
+    Column(horizontalAlignment = Alignment.End) {
+        Text(label, color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(3.dp))
+        Text(
+            value, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+            style = TextStyle(fontFeatureSettings = "tnum"), maxLines = 1
         )
     }
-    drawCircle(SceneLeather, radius = r, center = ball)
-    drawCircle(SceneLeatherDark, radius = r, center = ball, style = Stroke(outline))
-    rotate(-35f, pivot = ball) {
-        drawLine(Color.White.copy(alpha = 0.9f), Offset(ball.x, ball.y - r * 0.85f), Offset(ball.x, ball.y + r * 0.85f), strokeWidth = r * 0.22f, cap = StrokeCap.Round)
-    }
-    drawCircle(Color.White.copy(alpha = 0.35f), radius = r * 0.28f, center = Offset(ball.x - r * 0.38f, ball.y - r * 0.38f))
 }
+
+private val OutMaroon = Color(0xFF6E1111)
+private val OutRed = Color(0xFFA31A1A)
+private val OutMaroonDeep = Color(0xFF5A0E0E)
+private val OutYellow = Color(0xFFFACC15)
 
 /** A small leather ball with its stitched seam — the dot-ball mark. */
 private fun DrawScope.drawCricketBall(color: Color) {
