@@ -2539,9 +2539,54 @@ private fun GameHubTabScreen(
           },
         )
       }
-      // Only banners an admin put up in /control. Haraan's own drawn slides are gone: the
-      // grounds below are the tab.
-      if (remote.isNotEmpty()) PulseSpotlight(spots = remote)
+      // Store products from /api/store/products (the Store tab's own list).
+      val storeAll by androidx.compose.runtime.produceState(initialValue = emptyList<PulseStorePick>()) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+          runCatching {
+            val conn = (java.net.URL("${com.haraan.app.data.ApiConfig.BASE_URL}/api/store/products").openConnection()
+              as java.net.HttpURLConnection).apply { connectTimeout = 8000; readTimeout = 8000 }
+            val arr = org.json.JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optJSONArray("products")
+            (0 until (arr?.length() ?: 0)).map { arr!!.getJSONObject(it) }
+              .filter { it.optString("image").isNotBlank() }
+              .map { PulseStorePick(it.optString("image"), it.optString("sport"), it.optString("title"), it.optString("category")) }
+          }.getOrDefault(emptyList())
+        }
+      }
+      // Store: one real product per sport (sports played nearby first) for the tiles page, and
+      // a hero product, as Amazon shows it, from a sport other than cricket.
+      val nearbySports = offeredSportKeys.orEmpty()
+      val onePerSport = storeAll.filter { it.sport.isNotBlank() && it.sport != "any" }.distinctBy { it.sport }
+        .sortedByDescending { it.sport.lowercase() in nearbySports }
+      val hero = onePerSport.firstOrNull { it.sport != "cricket" } ?: onePerSport.firstOrNull()
+      // Invites: real photos of grounds near the user, from venues on Haraan.
+      val photoVenues = filteredVenues.filter { it.imageUrl.startsWith("http") || it.imageUrl.startsWith("/") }.distinctBy { it.imageUrl }
+      val groundA = photoVenues.getOrNull(0)
+      val groundB = photoVenues.getOrNull(1)
+      val waCtx = LocalContext.current
+      val inviteText = "Let's play! I score our matches on Haraan — live scores and stats for all of us. Join me: https://haraan.app"
+      val openWhatsApp: () -> Unit = {
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+          .putExtra(android.content.Intent.EXTRA_TEXT, inviteText)
+        runCatching { waCtx.startActivity(android.content.Intent(send).setPackage("com.whatsapp")) }
+          .onFailure { runCatching { waCtx.startActivity(android.content.Intent.createChooser(send, "Invite friends")) } }
+      }
+      // Haraan's own Store and invites, not third-party ads: shown on ad-free plans too.
+      val heroSpot = hero?.let { h ->
+        PulseSpot(kicker = "", title = "Haraan Store", subtitle = null, image = "", onClick = { onTabSelected("Store") },
+          custom = { PulseStoreHeroSlide(product = h, onOpen = { onTabSelected("Store") }) })
+      }
+      // The sport-tiles Store page (one real product per sport, on its own surface).
+      val tilesSpot = if (onePerSport.size < 3) null else
+        PulseSpot(kicker = "", title = "Haraan Store", subtitle = null, image = "", onClick = { onTabSelected("Store") },
+          custom = { PulseStoreSlide(picks = onePerSport, onOpen = { onTabSelected("Store") }) })
+      val gameSpot = groundA?.let { g ->
+        PulseSpot(kicker = "", title = "Start a match", subtitle = null, image = "", onClick = { onBannerAction("create") },
+          custom = { PulseGroundSlide(ground = g, onOpen = { onBannerAction("create") }) })
+      }
+      val waSpot = PulseSpot(kicker = "", title = "Invite on WhatsApp", subtitle = null, image = "", onClick = openWhatsApp,
+        custom = { PulseWhatsAppSlide(ground = groundB ?: groundA, onOpen = openWhatsApp) })
+      // /control banners first, then Haraan's own: Store, invite, Store, invite.
+      PulseSpotlight(spots = remote + listOfNotNull(tilesSpot, gameSpot, heroSpot, waSpot))
     }
     // Google fills its own strip only when /control has no Haraan banner running.
     val googleUnit = com.haraan.app.data.RemoteConfigStore.config.ads.pulseUnitId
@@ -2566,7 +2611,7 @@ private fun GameHubTabScreen(
         uniqueVenues.sortedByDescending { it.bookable }
       else uniqueVenues
         .sortedWith(compareByDescending<VenueItem> { it.bookable }.thenByDescending { it.rating.toFloatOrNull() ?: 0f }))
-      .take(6)
+      .take(5)
     val popularIds = popularVenues.map { it.id }.toSet()
     val allVenues = uniqueVenues.filterNot { it.id in popularIds }
     // The geocoder sometimes hands back a Google plus code ("92VG+VVG") as the area — that
@@ -2619,30 +2664,23 @@ private fun GameHubTabScreen(
         )
         // overlapAbove eats most of the list's 16dp item gap so the cards sit right under
         // their "Popular venues" header instead of floating below it.
-        // Grounds first: one big real photo per venue, stacked, the way people scan a list
-        // of places. No reel, no drawn art.
-        else -> Column(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-          verticalArrangement = Arrangement.spacedBy(22.dp),
-        ) {
-          popularVenues.forEach { v -> PulseGroundCard(venue = v, onClick = { openVenue(v) }) }
-          if (allVenues.isNotEmpty()) {
-            Text(
-              text = "See all ${uniqueVenues.size} grounds",
-              color = PulseGreen, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-              textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-              modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                .border(1.dp, Color(0xFFD6E4DA), RoundedCornerShape(12.dp))
-                .clickable { showAllVenues = true }.padding(vertical = 13.dp),
-            )
+        else -> Box(modifier = Modifier.fillMaxWidth().overlapAbove(12.dp)) {
+          androidx.compose.foundation.lazy.LazyRow(
+            // Vertical room so the cards' blue drop shadow isn't clipped by the row.
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            items(popularVenues.size) { i ->
+              PopularArenaCard(
+                venue = popularVenues[i],
+                onClick = { openVenue(popularVenues[i]) },
+                index = i
+              )
+            }
           }
         }
       }
-    }
-
-    // The Store, as one quiet row under the grounds — not a banner.
-    item(key = "pulse-store-row") {
-      PulseStoreRow(onOpen = { onTabSelected("Store") })
     }
 
 
@@ -5182,72 +5220,6 @@ private fun GameHubSegmentedSwitch(
         }
       }
     }
-  }
-}
-
-/** Pulse's venue card: a big real photo, then name, place, rating with its count, price. */
-@Composable
-private fun PulseGroundCard(venue: VenueItem, onClick: () -> Unit) {
-  val ink = Color(0xFF111827)
-  val grey = Color(0xFF6B7280)
-  Column(Modifier.fillMaxWidth().clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { onClick() }) {
-    AsyncImage(
-      model = venue.imageUrl, contentDescription = venue.title, contentScale = ContentScale.Crop,
-      modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(14.dp)).background(Color(0xFFE5E7EB)),
-    )
-    Spacer(Modifier.height(10.dp))
-    Row(verticalAlignment = Alignment.Top) {
-      Column(Modifier.weight(1f)) {
-        Text(venue.title, color = ink, fontSize = 16.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(2.dp))
-        val place = listOf(venue.location, venue.distance).filter { it.isNotBlank() }.joinToString(" · ")
-        if (place.isNotBlank()) Text(place, color = grey, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val sports = venue.sports.ifEmpty { listOf(venue.category) }.filter { it.isNotBlank() }
-          .joinToString(", ") { it.replaceFirstChar { c -> c.uppercase() } }
-        if (sports.isNotBlank()) Text(sports, color = grey, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-      }
-      val r = venue.rating.toFloatOrNull()
-      if (r != null && r > 0f) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp, top = 2.dp)) {
-          Text("★", color = ink, fontSize = 13.sp)
-          Text(" ${venue.rating}", color = ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-          if (venue.ratingsCount > 0) Text(" (${venue.ratingsCount})", color = grey, fontSize = 13.sp)
-        }
-      }
-    }
-    Spacer(Modifier.height(4.dp))
-    if (venue.bookable && venue.price > 0) {
-      Text(
-        buildAnnotatedString {
-          withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = ink)) { append("₹${venue.price}") }
-          withStyle(SpanStyle(color = grey)) { append(" an hour · Book on Haraan") }
-        },
-        fontSize = 14.sp,
-      )
-    } else {
-      Text("Book at the ground", color = grey, fontSize = 14.sp)
-    }
-  }
-}
-
-/** One plain row into the Store: the Amazon mark, a line, a chevron. */
-@Composable
-private fun PulseStoreRow(onOpen: () -> Unit) {
-  Row(
-    verticalAlignment = Alignment.CenterVertically,
-    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-      .clip(RoundedCornerShape(12.dp)).border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(12.dp))
-      .background(Color.White).clickable { onOpen() }.padding(horizontal = 14.dp, vertical = 13.dp),
-  ) {
-    Column(Modifier.weight(1f)) {
-      Text("Gear for your next game", color = Color(0xFF111827), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Bats, balls, shoes · buy on ", color = Color(0xFF6B7280), fontSize = 13.sp)
-        Image(painterResource(id = com.haraan.app.R.drawable.ic_amazon_mark), contentDescription = "Amazon", modifier = Modifier.size(13.dp))
-        Text(" amazon.in", color = Color(0xFF111827), fontSize = 13.sp, fontWeight = FontWeight.Medium)
-      }
-    }
-    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Color(0xFF9CA3AF))
   }
 }
 
