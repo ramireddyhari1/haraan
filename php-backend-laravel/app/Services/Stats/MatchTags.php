@@ -21,10 +21,12 @@ final class MatchTags
 {
     /**
      * @param  array<int, array<string, mixed>>  $mvp  rows from the match's MVP ranking
+     * @param  array<int, array<string, mixed>>  $cards  the innings cards, for fielders who neither batted nor bowled
      * @return array<int, array<string, string>>
      */
-    public static function forMatch(LiveMatch $match, array $mvp): array
+    public static function forMatch(LiveMatch $match, array $mvp, array $cards = []): array
     {
+        $mvp = self::withFielders($mvp, $cards);
         if ($match->completed_at === null || $mvp === [] || ! PlatformRules::bool('match_tags.enabled')) {
             return [];
         }
@@ -84,6 +86,34 @@ final class MatchTags
         return $out;
     }
 
+    /**
+     * The MVP ranking leaves out anyone who neither batted nor bowled; a substitute who only
+     * took catches still earns a catch tag, so they are added from the cards' fielding.
+     */
+    private static function withFielders(array $mvp, array $cards): array
+    {
+        $seen = [];
+        foreach ($mvp as $r) {
+            $seen[mb_strtolower((string) ($r['name'] ?? ''))] = true;
+        }
+        $extra = [];
+        foreach ($cards as $card) {
+            foreach (($card['fielding'] ?? []) as $fd) {
+                $name = trim((string) ($fd['name'] ?? ''));
+                $k = mb_strtolower($name);
+                if ($name === '' || isset($seen[$k])) {
+                    continue;
+                }
+                $extra[$k] ??= ['name' => $name, 'playerId' => '', 'photo' => '', 'catches' => 0, 'stumpings' => 0, 'runOuts' => 0];
+                $extra[$k]['catches'] += (int) ($fd['catches'] ?? 0);
+                $extra[$k]['stumpings'] += (int) ($fd['stumpings'] ?? 0);
+                $extra[$k]['runOuts'] += (int) ($fd['runOuts'] ?? 0);
+            }
+        }
+
+        return array_merge($mvp, array_values($extra));
+    }
+
     /** Box/indoor cricket: the ground picked when the match was created. */
     public static function isBox(LiveMatch $match): bool
     {
@@ -110,6 +140,10 @@ final class MatchTags
             'wickets' => (int) ($r['wickets'] ?? 0), 'balls_bowled' => $bb, 'runs_conceded' => $rc,
             'economy' => $bb > 0 ? $rc * 6 / $bb : -1,
             'maidens' => (int) ($r['maidens'] ?? 0),
+            'catches' => (int) ($r['catches'] ?? 0),
+            'stumpings' => (int) ($r['stumpings'] ?? 0),
+            'run_outs' => (int) ($r['runOuts'] ?? 0),
+            'dismissals' => (int) ($r['catches'] ?? 0) + (int) ($r['stumpings'] ?? 0) + (int) ($r['runOuts'] ?? 0),
         ];
     }
 

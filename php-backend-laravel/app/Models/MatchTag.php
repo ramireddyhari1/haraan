@@ -25,6 +25,8 @@ final class MatchTag extends Model
         'boundaries' => 'Fours + sixes', 'strike_rate' => 'Strike rate', 'not_out' => 'Not out (1 = yes)',
         'wickets' => 'Wickets', 'balls_bowled' => 'Balls bowled', 'runs_conceded' => 'Runs conceded',
         'economy' => 'Economy (runs an over)', 'maidens' => 'Maiden overs',
+        'catches' => 'Catches', 'stumpings' => 'Stumpings', 'run_outs' => 'Run-outs',
+        'dismissals' => 'Catches + stumpings + run-outs',
     ];
 
     /** The medal art the app has for a tag (the same art as the feat badges). */

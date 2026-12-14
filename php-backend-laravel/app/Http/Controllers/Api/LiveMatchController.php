@@ -787,7 +787,7 @@ class LiveMatchController extends Controller
             // Ahead of them, the fun one-match tags ("Thirty Club!", "Net Ripper!") worked
             // out from the MVP figures — box cricket and normal grounds have their own sets.
             'badgesUnlocked' => array_slice(array_merge(
-                $this->buildMatchTags($match, $mvp),
+                $this->buildMatchTags($match, $mvp, $cards),
                 $this->buildBadgesUnlocked($match),
             ), 0, 40),
             // Fan vote: viewers pick their own Player of the match after the match ends.
@@ -1436,6 +1436,9 @@ class LiveMatchController extends Controller
                 'batters'      => array_values($cur['batters']),
                 'bowlers'      => array_values($cur['bowlers']),
                 'fow'          => $cur['fow'],
+                // Catches, stumpings and run-outs by the fielding side, when the scorer
+                // named who took them. Feeds the MVP figures and the catch match tags.
+                'fielding'     => array_values($cur['fielding'] ?? []),
                 'partnershipRuns'  => $cur['pRuns'],
                 'partnershipBalls' => $cur['pBalls'],
             ];
@@ -1484,7 +1487,7 @@ class LiveMatchController extends Controller
                     'battingName' => (string) $battingName,
                     'runs' => 0, 'wickets' => 0, 'legalBalls' => 0,
                     'extras' => ['wd' => 0, 'nb' => 0, 'b' => 0, 'lb' => 0],
-                    'batters' => [], 'bowlers' => [], 'fow' => [],
+                    'batters' => [], 'bowlers' => [], 'fow' => [], 'fielding' => [],
                     'striker' => $this->resolvePlayerName($match, $p['striker_id'] ?? null),
                     'nonStriker' => $this->resolvePlayerName($match, $p['non_striker_id'] ?? null),
                     'bowler' => $this->resolvePlayerName($match, $p['bowler_id'] ?? null),
@@ -1609,6 +1612,16 @@ class LiveMatchController extends Controller
                     $cur['batters'][$outName]['out'] = $countsAsWicket;
                     $cur['batters'][$outName]['dismissal'] = $this->dismissalText($p, $bName);
                 }
+                // Who took it, when the scorer said: a catch, a stumping or a run-out.
+                $how = \App\Support\CricketRules::dismissal($p);
+                $field = match ($how) {
+                    'caught' => 'catches', 'stumped' => 'stumpings', 'runout' => 'runOuts', default => null,
+                };
+                $fielderName = $field !== null ? $this->resolvePlayerName($match, $p['fielder_id'] ?? null) : '';
+                if ($field !== null && $fielderName !== '') {
+                    $cur['fielding'][$fielderName] ??= ['name' => $fielderName, 'catches' => 0, 'stumpings' => 0, 'runOuts' => 0];
+                    $cur['fielding'][$fielderName][$field] += 1;
+                }
                 $oversStr = intdiv($cur['legalBalls'], 6) . '.' . ($cur['legalBalls'] % 6);
                 $cur['fow'][] = [
                     'wicketNo' => $cur['wickets'],
@@ -1711,10 +1724,10 @@ class LiveMatchController extends Controller
     }
 
     /** One-match tags from the MVP figures — see MatchTags. */
-    private function buildMatchTags(LiveMatch $match, array $mvp): array
+    private function buildMatchTags(LiveMatch $match, array $mvp, array $cards = []): array
     {
         try {
-            return \App\Services\Stats\MatchTags::forMatch($match, $mvp);
+            return \App\Services\Stats\MatchTags::forMatch($match, $mvp, $cards);
         } catch (\Throwable $e) {
             report($e);
 
@@ -1797,6 +1810,7 @@ class LiveMatchController extends Controller
             'name' => $name, 'team' => $team,
             'runs' => 0, 'ballsFaced' => 0, 'fours' => 0, 'sixes' => 0, 'out' => false,
             'wickets' => 0, 'ballsBowled' => 0, 'runsConceded' => 0, 'maidens' => 0,
+            'catches' => 0, 'stumpings' => 0, 'runOuts' => 0,
         ];
 
         foreach ($cards as $card) {
@@ -1826,6 +1840,17 @@ class LiveMatchController extends Controller
                 $rows[$name]['ballsBowled']  += (int) ($bw['balls'] ?? 0);
                 $rows[$name]['runsConceded'] += (int) ($bw['runs'] ?? 0);
                 $rows[$name]['maidens']      += (int) ($bw['maidens'] ?? 0);
+            }
+
+            foreach (($card['fielding'] ?? []) as $fd) {
+                $name = trim((string) ($fd['name'] ?? ''));
+                if ($name === '') {
+                    continue;
+                }
+                $rows[$name] ??= $blank($name, $bowlingTeam);
+                $rows[$name]['catches']   += (int) ($fd['catches'] ?? 0);
+                $rows[$name]['stumpings'] += (int) ($fd['stumpings'] ?? 0);
+                $rows[$name]['runOuts']   += (int) ($fd['runOuts'] ?? 0);
             }
         }
 
@@ -1906,6 +1931,9 @@ class LiveMatchController extends Controller
                 'runsConceded' => $r['runsConceded'],
                 'maidens'      => $r['maidens'],
                 'out'          => $r['out'],
+                'catches'      => $r['catches'],
+                'stumpings'    => $r['stumpings'],
+                'runOuts'      => $r['runOuts'],
             ];
         }
 

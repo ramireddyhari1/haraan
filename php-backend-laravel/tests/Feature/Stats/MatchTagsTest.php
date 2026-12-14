@@ -8,7 +8,9 @@ use App\Models\LiveMatch;
 use App\Models\MatchTag;
 use App\Services\Stats\MatchTags;
 use App\Support\PlatformRules;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
@@ -90,6 +92,63 @@ final class MatchTagsTest extends TestCase
         MatchTag::where('key', 'thirty_club')->update(['is_active' => true]);
         PlatformRules::save(['match_tags.enabled' => false]);
         $this->assertSame([], MatchTags::forMatch($match, $rows));
+    }
+
+    public function test_catch_tags_per_ground_including_a_fielder_who_did_not_bat_or_bowl(): void
+    {
+        $cards = [['fielding' => [
+            ['name' => 'Kiran', 'catches' => 3, 'stumpings' => 0, 'runOuts' => 0],
+            ['name' => 'Ravi', 'catches' => 2, 'stumpings' => 1, 'runOuts' => 0],
+        ]]];
+        $mvp = [$this->row('Ravi', ['runs' => 4, 'ballsFaced' => 5, 'catches' => 2, 'stumpings' => 1])];
+
+        $normal = MatchTags::forMatch($this->match('turf'), $mvp, $cards);
+        $byName = fn (array $tags, string $n) => array_column(array_filter($tags, fn ($t) => $t['name'] === $n), 'label');
+        $this->assertSame(['Catch Machine!'], $byName($normal, 'Kiran'));
+        $this->assertEqualsCanonicalizing(['Safe Hands!', 'Glove Work!'], $byName($normal, 'Ravi'));
+
+        $box = MatchTags::forMatch($this->match('box'), $mvp, $cards);
+        $this->assertSame(['Catch Cage!'], $byName($box, 'Kiran'));
+    }
+
+    public function test_the_scorecard_credits_the_fielder_and_the_api_shows_catch_tags(): void
+    {
+        $creator = User::create([
+            'name' => 'Scorer', 'email' => 'scorer'.uniqid().'@haraan.test', 'password' => bcrypt('secret123'),
+            'role' => 'user', 'status' => 'active', 'is_guest' => false,
+        ]);
+        $m = LiveMatch::create([
+            'title' => 'Ants vs Bees', 'home' => 'ANT', 'away' => 'BEE', 'home_score' => 0, 'away_score' => 0,
+            'status' => 'BEE won by 5 runs', 'sport' => 'cricket', 'user_id' => $creator->id,
+            'sport_state' => ['format' => ['overs' => 2, 'ground' => 'turf']],
+            'home_squad' => [['id' => 'A1', 'name' => 'Asha'], ['id' => 'A2', 'name' => 'Arun'], ['id' => 'A3', 'name' => 'Anil'], ['id' => 'A4', 'name' => 'Ajay'], ['id' => 'A5', 'name' => 'Amar']],
+            'away_squad' => [['id' => 'B1', 'name' => 'Bala'], ['id' => 'B2', 'name' => 'Bhanu'], ['id' => 'B3', 'name' => 'Bindu']],
+        ]);
+        $log = [
+            ['start', ['batting_team' => 1, 'striker_id' => 'A1', 'non_striker_id' => 'A2', 'bowler_id' => 'B1']],
+            ['wicket', ['dismissal' => 'caught', 'fielder_id' => 'B2', 'new_batsman_id' => 'A3']],
+            ['wicket', ['dismissal' => 'caught', 'fielder_id' => 'B2', 'new_batsman_id' => 'A4']],
+            ['wicket', ['dismissal' => 'caught', 'fielder_id' => 'B2', 'new_batsman_id' => 'A5']],
+            ['wicket', ['dismissal' => 'runout', 'fielder_id' => 'B3']],
+        ];
+        foreach ($log as [$type, $payload]) {
+            DB::table('match_actions')->insert([
+                'match_id' => $m->id, 'action_type' => $type, 'payload' => json_encode($payload),
+                'created_by' => $creator->id, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+        $m->completed_at = now();
+        $m->save();
+
+        $d = $this->getJson("/api/live-matches/{$m->id}")->assertOk()->json();
+        $d = $d['data'] ?? $d;
+        $fielding = collect($d['inningsCards'][0]['fielding'])->keyBy('name');
+        $this->assertSame(3, $fielding['Bhanu']['catches']);
+        $this->assertSame(1, $fielding['Bindu']['runOuts']);
+
+        $tags = collect($d['badgesUnlocked'])->filter(fn ($b) => str_starts_with($b['key'], 'tag_'));
+        $this->assertTrue($tags->contains(fn ($b) => $b['name'] === 'Bhanu' && $b['label'] === 'Catch Machine!'));
+        $this->assertTrue($tags->contains(fn ($b) => $b['name'] === 'Bindu' && $b['label'] === 'Direct Hit!'));
     }
 
     public function test_economy_rule_needs_balls_bowled_and_live_matches_get_nothing(): void
