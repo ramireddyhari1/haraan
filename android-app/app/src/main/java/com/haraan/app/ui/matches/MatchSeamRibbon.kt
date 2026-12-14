@@ -51,7 +51,7 @@ private const val RibbonMarkScale = 0.92f
  * enough to turn in. The band's own inner edge is [RibbonCardRadius] - band, which
  * keeps the white ring exactly as thick round the corners as it is down the sides.
  */
-internal val RibbonCardRadius = 38.dp
+internal val RibbonCardRadius = 24.dp
 
 /**
  * The calm state already says HARAAN in words; stamping the logotype beside it

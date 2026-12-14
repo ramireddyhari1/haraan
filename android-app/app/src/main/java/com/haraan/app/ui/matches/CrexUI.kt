@@ -751,9 +751,13 @@ fun LiveScoreCard(state: MatchUiState, modifier: Modifier = Modifier) {
                         listOf(
                             state.competition.ifBlank { if (state.isLive) "Live" else state.status.ifBlank { "Match" } },
                             state.groundLabel,
+                            // Where it is played: the venue's first part ("Siddhavattam").
+                            state.venue.substringBefore(",").trim(),
                         ).filter { it.isNotBlank() }.joinToString("  ·  ").uppercase(),
-                        color = HeroInk.copy(alpha = 0.72f), fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, maxLines = 1,
+                        // Full ink: the format / ground / place line is information, not decoration.
+                        color = HeroInk, fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     if (state.toss.isNotBlank()) {
