@@ -19,6 +19,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,91 +69,95 @@ fun MatchTabs(
         label = "liveDotAlpha"
     )
 
-    val count = tabsList.size
-    val indicatorWidth = 22.dp
+    // Text-only, like a broadcaster's tab bar: icons over every label read as clip-art and
+    // made the row tall and busy. Each tab is as wide as its word; the bar scrolls.
+    val scroll = rememberScrollState()
+    val density = LocalDensity.current
+    val tabX = remember { mutableStateMapOf<Int, Pair<Int, Int>>() } // index -> (x, width) px
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .background(CrexColors.Background)
     ) {
-        // Seven tabs no longer fit a phone at a readable width, so the bar scrolls: each
-        // tab keeps at least 68dp (room for "Commentary") and the selected one is kept in view.
-        val tabWidth = maxOf(maxWidth / count, 68.dp)
-        val contentWidth = tabWidth * count
-        val scroll = rememberScrollState()
-        val density = LocalDensity.current
-        val viewport = maxWidth
-        LaunchedEffect(selectedTabIndex, tabWidth) {
-            val target = with(density) { (tabWidth * selectedTabIndex - (viewport - tabWidth) / 2).toPx() }
-            scroll.animateScrollTo(target.toInt().coerceIn(0, scroll.maxValue.coerceAtLeast(0)))
+        val viewportPx = with(density) { maxWidth.toPx() }
+        LaunchedEffect(selectedTabIndex, tabX[selectedTabIndex]) {
+            val (x, w) = tabX[selectedTabIndex] ?: return@LaunchedEffect
+            val target = (x - (viewportPx - w) / 2f).toInt()
+            scroll.animateScrollTo(target.coerceIn(0, scroll.maxValue.coerceAtLeast(0)))
         }
-        // The 2dp underline slides to sit centred under the selected tab, rather than
-        // snapping between tabs — the single biggest "premium" tell on a tab bar.
-        val indicatorOffset by animateDpAsState(
-            targetValue = tabWidth * selectedTabIndex + (tabWidth - indicatorWidth) / 2,
-            animationSpec = tween(260),
-            label = "tabIndicator"
-        )
 
-        Column(modifier = Modifier.horizontalScroll(scroll).width(contentWidth)) {
-            Row(modifier = Modifier.width(contentWidth)) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .horizontalScroll(scroll)
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
                 tabsList.forEachIndexed { index, _ ->
                     val title = tabLabel(index)
                     val isSelected = selectedTabIndex == index
                     val textColor by animateColorAsState(
-                        targetValue = if (isSelected) CrexColors.TextPrimary else CrexColors.TextSecondary,
+                        // Unselected tabs in a solid slate, not the light secondary grey.
+                        targetValue = if (isSelected) CrexColors.TextPrimary else androidx.compose.ui.graphics.Color(0xFF475569),
                         label = "tabText"
                     )
-                    // Only the Live tab (index 2) shows the pulsing dot, and only while live.
+                    val lineColor by animateColorAsState(
+                        targetValue = if (isSelected) CrexColors.AccentBlue else androidx.compose.ui.graphics.Color.Transparent,
+                        label = "tabLine"
+                    )
                     val showLiveDot = index == 2 && liveActive
 
-                    Box(
-                        contentAlignment = Alignment.Center,
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
-                            .width(tabWidth)
+                            .onGloballyPositioned { c ->
+                                tabX[index] = c.positionInParent().x.toInt() to c.size.width
+                            }
                             .clickable {
                                 if (index != selectedTabIndex) hapticTick(view)
                                 onTabSelected(index)
                             }
-                            .padding(top = 9.dp, bottom = 8.dp)
+                            .padding(horizontal = 14.dp)
+                            .width(IntrinsicSize.Max)
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            // The Live glyph breathes with the pulse while the match is on.
-                            Box(Modifier.alpha(if (showLiveDot) 0.55f + 0.45f * dotAlpha else 1f)) {
-                                MatchTabIcon(index = index, selected = isSelected, live = showLiveDot)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(top = 14.dp, bottom = 11.dp)
+                        ) {
+                            if (showLiveDot) {
+                                Box(
+                                    Modifier
+                                        .size(7.dp)
+                                        .alpha(0.35f + 0.65f * dotAlpha)
+                                        .clip(CircleShape)
+                                        .background(CrexColors.AccentRed)
+                                )
+                                Spacer(Modifier.width(6.dp))
                             }
-                            Spacer(Modifier.height(3.dp))
                             Text(
                                 text = title,
                                 color = textColor,
-                                fontSize = 11.sp,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                fontSize = 15.sp,
+                                fontFamily = com.haraan.app.ui.theme.PlusJakartaSans,
+                                // Solid weights on both states: Medium grey read thin and washed out.
+                                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                letterSpacing = 0.sp,
                                 maxLines = 1
                             )
                         }
+                        // The underline is exactly the word's width, rounded, in brand blue.
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                                .background(lineColor)
+                        )
                     }
                 }
             }
-
-            // Underline lane: full-width hairline with the sliding red indicator on top.
-            Box(modifier = Modifier.width(contentWidth).height(2.dp)) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .align(Alignment.BottomCenter)
-                        .background(CrexColors.Border)
-                )
-                Box(
-                    modifier = Modifier
-                        .offset(x = indicatorOffset)
-                        .width(indicatorWidth)
-                        .height(2.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(CrexColors.AccentRed)
-                )
-            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(CrexColors.Border))
         }
     }
 }

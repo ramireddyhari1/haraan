@@ -186,35 +186,9 @@ fun CommentaryTab(state: MatchUiState, modifier: Modifier = Modifier) {
             .background(CrexColors.Background),
         contentPadding = PaddingValues(bottom = 80.dp)
     ) {
-        // Result banner — only once the match is over (the header already shows LIVE while
-        // it's in progress, so we don't repeat a "Live" line here).
-        if (!state.isLive && state.status.isNotBlank()) {
-            item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(CrexColors.Background)
-                        // Breathing room under the tab row — the pill used to sit flush on
-                        // the tab underline and read as part of the tab bar.
-                        .padding(top = 14.dp, bottom = 4.dp)
-                ) {
-                    // A status is a statement, not a zone — so it's a centred pill, not
-                    // another full-bleed tinted band competing with the feed.
-                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = state.status,
-                            color = ExtraAmber,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(CrexColors.AccentYellow.copy(alpha = 0.12f))
-                                .padding(horizontal = 16.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-            }
-        }
+        // No result pill here: `status` holds the score ("52/1"), not the result, and the
+        // scoreboard above already says who won. A pill repeating the score read as noise.
+        item { Spacer(Modifier.height(6.dp)) }
 
         // Over Tracker — premium scrolling over-chips
         item {
