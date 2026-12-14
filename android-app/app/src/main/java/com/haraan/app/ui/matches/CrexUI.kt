@@ -706,12 +706,12 @@ fun LiveScoreCard(state: MatchUiState, modifier: Modifier = Modifier) {
                 .graphicsLayer { scaleX = popScale; scaleY = popScale }
                 .clip(RoundedCornerShape(RibbonCardRadius - band))
                 .background(
-                    // Brand blue thinned with white: a soft wash that still reads as Haraan,
-                    // not a solid slab of colour.
-                    Brush.linearGradient(
+                    // Live: brand blue thinned with white, a soft wash that still reads as
+                    // Haraan. Finished: plain white, a result card rather than a live board.
+                    if (state.isLive) Brush.linearGradient(
                         0f to Color(0xFFF3F7FF),
                         1f to Color(0xFFE2ECFE),
-                    )
+                    ) else androidx.compose.ui.graphics.SolidColor(Color.White)
                 )
                 .drawWithContent {
                     drawContent()
