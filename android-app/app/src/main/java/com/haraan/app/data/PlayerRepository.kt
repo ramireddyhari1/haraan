@@ -277,6 +277,8 @@ data class SquadMember(
   val playerAvatarCut: String = "",
   /** A substitute kept with a saved team: loads onto the bench, not into the playing side. */
   val isBench: Boolean = false,
+  /** What they play, from their profile ("Batter · RH bat"); blank when unknown. Display only. */
+  val role: String = "",
 )
 
 /**

@@ -695,8 +695,8 @@ class LiveMatchController extends Controller
             // the scorer's batter/bowler pickers can show a face instead of the same generic
             // bat icon on every row. Blank for guests and free-hand names, which is the norm
             // - see the monogram fallback in ScoringScreen.
-            'homeSquad' => $this->squadWithPhotos($match->home_squad ?: []),
-            'awaySquad' => $this->squadWithPhotos($match->away_squad ?: []),
+            'homeSquad' => $this->squadWithPhotos($match->home_squad ?: [], (string) ($match->sport ?: 'cricket')),
+            'awaySquad' => $this->squadWithPhotos($match->away_squad ?: [], (string) ($match->sport ?: 'cricket')),
             'team1' => $match->home,
             'team1Full' => $match->home_full ?: $match->home,
             'team1Logo' => $this->absoluteLogo($match->home_logo),
@@ -1140,7 +1140,7 @@ class LiveMatchController extends Controller
      * @param  array<int,mixed> $squad
      * @return array<int,mixed>
      */
-    private function squadWithPhotos(array $squad): array
+    private function squadWithPhotos(array $squad, string $sport = 'cricket'): array
     {
         $cache = [];
 
@@ -1167,7 +1167,7 @@ class LiveMatchController extends Controller
             ? $entitlements->for($u)->plan->code
             : null);
 
-        return array_map(function ($member) use (&$cache, $users, $badges) {
+        return array_map(function ($member) use (&$cache, $users, $badges, $sport) {
             if (! is_array($member)) {
                 return $member;
             }
@@ -1180,6 +1180,8 @@ class LiveMatchController extends Controller
             $member['player_avatar'] = $real ? (string) ($users[$id]->player_avatar ?? '') : '';
             // The same avatar without its background (made beside it), for the live board.
             $member['player_avatar_cut'] = $member['player_avatar'] !== '' ? AvatarCutout::existing($member['player_avatar']) : '';
+            // What they play, from their own profile ("Batter · RH bat"), for the Squads tab.
+            $member['role'] = $real && isset($users[$id]) ? self::playingRole($users[$id], $sport) : '';
 
             return $member;
         }, $squad);
@@ -1983,6 +1985,60 @@ class LiveMatchController extends Controller
 
     /** The match whose squads resolve a fielder's name inside dismissalText(). */
     private ?LiveMatch $matchForDismissals = null;
+
+    /**
+     * A player's role in this match's sport, from their profile: "Batter · RH bat",
+     * "Bowler · Right-arm fast", "All-rounder · Right-arm off-spin", "Wicket-keeper · LH bat".
+     * Other sports use the position/role they set for that sport. Blank when unknown.
+     */
+    public static function playingRole(User $u, string $sport): string
+    {
+        $attrs = is_array($u->sport_attributes) ? $u->sport_attributes : [];
+        $primary = strtolower(trim((string) $u->primary_sport));
+        $sport = strtolower(trim($sport)) ?: 'cricket';
+
+        if ($sport === 'cricket') {
+            $fromAttrs = $primary === 'cricket';
+            $role = trim((string) ($fromAttrs ? ($attrs['role'] ?? '') : '') ?: (string) $u->player_role);
+            $bat = trim((string) ($fromAttrs ? ($attrs['batting'] ?? '') : '') ?: (string) $u->batting_style);
+            $bowl = trim((string) ($fromAttrs ? ($attrs['bowling'] ?? '') : '') ?: (string) $u->bowling_style);
+            $hand = match (true) {
+                str_starts_with(strtolower($bat), 'right') => 'RH bat',
+                str_starts_with(strtolower($bat), 'left') => 'LH bat',
+                default => '',
+            };
+            $bowls = $bowl !== '' && ! str_contains(strtolower($bowl), "doesn") ? $bowl : '';
+            $label = match (strtolower($role)) {
+                'batsman', 'batter' => 'Batter',
+                'bowler' => 'Bowler',
+                'all-rounder', 'allrounder', 'all rounder' => 'All-rounder',
+                'wicket-keeper', 'wicketkeeper', 'wicket keeper' => 'Wicket-keeper',
+                default => '',
+            };
+            if ($label === '') {
+                return '';
+            }
+            $detail = match ($label) {
+                'Bowler', 'All-rounder' => $bowls ?: $hand,
+                default => $hand,
+            };
+
+            return $detail !== '' ? "$label · $detail" : $label;
+        }
+
+        // Another sport: only when it is the sport their profile is set up for.
+        if ($primary !== $sport) {
+            return '';
+        }
+        foreach (['position', 'role', 'format', 'grip'] as $key) {
+            $v = trim((string) ($attrs[$key] ?? ''));
+            if ($v !== '') {
+                return mb_substr($v, 0, 40);
+            }
+        }
+
+        return '';
+    }
 
     /** The ground type as a short label for the scoreboard header, or '' when unset. */
     public static function groundLabel(LiveMatch $match): string

@@ -11,6 +11,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,152 +34,179 @@ import com.haraan.app.ui.membership.memberFrame
 import com.haraan.app.ui.membership.memberTierOf
 
 /**
- * Squads — both teams, one player per row. A player with a Haraan account opens their
- * profile on tap; a free-hand name (a guest) has no profile to open, so its row is plain
- * and says so rather than looking tappable and doing nothing.
+ * Squads — one team at a time, picked from a switcher at the top, laid out as a two-column
+ * team sheet: a big round face, the name, and one quiet line under it. Captain and
+ * vice-captain are named in gold; substitutes sit apart under "On bench". A player with a
+ * Haraan account opens their profile on tap; a guest has no profile and says so.
  */
 @Composable
 fun SquadsTab(state: MatchUiState, onOpenPlayer: (SquadMember) -> Unit) {
     // Captain first, then vice-captain, then the order the team was picked in.
     fun order(l: List<SquadMember>) = l.sortedBy { if (it.isCaptain) 0 else if (it.isViceCaptain) 1 else 2 }
-    val home = order(state.homeSquad)
-    val away = order(state.awaySquad)
+    var team by rememberSaveable { mutableIntStateOf(0) }
+    val names = listOf(
+        state.team1FullName.ifBlank { state.team1 },
+        state.team2FullName.ifBlank { state.team2 },
+    )
+    val squad = order(if (team == 0) state.homeSquad else state.awaySquad)
+    val playing = squad.filterNot { it.isBench }
+    val bench = squad.filter { it.isBench }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(CrexColors.Background)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 14.dp),
+            .background(CrexColors.Surface)
+            .verticalScroll(rememberScrollState()),
     ) {
-        if (home.isEmpty() && away.isEmpty()) {
+        if (state.homeSquad.isEmpty() && state.awaySquad.isEmpty()) {
             Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) {
                 Text("Squads aren't added for this match yet.", color = CrexColors.TextMuted, fontSize = 13.sp)
             }
         } else {
-            // Both teams side by side: home down the left, away down the right, mirrored,
-            // so the two XIs read against each other the way a team sheet does.
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(CrexColors.Surface)
-                    .border(1.dp, CrexColors.Border, RoundedCornerShape(16.dp)),
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().background(CrexColors.AccentBlue.copy(alpha = 0.06f))
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TeamHead(state.team1FullName.ifBlank { state.team1 }, home.size, end = false, Modifier.weight(1f))
-                    Spacer(Modifier.width(12.dp))
-                    TeamHead(state.team2FullName.ifBlank { state.team2 }, away.size, end = true, Modifier.weight(1f))
-                }
-                val rows = maxOf(home.size, away.size)
-                for (i in 0 until rows) {
-                    if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(CrexColors.Border))
-                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { home.getOrNull(i)?.let { SquadCell(it, end = false, onOpenPlayer) } }
-                        Box(Modifier.width(1.dp).fillMaxHeight().background(CrexColors.Border))
-                        Box(Modifier.weight(1f)) { away.getOrNull(i)?.let { SquadCell(it, end = true, onOpenPlayer) } }
-                    }
+            TeamSwitcher(names, team) { team = it }
+            if (playing.isEmpty() && bench.isEmpty()) {
+                Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) {
+                    Text("No players added for ${names[team]} yet.", color = CrexColors.TextMuted, fontSize = 13.sp)
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "Tap a player to open their profile.",
-                color = CrexColors.TextMuted, fontSize = 11.sp,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-            )
+            PlayerGrid(playing, onOpenPlayer)
+            if (bench.isNotEmpty()) {
+                Text(
+                    "On bench", color = CrexColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp),
+                )
+                PlayerGrid(bench, onOpenPlayer)
+            }
         }
-        Spacer(Modifier.height(80.dp))
+        Spacer(Modifier.height(90.dp))
+    }
+}
+
+/** The two teams as text tabs, the picked one bold with a blue underline — like the match tabs. */
+@Composable
+private fun TeamSwitcher(names: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.Bottom) {
+            names.forEachIndexed { i, name ->
+                val on = i == selected
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .clickable { onSelect(i) }
+                        .padding(horizontal = 12.dp)
+                        .width(IntrinsicSize.Max),
+                ) {
+                    Text(
+                        name,
+                        color = if (on) CrexColors.TextPrimary else Color(0xFF64748B),
+                        fontSize = 18.sp,
+                        fontWeight = if (on) FontWeight.ExtraBold else FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 16.dp, bottom = 12.dp),
+                    )
+                    Box(
+                        Modifier.fillMaxWidth().height(3.dp)
+                            .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                            .background(if (on) CrexColors.AccentBlue else Color.Transparent)
+                    )
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(CrexColors.Border))
+    }
+}
+
+/** Two players a row; an odd one out sits on the left. */
+@Composable
+private fun PlayerGrid(players: List<SquadMember>, onOpenPlayer: (SquadMember) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
+        players.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth()) {
+                pair.forEach { m -> Box(Modifier.weight(1f)) { PlayerTile(m, onOpenPlayer) } }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+private val CaptainGold = Color(0xFFA16207)
+
+@Composable
+private fun PlayerTile(m: SquadMember, onOpenPlayer: (SquadMember) -> Unit) {
+    val opens = m.hasProfile()
+    val tag = when { m.isCaptain -> " (c)"; m.isViceCaptain -> " (vc)"; else -> "" }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .then(if (opens) Modifier.clickable { onOpenPlayer(m) } else Modifier)
+            .padding(horizontal = 4.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // The Pro / Hero frame draws outside the face (laurels, the H medal), so the face
+        // gets a box with room for it rather than letting the frame run into the name.
+        Box(Modifier.size(80.dp), contentAlignment = Alignment.Center) { SquadAvatar(m, 58.dp) }
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    m.name.ifBlank { "Player" },
+                    color = if (tag.isNotEmpty()) CaptainGold else CrexColors.TextPrimary,
+                    fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (tag.isNotEmpty()) {
+                    Text(tag, color = CaptainGold, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+                if (m.isVerified) { Spacer(Modifier.width(4.dp)); BlueTick(14.dp) }
+            }
+            Spacer(Modifier.height(2.dp))
+            // Their role from their profile first; otherwise who they are on Haraan.
+            val sub = when {
+                // Scorecard shorthand so it fits a half-width tile: "Right-arm fast" -> "RA fast".
+                m.role.isNotBlank() -> m.role.replace("Right-arm ", "RA ").replace("Left-arm ", "LA ")
+                !opens -> "Guest"
+                !m.username.isNullOrBlank() -> "@${m.username}"
+                m.memberBadge == "hero" -> "Hero member"
+                m.memberBadge == "pro" -> "Pro member"
+                else -> "Haraan player"
+            }
+            Text(sub, color = Color(0xFF64748B), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
 /** A real account: has an id and is not a guest entry. Only these have a profile to open. */
 internal fun SquadMember.hasProfile(): Boolean = id.isNotBlank() && !isGuest
 
-@Composable
-private fun TeamHead(name: String, count: Int, end: Boolean, modifier: Modifier) {
-    Column(modifier, horizontalAlignment = if (end) Alignment.End else Alignment.Start) {
-        Text(
-            name.uppercase(), color = CrexColors.TextPrimary, fontSize = 12.sp,
-            fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-        Text("$count players", color = CrexColors.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-    }
-}
-
-/** One player; the right-hand team is mirrored so both columns face the middle. */
-@Composable
-private fun SquadCell(m: SquadMember, end: Boolean, onOpenPlayer: (SquadMember) -> Unit) {
-    val opens = m.hasProfile()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (opens) Modifier.clickable { onOpenPlayer(m) } else Modifier)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = if (end) Arrangement.End else Arrangement.Start,
-    ) {
-        if (!end) { SquadAvatar(m, 36.dp); Spacer(Modifier.width(8.dp)) }
-        Column(Modifier.weight(1f, fill = false), horizontalAlignment = if (end) Alignment.End else Alignment.Start) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (end) RoleChips(m, leading = true)
-                Text(
-                    m.name.ifBlank { "Player" }, color = CrexColors.TextPrimary, fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (m.isVerified) { Spacer(Modifier.width(3.dp)); BlueTick(12.dp) }
-                if (!end) RoleChips(m, leading = false)
-            }
-            val sub = when {
-                !opens -> "Guest"
-                !m.username.isNullOrBlank() -> "@${m.username}"
-                else -> m.id
-            }
-            Text(sub, color = if (opens) CrexColors.AccentBlue else CrexColors.TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (end) { Spacer(Modifier.width(8.dp)); SquadAvatar(m, 36.dp) }
-    }
-}
-
-@Composable
-private fun RoleChips(m: SquadMember, leading: Boolean) {
-    val label = when { m.isCaptain -> "C"; m.isViceCaptain -> "VC"; else -> return }
-    if (!leading) Spacer(Modifier.width(4.dp))
-    RoleChip(label)
-    if (leading) Spacer(Modifier.width(4.dp))
-}
-
+/** Their AI player avatar when they have one (the cut-out, on a soft disc), else their photo, else initials. */
 @Composable
 private fun SquadAvatar(m: SquadMember, size: Dp) {
     val framed = Modifier.size(size).memberFrame(memberTierOf(m.name, m.id)).clip(CircleShape)
-    if (m.avatar.isNotBlank()) {
-        coil.compose.AsyncImage(
+    val ai = com.haraan.app.data.ApiConfig.mediaUrl(m.playerAvatarCut.ifBlank { m.playerAvatar }.ifBlank { null })
+    when {
+        ai != null -> coil.compose.AsyncImage(
+            model = ai,
+            contentDescription = m.name,
+            contentScale = ContentScale.Crop,
+            alignment = Alignment.TopCenter,
+            modifier = framed.background(Color(0xFFEEF2F8)).border(1.dp, Color(0xFFE2E8F0), CircleShape),
+        )
+        m.avatar.isNotBlank() -> coil.compose.AsyncImage(
             model = m.avatar,
             contentDescription = m.name,
             contentScale = ContentScale.Crop,
             modifier = framed.background(Color(0xFFE9EDF3)),
         )
-    } else {
-        Box(framed.background(Color(0xFFE9EEF7)), contentAlignment = Alignment.Center) {
+        else -> Box(framed.background(Color(0xFFE9EEF7)), contentAlignment = Alignment.Center) {
             Text(
                 m.name.trim().split(Regex("\\s+")).take(2)
                     .mapNotNull { it.firstOrNull()?.uppercaseChar() }.joinToString("").ifBlank { "?" },
                 color = Color(0xFF3B4A63), fontSize = (size.value / 2.9f).sp, fontWeight = FontWeight.Bold,
             )
         }
-    }
-}
-
-@Composable
-private fun RoleChip(label: String) {
-    Box(
-        Modifier.clip(RoundedCornerShape(5.dp)).background(CrexColors.AccentBlue.copy(alpha = 0.12f))
-            .padding(horizontal = 5.dp, vertical = 1.dp),
-    ) {
-        Text(label, color = CrexColors.AccentBlue, fontSize = 9.sp, fontWeight = FontWeight.Bold)
     }
 }
 

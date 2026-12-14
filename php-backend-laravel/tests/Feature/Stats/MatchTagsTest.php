@@ -166,4 +166,21 @@ final class MatchTagsTest extends TestCase
         $none = $this->match('');
         $this->getJson("/api/live-matches/{$none->id}")->assertOk()->assertJsonPath('groundLabel', '');
     }
+
+    public function test_playing_role_comes_from_the_profile(): void
+    {
+        $u = new \App\Models\User();
+        $u->forceFill(['primary_sport' => 'Cricket', 'sport_attributes' => ['role' => 'Batsman', 'batting' => 'Right-hand', 'bowling' => "Doesn't bowl"]]);
+        $this->assertSame('Batter · RH bat', \App\Http\Controllers\Api\LiveMatchController::playingRole($u, 'cricket'));
+        $u->forceFill(['sport_attributes' => ['role' => 'All-rounder', 'batting' => 'Left-hand', 'bowling' => 'Right-arm off-spin']]);
+        $this->assertSame('All-rounder · Right-arm off-spin', \App\Http\Controllers\Api\LiveMatchController::playingRole($u, 'cricket'));
+        $u->forceFill(['sport_attributes' => ['role' => 'Bowler', 'batting' => 'Right-hand', 'bowling' => "Doesn't bowl"]]);
+        $this->assertSame('Bowler · RH bat', \App\Http\Controllers\Api\LiveMatchController::playingRole($u, 'cricket'));
+        // A cricketer in a football match has no football position set: nothing shown.
+        $this->assertSame('', \App\Http\Controllers\Api\LiveMatchController::playingRole($u, 'football'));
+        $f = new \App\Models\User();
+        $f->forceFill(['primary_sport' => 'Football', 'sport_attributes' => ['position' => 'Midfielder', 'foot' => 'Right']]);
+        $this->assertSame('Midfielder', \App\Http\Controllers\Api\LiveMatchController::playingRole($f, 'football'));
+        $this->assertSame('', \App\Http\Controllers\Api\LiveMatchController::playingRole($f, 'cricket'));
+    }
 }

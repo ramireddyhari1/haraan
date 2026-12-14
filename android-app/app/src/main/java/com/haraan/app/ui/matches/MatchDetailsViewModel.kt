@@ -473,6 +473,11 @@ class MatchDetailsViewModel : ViewModel() {
                         isGuest = id.isBlank(),
                         playerAvatar = ov.optName("player_avatar"),
                         playerAvatarCut = ov.optName("player_avatar_cut"),
+                        // Set when the creator marked them; most squads carry neither.
+                        isCaptain = ov.optBoolean("isCaptain", false),
+                        isViceCaptain = ov.optBoolean("isViceCaptain", false),
+                        isBench = ov.optBoolean("isBench", false),
+                        role = ov.optName("role"),
                     )
                 }
             }
