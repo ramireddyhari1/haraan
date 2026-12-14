@@ -74,7 +74,8 @@ fun MatchHeader(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${state.team1} vs ${state.team2}",
+                    // Full team names; a long pair ellipsises before the LIVE pill.
+                    text = "${state.team1FullName.ifBlank { state.team1 }} vs ${state.team2FullName.ifBlank { state.team2 }}",
                     color = CrexColors.TextPrimary,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
