@@ -817,17 +817,20 @@ internal fun Avatar(url: String?, name: String, size: androidx.compose.ui.unit.D
         Modifier.size(size).clip(CircleShape).background(HaraanColors.Field),
         contentAlignment = Alignment.Center,
     ) {
-        if (!url.isNullOrBlank()) {
+        // The default face sits underneath, so a photo that is missing OR fails to load
+        // (a dead link, no network) still shows a face rather than an empty circle.
+        Image(
+            painter = painterResource(id = R.drawable.ic_default_player_avatar),
+            contentDescription = name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().clip(CircleShape),
+        )
+        // Older servers send "/storage/…" paths; qualify them with the API host.
+        val full = com.haraan.app.data.ApiConfig.mediaUrl(url)
+        if (full != null) {
             AsyncImage(
-                model = url,
+                model = full,
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().clip(CircleShape),
-            )
-        } else {
-            Image(
-                painter = painterResource(id = R.drawable.ic_default_player_avatar),
-                contentDescription = name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().clip(CircleShape),
             )

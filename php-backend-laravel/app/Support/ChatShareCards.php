@@ -293,7 +293,7 @@ final class ChatShareCards
                 $u->username ? '@'.$u->username : null,
                 $u->primary_sport ? ucfirst((string) $u->primary_sport) : null,
             ]))),
-            'image' => $u->avatar,
+            'image' => MediaUrl::resolve($u->avatar),
             'line' => '',
             'badge' => $u->is_verified ? 'VERIFIED' : null,
             'note' => null,

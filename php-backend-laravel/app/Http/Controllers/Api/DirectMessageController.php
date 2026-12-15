@@ -290,7 +290,7 @@ final class DirectMessageController extends Controller
                     'body' => $m->body,
                     'sender_id' => (int) $m->sender_id,
                     'sender_name' => $sender?->name,
-                    'sender_avatar' => $sender?->avatar,
+                    'sender_avatar' => \App\Support\MediaUrl::resolve($sender?->avatar),
                     'mine' => (int) $m->sender_id === (int) $me->id,
                     'sent_at' => $m->created_at?->toIso8601String(),
                     // An unsent message keeps its place in the thread but carries no words.
@@ -510,7 +510,7 @@ final class DirectMessageController extends Controller
                 'player_id' => $u->player_id,
                 'name' => $u->name,
                 'username' => $u->username,
-                'avatar' => $u->avatar,
+                'avatar' => \App\Support\MediaUrl::resolve($u->avatar),
             ])->values(),
         ]);
     }
@@ -1023,7 +1023,7 @@ final class DirectMessageController extends Controller
                 'player_id' => $u->player_id,
                 'name' => $u->name,
                 'username' => $u->username,
-                'avatar' => $u->avatar,
+                'avatar' => \App\Support\MediaUrl::resolve($u->avatar),
                 'is_admin' => (int) $u->id === $adminId,
                 'is_me' => (int) $u->id === (int) $me->id,
             ])->values(),
@@ -1262,7 +1262,7 @@ final class DirectMessageController extends Controller
                     ? \App\Support\MediaUrl::resolve(Storage::disk('public')->url($c->avatar))
                     : null,
                 'member_count' => $c->participants->count(),
-                'member_avatars' => $others->take(3)->map(fn (User $u) => $u->avatar)->values(),
+                'member_avatars' => $others->take(3)->map(fn (User $u) => \App\Support\MediaUrl::resolve($u->avatar))->values(),
                 'member_names' => $others->take(3)->map(fn (User $u) => $u->name)->values(),
             ]);
         }
@@ -1273,7 +1273,7 @@ final class DirectMessageController extends Controller
             'player_id' => $other?->player_id,
             'name' => $other?->name,
             'username' => $other?->username,
-            'avatar' => $other?->avatar,
+            'avatar' => \App\Support\MediaUrl::resolve($other?->avatar),
         ]);
     }
 }
