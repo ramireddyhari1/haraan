@@ -27,7 +27,12 @@ data class NotificationItem(
   val actorId: String? = null,
   /** Whether you already follow [actorId]; null when the notice isn't about a player. */
   val following: Boolean? = null,
+  /** The medals a reward notice names (tier + icon key for the badge artwork). */
+  val badges: List<NotificationBadge> = emptyList(),
 )
+
+/** One badge in a reward notice: drawn with the same medal artwork as the profile. */
+data class NotificationBadge(val name: String, val tier: String, val icon: String)
 
 /** The bell inbox: the delivered notifications for this user + the unread count. */
 data class NotificationInbox(
@@ -63,6 +68,11 @@ class NotificationRepository(
               source = o.optString("source", null).takeIf { !it.isNullOrBlank() && it != "null" },
               actorId = o.optString("actor_id", null).takeIf { !it.isNullOrBlank() && it != "null" },
               following = if (o.has("following") && !o.isNull("following")) o.optBoolean("following") else null,
+              badges = o.optJSONArray("badges")?.let { b ->
+                (0 until b.length()).mapNotNull { k ->
+                  b.optJSONObject(k)?.let { x -> NotificationBadge(x.optString("name"), x.optString("tier", "bronze"), x.optString("icon", "")) }
+                }
+              }.orEmpty(),
             )
           )
         }

@@ -594,10 +594,7 @@ private fun RewardRow(group: List<NotificationItem>, isNew: Boolean, onOpen: (()
     AlertRowFrame(
         isNew = isNew,
         onOpen = onOpen,
-        leading = {
-            val medal = badges.firstOrNull() ?: streak
-            Medal(medal?.figure, medal?.unit, Modifier.size(52.dp))
-        },
+        leading = { RewardMedal(first, group, streakWeeks = streak?.figure?.toIntOrNull()) },
     ) {
         AlertSentence(lead, rest, time, maxLines = 2)
         rewardMatch(first)?.let { match ->
@@ -730,36 +727,44 @@ private fun wonIn(group: List<NotificationItem>): Pair<List<Won>, List<String>> 
 }
 
 /**
- * The badge's mark: a flat amber disc with a thin gold ring and the badge's number. Flat on
- * purpose — shiny gradient coins and 3D trophies read as stickers here, and the number is the
- * news ("10" matches, "5" wins, a "2" week streak).
+ * The reward's medal: the same cast-metal artwork the profile and the MVP tab draw
+ * ([com.haraan.app.ui.badges.BadgeMedal]), picked by the badge's tier and icon, which the
+ * server looks up from the badge's name. A streak gets the flame medal, its metal rising
+ * with the weeks. More than one medal → the first, with "+N" for the rest.
  */
 @Composable
-private fun Medal(figure: String?, unit: String?, modifier: Modifier = Modifier) {
-    val ink = Color(0xFF7A4A06)
-    Box(
-        modifier
-            .clip(CircleShape)
-            .background(Color(0xFFFDF1D3))
-            .border(1.5.dp, Color(0xFFE2B04C), CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (figure != null) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    figure,
-                    fontSize = if (figure.length > 2) 13.sp else 17.sp,
-                    lineHeight = 17.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = ink,
-                    fontFamily = com.haraan.app.theme.ArchivoDisplay,
-                )
-                if (unit != null) {
-                    Text(unit, fontSize = 7.sp, lineHeight = 8.sp, fontWeight = FontWeight.ExtraBold, color = ink, letterSpacing = 0.6.sp)
-                }
-            }
-        } else {
-            Icon(Icons.Filled.EmojiEvents, null, tint = ink, modifier = Modifier.size(18.dp))
+private fun RewardMedal(first: NotificationItem, group: List<NotificationItem>, streakWeeks: Int?) {
+    val medals = group.flatMap { it.badges }.distinctBy { it.name.lowercase() }
+    val lead = medals.firstOrNull()
+    val (tier, icon) = when {
+        lead != null -> lead.tier to lead.icon
+        streakWeeks != null -> when {
+            streakWeeks >= 12 -> "platinum"
+            streakWeeks >= 8 -> "gold"
+            streakWeeks >= 4 -> "silver"
+            else -> "bronze"
+        } to "flame"
+        else -> "bronze" to (if (classify(first).kind == NoticeKind.Reward) "trophy" else "star")
+    }
+    val extra = medals.size - 1 + (if (lead != null && streakWeeks != null) 1 else 0)
+    Box(Modifier.size(54.dp)) {
+        com.haraan.app.ui.badges.BadgeMedal(tier = tier, icon = icon, size = 54.dp, contentDescription = lead?.name)
+        if (extra > 0) {
+            Text(
+                "+$extra",
+                fontSize = 10.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White)
+                    .padding(2.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(HaraanColors.TextPrimary)
+                    .padding(horizontal = 6.dp, vertical = 1.dp),
+            )
         }
     }
 }

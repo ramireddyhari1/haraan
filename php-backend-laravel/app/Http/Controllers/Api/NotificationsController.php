@@ -58,6 +58,26 @@ final class NotificationsController extends Controller
             $user->following()->whereIn('player_id', $actorIds)->pluck('player_id')->all()
         );
 
+        // A reward notice names its badges in words ("…: new badge: 10 Matches, 5 wins").
+        // Look each name up once so the app can draw the real medal (tier + icon), the same
+        // artwork the profile and MVP tab use, instead of a stand-in.
+        $badgeNames = static function (Notification $n): array {
+            if ($n->source !== 'rewards' || preg_match('/new badges?:\s*([^·]+)/iu', (string) $n->body, $m) !== 1) {
+                return [];
+            }
+
+            return array_values(array_filter(array_map('trim', explode(',', $m[1])), fn ($v) => $v !== ''));
+        };
+        $allNames = $rows->flatMap($badgeNames)->map(fn ($v) => mb_strtolower($v))->unique()->values()->all();
+        $art = [];
+        if ($allNames !== []) {
+            foreach (\App\Models\BadgeDefinition::query()
+                ->whereIn(\Illuminate\Support\Facades\DB::raw('lower(name)'), $allNames)
+                ->get(['name', 'tier', 'icon']) as $d) {
+                $art[mb_strtolower((string) $d->name)] ??= ['tier' => (string) $d->tier, 'icon' => (string) $d->icon];
+            }
+        }
+
         $items = $rows
             ->map(fn (Notification $n): array => [
                 'id'         => $n->id,
@@ -71,6 +91,13 @@ final class NotificationsController extends Controller
                 'source'     => $n->source,
                 // The player behind a player alert, and whether you follow them.
                 'actor_id'   => $actorOf($n),
+                // The medals a reward notice is about, in the order it names them.
+                'badges'     => array_values(array_filter(array_map(
+                    fn (string $name): ?array => isset($art[mb_strtolower($name)])
+                        ? ['name' => $name] + $art[mb_strtolower($name)]
+                        : null,
+                    $badgeNames($n),
+                ))),
                 'following'  => ($a = $actorOf($n)) !== null ? isset($followed[$a]) : null,
                 'read'       => isset($readSet[$n->id]),
                 'created_at' => ($n->sent_at ?? $n->created_at)?->toIso8601String(),
