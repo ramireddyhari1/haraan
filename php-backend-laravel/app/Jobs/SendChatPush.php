@@ -148,6 +148,7 @@ final class SendChatPush implements ShouldQueue
                 'match' => 'Shared a match',
                 'venue' => 'Shared a venue',
                 'player' => 'Shared a player',
+                'award' => 'Sent you a congratulations 🏆',
                 default => 'Shared a card',
             };
         }

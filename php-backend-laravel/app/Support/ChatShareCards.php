@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace App\Support;
 
 use App\Models\LiveMatch;
+use App\Models\PlayerBadge;
+use App\Models\PlayerMatchStat;
 use App\Models\User;
 use App\Models\Venue;
+use App\Services\Stats\CricketMilestones;
 
 /**
  * The match, venue and player cards a chat message can carry.
@@ -19,7 +22,22 @@ use App\Models\Venue;
  */
 final class ChatShareCards
 {
-    public const TYPES = ['match', 'venue', 'player'];
+    public const TYPES = ['match', 'venue', 'player', 'award'];
+
+    /** The awards a Congratulate message can carry, as the MVP tab names them. */
+    private const AWARDS = [
+        'potm' => 'Player of the match',
+        'bat' => 'Best batter',
+        'bowl' => 'Best bowler',
+        'warrior' => 'Lone Warrior',
+    ];
+
+    /** The day's feats, titled the way the MVP tab's Milestones section titles them. */
+    private const FEATS = [
+        'hundred' => 'Hundred', 'fifty' => 'Fifty', 'box_25' => 'Top knock', 'blitz' => 'Blitz',
+        'sixes' => 'Six hitter', 'hattrick' => 'Hat-trick', 'five_for' => 'Five-for',
+        'three_for' => 'Three-for', 'box_two' => 'Two-for',
+    ];
 
     /**
      * The card for one shared thing, as [$viewer] may see it. Null only for an unknown type —
@@ -34,6 +52,7 @@ final class ChatShareCards
             'match' => self::match($ref, $viewer),
             'venue' => self::venue($ref),
             'player' => self::player($ref, $viewer),
+            'award' => self::award($ref, $viewer),
             default => null,
         };
     }
@@ -54,6 +73,7 @@ final class ChatShareCards
             'match' => 'a match',
             'venue' => 'a venue',
             'player' => 'a player',
+            'award' => 'an award',
             default => 'something',
         };
 
@@ -280,6 +300,104 @@ final class ChatShareCards
             'live' => false,
             'sport' => strtolower((string) ($u->primary_sport ?? '')),
         ];
+    }
+
+    /**
+     * A Congratulate card: one player's award in one match. The ref is
+     * "{matchId}:{playerId}:{key}" — key is potm / bat / bowl / warrior, "ms-{stat}-{mark}"
+     * for a milestone, or "bd-{badge}" for a badge unlocked in that match.
+     *
+     * Only the award NAME comes from the sender, and only from the fixed list above. The
+     * figures are read from the match's own stats row, so a card can't claim numbers the
+     * scorer never recorded, and the player must actually have played in the match.
+     *
+     * @return array<string, mixed>
+     */
+    private static function award(string $ref, ?User $viewer): array
+    {
+        if (preg_match('/^(\d+):(HRN[0-9A-Za-z]+):([a-z0-9_-]{1,40})$/', $ref, $m) !== 1) {
+            return self::unavailable('award', $ref, 'Award unavailable');
+        }
+        [, $matchId, $pid, $key] = $m;
+        $match = LiveMatch::query()->find((int) $matchId);
+        if ($match === null || ! $match->isVisibleTo($viewer)) {
+            return self::unavailable('award', $ref, $match === null ? 'Match removed' : 'Private match');
+        }
+        $row = PlayerMatchStat::query()->where('match_id', $match->id)->where('player_id', $pid)->first();
+        $user = User::query()->where('player_id', $pid)->where('is_guest', false)->first();
+        if ($row === null || $user === null || ($viewer !== null && User::blockExistsBetween($viewer, $user))) {
+            return self::unavailable('award', $ref, 'Award unavailable');
+        }
+
+        $kind = 'award';
+        if (isset(self::AWARDS[$key])) {
+            $title = self::AWARDS[$key];
+            $kind = $key;
+        } elseif (preg_match('/^ms-([a-z_0-9]+?)-(\d{1,6})$/', $key, $ms) === 1) {
+            $kind = 'milestone';
+            $mark = (int) $ms[2];
+            $title = match (true) {
+                $ms[1] === 'matches' => self::ordinal($mark).' match',
+                isset(CricketMilestones::MARKS[$ms[1]]) && in_array($mark, CricketMilestones::MARKS[$ms[1]], true)
+                    => number_format($mark).' career '.$ms[1],
+                isset(self::FEATS[$ms[1]]) => self::FEATS[$ms[1]],
+                default => null,
+            };
+        } elseif (str_starts_with($key, 'bd-')) {
+            $kind = 'badge';
+            $title = PlayerBadge::query()
+                ->join('badge_definitions', 'badge_definitions.key', '=', 'player_badges.badge_key')
+                ->where('player_badges.user_id', $user->id)
+                ->where('player_badges.match_id', $match->id)
+                ->where('player_badges.badge_key', substr($key, 3))
+                ->value('badge_definitions.name');
+        } else {
+            $title = null;
+        }
+        if ($title === null || $title === '') {
+            return self::unavailable('award', $ref, 'Award unavailable');
+        }
+
+        // Their figures in this match: "47 (20)", "3/18", or both for an all-rounder.
+        $s = (array) $row->stats;
+        $bat = (array) ($s['batting'] ?? []);
+        $bowl = (array) ($s['bowling'] ?? []);
+        $parts = [];
+        if (((int) ($bat['balls'] ?? 0)) > 0) {
+            $parts[] = ((int) $bat['runs']).' ('.((int) $bat['balls']).')';
+        }
+        if (((int) ($bowl['balls'] ?? 0)) > 0) {
+            $parts[] = ((int) $bowl['wickets']).'/'.((int) $bowl['runs']);
+        }
+        if ($kind === 'bowl') {
+            $parts = array_reverse($parts);
+        }
+
+        $home = trim((string) ($match->home_full ?: $match->home));
+        $away = trim((string) ($match->away_full ?: $match->away));
+        $result = $match->isFinished() ? trim((string) $match->status) : '';
+
+        return [
+            'type' => 'award',
+            'id' => $ref,
+            'available' => true,
+            'title' => $title,
+            'subtitle' => (string) $user->name,
+            'image' => MediaUrl::resolve($user->avatar),
+            'line' => implode('  ·  ', $parts),
+            // Which award, so the card can wear the right colour.
+            'badge' => $kind,
+            'note' => implode(' · ', array_values(array_filter([$home.' vs '.$away, $result !== '' ? $result : null]))),
+            'live' => false,
+            'sport' => strtolower((string) ($match->sport ?: 'cricket')),
+        ];
+    }
+
+    private static function ordinal(int $n): string
+    {
+        $suffix = in_array($n % 100, [11, 12, 13], true) ? 'th' : (['th', 'st', 'nd', 'rd'][$n % 10] ?? 'th');
+
+        return number_format($n).$suffix;
     }
 
     /** @return array<string, mixed> */

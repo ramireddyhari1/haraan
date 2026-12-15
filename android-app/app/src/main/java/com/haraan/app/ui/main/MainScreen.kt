@@ -8216,6 +8216,7 @@ private fun CrexMatchesScreen(
         onOpenShare = { card ->
           when (card.type) {
             "match" -> onMatchClick(card.id)
+            "award" -> onMatchClick(card.id.substringBefore(':'))
             "venue" -> onVenueClick(
               com.haraan.app.VenueDetail(
                 id = card.id,

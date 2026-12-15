@@ -104,7 +104,14 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
     val congratulated = remember { androidx.compose.runtime.mutableStateListOf<String>() }
     congratulating?.let { c ->
         CongratulateSheet(
-            state, matchId, c.award, c.player,
+            state, matchId, c.award,
+            awardKey = when (c.award) {
+                "Best batter" -> "bat"
+                "Best bowler" -> "bowl"
+                "Lone Warrior" -> "warrior"
+                else -> "potm"
+            },
+            p = c.player,
             onSent = { congratulated += c.player.name },
             onDismiss = { congratulating = null },
         )
@@ -116,7 +123,7 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
     cheering?.let { (m, p) ->
         val look = remember(m) { m.look() }
         CongratulateSheet(
-            state, matchId, look.title, p,
+            state, matchId, look.title, awardKey = "ms-${m.stat}-${m.mark}", p = p,
             onSent = { congratulated += "${m.playerId}|${m.stat}|${m.mark}" },
             onDismiss = { cheering = null },
             suggested = look.cheers,
@@ -139,7 +146,7 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
     cheeringBadge?.let { (b, p) ->
         val first = b.name.trim().split(Regex("\\s+")).firstOrNull().orEmpty().ifBlank { b.name }
         CongratulateSheet(
-            state, matchId, b.label, p,
+            state, matchId, b.label, awardKey = "bd-${b.key}", p = p,
             onSent = { congratulated += "badge|${b.playerId}|${b.key}" },
             onDismiss = { cheeringBadge = null },
             suggested = listOf("Congrats on ${b.label}, $first!", "${b.label} — well earned!", "Great game today, $first!"),
