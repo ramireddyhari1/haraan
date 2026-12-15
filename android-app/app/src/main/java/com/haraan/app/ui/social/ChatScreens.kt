@@ -144,6 +144,10 @@ fun ChatListScreen(
     load: suspend () -> com.haraan.app.data.DirectMessageRepository.ThreadsResult,
     onOpenThread: (ChatThread) -> Unit,
     onClose: () -> Unit,
+    /** The signed-in account's username, shown as the title with a ▾ (null → "Messages"). */
+    accountLabel: String? = null,
+    /** Opens the account switcher. */
+    onOpenAccounts: (() -> Unit)? = null,
     onNewGroup: () -> Unit = {},
     showBack: Boolean = true,
     /**
@@ -306,8 +310,33 @@ fun ChatListScreen(
                 }
                 Spacer(Modifier.width(10.dp))
             }
-            Text(if (showRequests) "Requests" else if (showArchived) "Archived" else "Messages", color = HaraanColors.TextPrimary, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
-            Spacer(Modifier.weight(1f))
+            if (!showRequests && !showArchived && accountLabel != null && onOpenAccounts != null) {
+                // Who you're messaging as — tap to switch account, the way Instagram's DMs do.
+                Box(Modifier.weight(1f)) {
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .pressable(haptic = Feel.SELECT) { onOpenAccounts() }
+                        .padding(end = 4.dp, top = 2.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        accountLabel, color = HaraanColors.TextPrimary, fontSize = 22.sp,
+                        fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.3).sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Spacer(Modifier.width(2.dp))
+                    Icon(
+                        Icons.Filled.KeyboardArrowDown, "Switch account",
+                        tint = HaraanColors.TextPrimary, modifier = Modifier.size(24.dp),
+                    )
+                }
+                }
+            } else {
+                Text(if (showRequests) "Requests" else if (showArchived) "Archived" else "Messages", color = HaraanColors.TextPrimary, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.weight(1f))
+            }
             // New group — the one honest compose action here: 1:1s start from a profile
             // (mutual-follow rule), but a group is something only this screen can begin.
             Box(

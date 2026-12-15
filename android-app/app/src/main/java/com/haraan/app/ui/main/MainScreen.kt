@@ -6785,7 +6785,14 @@ private fun CrexMatchesScreen(
         // edge-to-edge instead of leaving a white stripe above it.
         // On the Player tab the strip is the profile header's navy, so the dark head runs
         // up under the clock instead of a light band cutting across it.
-        .background(if (showProfile) com.haraan.app.ui.profile.ProfileBandColor else Color(0xFFD9E8FF))
+        // The Chat tab is white edge to edge, so its strip is white too.
+        .background(
+          when {
+            showProfile -> com.haraan.app.ui.profile.ProfileBandColor
+            showChatList -> Color.White
+            else -> Color(0xFFD9E8FF)
+          }
+        )
         .statusBarsPadding()
         .background(currentBg)
         // Only reserve the TOP inset, not the bottom bar's — the feed then fills to the
@@ -7249,6 +7256,19 @@ private fun CrexMatchesScreen(
           }
         }
 
+        // The title shows the active account's username; a session from before the
+        // switcher existed isn't in the roster yet, so adopt it here the same way the
+        // Player tab does (idempotent — a no-op once the roster knows this token).
+        LaunchedEffect(Unit) {
+          if (com.haraan.app.data.AccountStore.active(context) == null) {
+            val token = com.haraan.app.data.TokenStore.getSignedInToken(context)
+            val me = token?.let { runCatching { profileRepository.fetchMe(it) }.getOrNull() }
+            if (me != null) {
+              com.haraan.app.data.AccountStore.adoptExistingSessionIfNeeded(context, me)
+              accounts = com.haraan.app.data.AccountStore.accounts(context)
+            }
+          }
+        }
         com.haraan.app.ui.social.ChatListScreen(
           load = {
             val token = com.haraan.app.data.TokenStore.getSignedInToken(context)
@@ -7257,6 +7277,13 @@ private fun CrexMatchesScreen(
           },
           onOpenThread = { openThread = it },
           onNewGroup = { requireRankedAccess { showNewGroup = true } },
+          // Instagram-style: the title is who you are, and tapping it switches account.
+          accountLabel = remember(accounts) {
+            com.haraan.app.data.AccountStore.active(context)?.let { a ->
+              a.username?.takeIf { it.isNotBlank() } ?: a.name.takeIf { it.isNotBlank() }
+            }
+          },
+          onOpenAccounts = { showAccounts = true },
           joinRequests = incomingJoinRequests,
           onOpenRequests = { showJoinRequests = true },
           // Hardware back from the Chat tab returns to the board.
