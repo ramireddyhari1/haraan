@@ -114,6 +114,9 @@ class LiveMatchController extends Controller
             return [
                 'id'          => (string) $m->id,
                 'team1'       => (string) $m->home,
+                // Full names for the card's rows ("Current Team"); team1/team2 stay the codes.
+                'team1Full'   => (string) ($m->home_full ?: $m->home),
+                'team2Full'   => (string) ($m->away_full ?: $m->away),
                 'team2'       => (string) $m->away,
                 'team1Logo'   => $this->absoluteLogo($m->home_logo),
                 'team2Logo'   => $this->absoluteLogo($m->away_logo),
@@ -135,6 +138,8 @@ class LiveMatchController extends Controller
                 // shows the venue's real name in place of the typed one when it is.
                 'venueBadge'  => $this->venueBadge($m, $bookings),
                 'competition' => (string) ($m->competition ?? ''),
+                // "Box cricket", "Turf pitch"… for the card's format line ('' when unset).
+                'groundLabel' => self::groundLabel($m),
                 'isLive'      => strtolower((string) $m->status) === 'live',
                 // Play stopped by the scorer (rain…): {reason, at}, else null.
                 'paused'      => self::pausedState($m),

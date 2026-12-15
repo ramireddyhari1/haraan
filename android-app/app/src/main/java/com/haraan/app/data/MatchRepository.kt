@@ -89,6 +89,11 @@ data class LiveMatchRow(
   val venueBadgeName: String = "",
   val venueBadgeArea: String = "",
   val venueBadgeId: Int = 0,
+  /** "Box cricket", "Turf pitch"… from the match format; blank when the scorer didn't set one. */
+  val groundLabel: String = "",
+  /** Full team names ("Current Team"); blank on an older server — fall back to team1/team2. */
+  val team1Full: String = "",
+  val team2Full: String = "",
   /** True when the signed-in viewer created this match (server-scoped) — tags "mine" in the feed. */
   val isMine: Boolean = false,
   /** Play stopped by the scorer (rain, bad light…): their reason. Null while play is on. */
@@ -662,6 +667,9 @@ class MatchRepository(
           venueBadgeName = o.optJSONObject("venueBadge")?.optString("name").orEmpty(),
           venueBadgeArea = o.optJSONObject("venueBadge")?.optString("area").orEmpty(),
           venueBadgeId = o.optJSONObject("venueBadge")?.optInt("venueId") ?: 0,
+          groundLabel = o.optString("groundLabel", ""),
+          team1Full = o.optString("team1Full", ""),
+          team2Full = o.optString("team2Full", ""),
           battingTeam = o.optInt("battingTeam", 1),
           team1Logo = o.optString("team1Logo", ""),
           team2Logo = o.optString("team2Logo", ""),

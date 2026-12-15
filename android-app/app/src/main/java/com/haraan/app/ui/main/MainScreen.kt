@@ -12847,6 +12847,11 @@ internal fun MatchLiveContent(
   // Measured km from the viewer. Null whenever either side lacks a GPS fix — every
   // match created before coordinates were required. Never show a guessed distance.
   distanceKm: Double? = null,
+  /** "Box cricket", "Turf pitch"… shown with the overs at the left of the meta line. */
+  groundLabel: String = "",
+  /** Full team names for the rows; blank falls back to [team1]/[team2]. */
+  team1FullName: String = "",
+  team2FullName: String = "",
   onClick: (() -> Unit)? = null,
 ) {
   val team1YetToBat = cricketInnings && battingTeam != 1 && hasNotBatted(score1, overs1)
@@ -12900,8 +12905,23 @@ internal fun MatchLiveContent(
         }
         Text("LIVE", color = Color(0xFFE11D2A), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp)
       }
-      // The format label that used to sit here has moved into the status column, under
-      // the sport badge — it was being printed twice on every card.
+      // What kind of match, at the left: "6 OVERS · BOX CRICKET". The status column no
+      // longer repeats the overs, so it is printed once.
+      val formatMeta = listOf(matchFormatLabel(statusSub, sport), groundLabel)
+        .filter { it.isNotBlank() }.joinToString(" · ").uppercase()
+      if (formatMeta.isNotBlank()) {
+        if (isLive || isFeatured) {
+          Box(Modifier.size(3.dp).clip(CircleShape).background(Color(0xFFCBD5E1)))
+        }
+        Text(
+          formatMeta,
+          color = Color(0xFF475569),
+          fontSize = 10.5.sp,
+          fontWeight = FontWeight.Bold,
+          letterSpacing = 0.4.sp,
+          maxLines = 1,
+        )
+      }
       // Location — the local-identity signal: the most specific place we have (village/
       // locality, else a real venue) + the stamped district, with the bare "Custom Match"
       // placeholder dropped. Hidden when we have nothing.
@@ -12916,10 +12936,12 @@ internal fun MatchLiveContent(
         // A separator only earns its place BETWEEN two things. Gate it on something
         // actually preceding it, or a scheduled match opens its strip with a stray
         // floating dot and a live one shows two in a row.
-        if (isLive || isFeatured) {
-          Box(Modifier.size(3.dp).clip(CircleShape).background(Color(0xFFCBD5E1)))
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+        // The place sits at the right end of the line, away from the format at the left.
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.End,
+          modifier = Modifier.weight(1f),
+        ) {
           if (venueBadge.isNotBlank()) {
             // A match played on a booked Haraan court says so, by NAME. This is the only
             // visible sign of the thing that already earns the match x1.25 XP and skips
@@ -12993,11 +13015,13 @@ internal fun MatchLiveContent(
           team = team1, logoUrl = team1Logo, score = score1, overs = overs1,
           isWinner = battingTeam == 1, isDraw = battingTeam != 1,
           yetToBat = team1YetToBat,
+          fullName = team1FullName,
         )
         MatchScoreRow(
           team = team2, logoUrl = team2Logo, score = score2, overs = overs2,
           isWinner = battingTeam == 2, isDraw = battingTeam != 2,
           yetToBat = team2YetToBat,
+          fullName = team2FullName,
         )
       }
 
@@ -13015,7 +13039,7 @@ internal fun MatchLiveContent(
         // and the card it produced look like the same object.
         SportBadge(sport)
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
 
         // Was one green for every state, so a Scheduled match looked as "go" as a live
         // one. State now picks the colour, and red matches the beacon on the strip above.
@@ -13043,13 +13067,13 @@ internal fun MatchLiveContent(
           fontWeight = FontWeight.ExtraBold,
           textAlign = TextAlign.Center,
           letterSpacing = (-0.1).sp,
+          // Tight lines: a wrapped result ("Current Team won by 4 wickets") reads as one block.
+          lineHeight = 15.sp,
           modifier = if (isLive && !paused) Modifier.graphicsLayer { alpha = liveAlpha } else Modifier,
         )
 
-        // Only the part the badge doesn't already say. "Football" under a FOOTBALL badge
-        // is noise; "20 overs" under a CRICKET one is the match length. While paused, the
-        // scorer's reason is the more useful line.
-        val formatLine = matchFormatLabel(statusSub, sport)
+        // While paused, the scorer's reason goes under the status. The overs are no longer
+        // here: they lead the meta line at the top of the card.
         if (paused) {
           Spacer(Modifier.height(3.dp))
           Text(
@@ -13061,15 +13085,6 @@ internal fun MatchLiveContent(
             lineHeight = 15.sp,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-          )
-        } else if (formatLine.isNotBlank()) {
-          Spacer(Modifier.height(3.dp))
-          Text(
-            text = formatLine,
-            color = Color(0xFF94A3B8),
-            fontSize = 11.sp,
-            textAlign = TextAlign.Center,
-            lineHeight = 15.sp,
           )
         }
       }
@@ -13257,6 +13272,9 @@ private fun LiveFeedGroup(
         isMine = m.isMine,
         isFeatured = m.isFeatured,
         distanceKm = m.distanceKm,
+        groundLabel = m.groundLabel,
+        team1FullName = if (battingSecond) m.team2Full.ifBlank { m.team2 } else m.team1Full.ifBlank { m.team1 },
+        team2FullName = if (battingSecond) m.team1Full.ifBlank { m.team1 } else m.team2Full.ifBlank { m.team2 },
       )
       }
     }
@@ -13470,6 +13488,8 @@ private fun MatchScoreRow(
   isWinner: Boolean,
   isDraw: Boolean,
   yetToBat: Boolean = false,
+  /** The full team name to print; the crest still uses [team]. Blank = print [team]. */
+  fullName: String = "",
 ) {
   val dimmed = !isWinner && !isDraw
   Row(
@@ -13484,13 +13504,15 @@ private fun MatchScoreRow(
         .graphicsLayer { alpha = if (dimmed) 0.4f else 1f },
     )
     Spacer(Modifier.width(10.dp))
+    // Full name, stopped with "…" short of the score so the two never touch.
     Text(
-      text = team,
+      text = fullName.ifBlank { team },
       color = if (dimmed) Color(0xFFB0BAC8) else Color(0xFF0F172A),
       fontSize = 16.sp,
       fontWeight = if (isWinner) FontWeight.ExtraBold else FontWeight.SemiBold,
-      modifier = Modifier.weight(1f),
+      modifier = Modifier.weight(1f).padding(end = 10.dp),
       maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
     )
     if (yetToBat) {
       // The second innings hasn't begun — a bare "0" reads like they batted and made
