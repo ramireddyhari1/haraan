@@ -67,7 +67,13 @@
         <activity
             android:name=".HomeActivity"
             android:launchMode="singleTop"
+            android:screenOrientation="portrait"
             android:exported="true">
+            <!--
+              Portrait only: the app is designed for portrait, and a rotation recreated the
+              Activity and threw half-filled flows (Create Match etc.) back to their start.
+              The match camera (CameraDeviceActivity) keeps its own fullSensor setting.
+            -->
             <!--
               A haraan.app link opens IN THE APP when Haraan is installed, and on the
               website when it is not. That is the whole deal, and it needs both halves:
