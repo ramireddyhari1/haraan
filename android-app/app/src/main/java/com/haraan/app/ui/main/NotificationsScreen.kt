@@ -3,6 +3,7 @@ package com.haraan.app.ui.main
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -15,6 +16,7 @@ import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.PersonAddAlt1
 import androidx.compose.material.icons.filled.SportsCricket
@@ -80,9 +82,8 @@ fun NotificationsScreen(
     // Ids that were unread when they first reached this page — they stay "New" while it's
     // open, even after the server marks them read.
     val freshIds = remember { mutableStateListOf<Long>() }
-    // false = All, true = the ones that were new this visit. Two states only: that is all
-    // our data honestly supports.
-    var unreadOnly by remember { mutableStateOf(false) }
+    // null = everything; else only that kind of notice.
+    var filter by remember { mutableStateOf<AlertGroup?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     var refreshFailed by remember { mutableStateOf(false) }
 
@@ -121,67 +122,52 @@ fun NotificationsScreen(
             .then(if (showBack) Modifier.statusBarsPadding() else Modifier),
     ) {
         val current = inbox
-        val newCount = freshIds.size
 
         // ── Header ───────────────────────────────────────────────────────────
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(start = if (showBack) 12.dp else 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
+                .padding(start = if (showBack) 12.dp else 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (showBack) {
                 Box(
-                    Modifier.size(38.dp).clip(CircleShape).background(HaraanColors.Field).pressable(onClick = onClose),
+                    Modifier.size(38.dp).clip(CircleShape).pressable(onClick = onClose),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         "Back",
                         tint = HaraanColors.TextPrimary,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(6.dp))
             }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "Notifications",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp,
-                    color = HaraanColors.TextPrimary,
-                )
-                val line = when {
-                    current == null -> "Loading…"
-                    newCount > 0 -> "$newCount new"
-                    current.items.isEmpty() -> "Nothing yet"
-                    else -> "All caught up"
-                }
-                Text(line, fontSize = 12.sp, color = HaraanColors.TextMuted, modifier = Modifier.padding(top = 1.dp))
-            }
-            if (newCount > 0) {
-                Text(
-                    "$newCount",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(HaraanColors.EventsBlue)
-                        .padding(horizontal = 9.dp, vertical = 3.dp),
-                )
-            }
+            Text(
+                "Notifications",
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 25.sp,
+                color = HaraanColors.TextPrimary,
+                modifier = Modifier.weight(1f),
+            )
         }
 
-        // ── All / Unread ─────────────────────────────────────────────────────
-        // Only worth showing once there is something to filter.
-        if (current != null && current.items.isNotEmpty() && newCount > 0) {
+        // ── What it's about: All · Players · Rewards · Matches · From Haraan ──
+        // A chip shows only when there is something under it.
+        val present = current?.items?.map { groupOf(it) }?.toSet().orEmpty()
+        if (present.size > 1) {
             Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 10.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(androidx.compose.foundation.rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                FilterPill("All", selected = !unreadOnly) { unreadOnly = false }
-                FilterPill("Unread · $newCount", selected = unreadOnly) { unreadOnly = true }
+                FilterPill("All", selected = filter == null) { filter = null }
+                AlertGroup.entries.filter { it in present }.forEach { g ->
+                    FilterPill(g.label, selected = filter == g) { filter = if (filter == g) null else g }
+                }
             }
         } else {
             Spacer(Modifier.height(6.dp))
@@ -209,8 +195,9 @@ fun NotificationsScreen(
                 current == null -> NotificationsLoading()
                 current.items.isEmpty() -> NotificationsEmpty()
                 else -> {
-                    val fresh = current.items.filter { it.id in freshIds }
-                    val earlier = current.items.filter { it.id !in freshIds }
+                    val shown = current.items.filter { filter == null || groupOf(it) == filter }
+                    val fresh = shown.filter { it.id in freshIds }
+                    val earlier = shown.filter { it.id !in freshIds }
                     // Bottom clearance: the floating nav sits over this page when it is a tab.
                     val bottomPad = if (showBack) 32.dp else 120.dp
                     LazyColumn(
@@ -225,7 +212,7 @@ fun NotificationsScreen(
                                 }
                             }
                         }
-                        if (!unreadOnly) {
+                        run {
                             // Older notices read as a timeline: Today, Yesterday, then the rest.
                             var lastBucket = ""
                             groupRewards(earlier).forEach { group ->
@@ -273,29 +260,28 @@ fun NotificationUnreadSync(token: String) {
 private fun FilterPill(text: String, selected: Boolean, onClick: () -> Unit) {
     Text(
         text,
-        fontSize = 12.5.sp,
+        fontSize = 13.5.sp,
         fontWeight = FontWeight.SemiBold,
-        color = if (selected) Color.White else HaraanColors.TextSecondary,
+        color = if (selected) Color.White else HaraanColors.TextPrimary,
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(if (selected) HaraanColors.GameHubDeep else HaraanColors.Field)
+            .background(if (selected) HaraanColors.EventsBlue else HaraanColors.Field)
             .pressable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }
 
 @Composable
 private fun SectionLabel(text: String) {
     Text(
-        text.uppercase(),
-        fontSize = 11.sp,
+        text,
+        fontSize = 16.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = 0.8.sp,
-        color = HaraanColors.TextMuted,
+        color = HaraanColors.TextPrimary,
         modifier = Modifier
             .fillMaxWidth()
             .background(Color.White)
-            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp),
     )
 }
 
@@ -366,6 +352,23 @@ private fun classify(item: NotificationItem): NoticeStyle {
     }
 }
 
+/** The four player alerts the server writes with the other player's face (SocialNotifier). */
+private val PLAYER_ALERTS = setOf("follow", "congrats", "like", "comment")
+
+private fun isPlayerAlert(item: NotificationItem) = item.source in PLAYER_ALERTS
+
+/** The filter chips: what a notice is about, in words a player uses. */
+private enum class AlertGroup(val label: String) { Players("Players"), Rewards("Rewards"), Matches("Matches"), Updates("From Haraan") }
+
+private fun groupOf(item: NotificationItem): AlertGroup = when {
+    isPlayerAlert(item) -> AlertGroup.Players
+    else -> when (classify(item).kind) {
+        NoticeKind.Reward -> AlertGroup.Rewards
+        NoticeKind.JoinRequest, NoticeKind.Squad, NoticeKind.Chat -> AlertGroup.Matches
+        else -> AlertGroup.Updates
+    }
+}
+
 /** One row of the list: a run of rewards from one match, or any single notice. */
 @Composable
 private fun NoticeEntry(
@@ -377,12 +380,297 @@ private fun NoticeEntry(
     val first = group.first()
     val open = first.deepLink?.let { link -> { openLink(context, link, onClose) } }
     val kind = classify(first).kind
-    if (kind == NoticeKind.Reward && rewardMatch(first) != null) {
-        RewardCard(group, isNew = isNew, onOpen = open)
-    } else if (kind == NoticeKind.JoinRequest || kind == NoticeKind.Squad) {
-        PersonCard(first, isNew = isNew, onOpen = open)
-    } else {
-        NotificationCard(first, isNew = isNew, onOpen = open)
+    when {
+        isPlayerAlert(first) -> PlayerAlertRow(first, isNew, open, context, onClose)
+        kind == NoticeKind.Reward && rewardMatch(first) != null -> RewardRow(group, isNew, open)
+        kind == NoticeKind.JoinRequest || kind == NoticeKind.Squad -> PersonRow(first, isNew, open)
+        else -> UpdateRow(first, isNew, open)
+    }
+}
+
+/**
+ * The shape every row shares, Instagram-style: a 52dp mark on the left, one block of text
+ * that reads as a sentence, and at most one quiet thing on the right. No card, no border —
+ * a new row is told apart by a faint blue wash, nothing louder.
+ */
+@Composable
+private fun AlertRowFrame(
+    isNew: Boolean,
+    onOpen: (() -> Unit)?,
+    leading: @Composable BoxScope.() -> Unit,
+    trailing: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (isNew) Color(0xFFF4F8FF) else Color.White)
+            .pressable(onClick = onOpen ?: {})
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+    ) {
+        Box(Modifier.size(54.dp), contentAlignment = Alignment.Center, content = leading)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), content = content)
+        if (trailing != null) {
+            Spacer(Modifier.width(10.dp))
+            trailing()
+        } else if (isNew) {
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.size(8.dp).clip(CircleShape).background(HaraanColors.EventsBlue))
+        }
+    }
+}
+
+/** "**Name** did a thing  2h" — the sentence every row reads as. */
+@Composable
+private fun AlertSentence(lead: String, rest: String, time: String, maxLines: Int = 3) {
+    val text = androidx.compose.ui.text.buildAnnotatedString {
+        if (lead.isNotEmpty()) {
+            pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold, color = HaraanColors.TextPrimary))
+            append(lead)
+            pop()
+            if (rest.isNotEmpty()) append(" ")
+        }
+        append(rest)
+        if (time.isNotEmpty()) {
+            pushStyle(androidx.compose.ui.text.SpanStyle(color = HaraanColors.TextMuted))
+            append("  ")
+            append(time)
+            pop()
+        }
+    }
+    Text(
+        text,
+        fontSize = 14.5.sp,
+        lineHeight = 20.sp,
+        color = HaraanColors.TextPrimary,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** A face: the photo when there is one, else the initial on a quiet blue disc. */
+@Composable
+private fun PersonFace(name: String?, photo: String?, size: androidx.compose.ui.unit.Dp = 52.dp) {
+    Box(
+        Modifier.size(size).clip(CircleShape).background(HaraanColors.AccentTint),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            name?.trim()?.take(1)?.uppercase().orEmpty(),
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = HaraanColors.EventsBlue,
+        )
+        val url = photo?.let { resolveImageUrl(it) }
+        if (url != null) {
+            AsyncImage(
+                model = url,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+    }
+}
+
+/**
+ * Someone did something to you: followed you, congratulated you, liked or commented on your
+ * photo. Their face leads, a small mark on it says what they did, and a follow offers
+ * "Follow back" right in the row.
+ */
+@Composable
+private fun PlayerAlertRow(
+    item: NotificationItem,
+    isNew: Boolean,
+    onOpen: (() -> Unit)?,
+    context: android.content.Context,
+    onClose: () -> Unit,
+) {
+    val (glyph, tint) = when (item.source) {
+        "follow" -> Icons.Filled.PersonAddAlt1 to HaraanColors.EventsBlue
+        "congrats" -> Icons.Filled.EmojiEvents to Color(0xFFD97706)
+        "like" -> Icons.Filled.Favorite to Color(0xFFE11D48)
+        else -> Icons.Filled.ChatBubble to HaraanColors.EventsBlue
+    }
+    val time = item.createdAt?.let { formatNotificationTime(it) }.orEmpty()
+    AlertRowFrame(
+        isNew = isNew,
+        onOpen = onOpen,
+        leading = {
+            PersonFace(item.title, item.imageUrl)
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .padding(2.dp)
+                    .clip(CircleShape)
+                    .background(tint),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(glyph, null, tint = Color.White, modifier = Modifier.size(11.dp))
+            }
+        },
+        trailing = when {
+            item.source == "follow" && item.actorId != null -> {
+                { FollowBackButton(item) }
+            }
+            item.source == "congrats" && onOpen != null -> {
+                { SmallButton("Reply", filled = false, onClick = onOpen) }
+            }
+            else -> null
+        },
+    ) {
+        AlertSentence(item.title, item.body, time)
+    }
+}
+
+/** Follow back, in place — the server decides the final state, a failure rolls back. */
+@Composable
+private fun FollowBackButton(item: NotificationItem) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val repo = remember { com.haraan.app.data.PlayerRepository() }
+    var following by remember(item.id) { mutableStateOf(item.following == true) }
+    var busy by remember(item.id) { mutableStateOf(false) }
+    SmallButton(
+        if (following) "Following" else "Follow back",
+        filled = !following,
+        onClick = {
+            val token = TokenStore.getToken(context) ?: return@SmallButton
+            val actor = item.actorId ?: return@SmallButton
+            if (busy) return@SmallButton
+            busy = true
+            val want = !following
+            following = want
+            scope.launch {
+                val settled = runCatching { repo.setFollowing(token, actor, want) }.getOrNull()
+                following = settled ?: !want
+                busy = false
+            }
+        },
+    )
+}
+
+@Composable
+private fun SmallButton(text: String, filled: Boolean, onClick: () -> Unit) {
+    Text(
+        text,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = if (filled) Color.White else HaraanColors.TextPrimary,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (filled) HaraanColors.EventsBlue else HaraanColors.Field)
+            .pressable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    )
+}
+
+/** Badges and streaks from one match: the medal leads, the sentence names what you won. */
+@Composable
+private fun RewardRow(group: List<NotificationItem>, isNew: Boolean, onOpen: (() -> Unit)?) {
+    val first = group.first()
+    val (won, other) = wonIn(group)
+    val badges = won.filter { it.unit != "WK" }
+    val streak = won.firstOrNull { it.unit == "WK" }
+    val lead = when {
+        badges.size > 1 -> "${badges.size} new badges:"
+        badges.size == 1 -> "New badge:"
+        streak != null -> "Streak kept:"
+        else -> first.title
+    }
+    val rest = buildList {
+        if (badges.isNotEmpty()) add(badges.joinToString(", ") { it.name })
+        if (streak != null) add(if (badges.isEmpty()) streak.name else "and a ${streak.name}")
+        if (won.isEmpty()) addAll(other)
+    }.joinToString(" ")
+    val time = first.createdAt?.let { formatNotificationTime(it) }.orEmpty()
+    AlertRowFrame(
+        isNew = isNew,
+        onOpen = onOpen,
+        leading = {
+            val medal = badges.firstOrNull() ?: streak
+            Medal(medal?.figure, medal?.unit, Modifier.size(52.dp))
+        },
+    ) {
+        AlertSentence(lead, rest, time, maxLines = 2)
+        rewardMatch(first)?.let { match ->
+            Text(
+                match,
+                fontSize = 12.5.sp,
+                color = HaraanColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+    }
+}
+
+/** Someone asking to join your match, or joining it. */
+@Composable
+private fun PersonRow(item: NotificationItem, isNew: Boolean, onOpen: (() -> Unit)?) {
+    val style = classify(item)
+    val who = personName(item)
+    val time = item.createdAt?.let { formatNotificationTime(it) }.orEmpty()
+    val text = item.body.trim().ifEmpty { item.title }
+    val sentence = when {
+        who != null && text.startsWith(who) -> text.removePrefix(who).trim()
+        who != null && item.title.startsWith(who) -> item.title.removePrefix(who).trim()
+        else -> text
+    }
+    AlertRowFrame(
+        isNew = isNew,
+        onOpen = onOpen,
+        leading = { PersonFace(who ?: item.title, null) },
+        trailing = if (style.kind == NoticeKind.JoinRequest && onOpen != null) {
+            { SmallButton("Review", filled = true, onClick = onOpen) }
+        } else null,
+    ) {
+        AlertSentence(who.orEmpty(), sentence, time)
+    }
+}
+
+/**
+ * A notice from Haraan or about a match or event: a quiet glyph tile, the title in bold and
+ * the message after it. A notice with a picture shows it as a small square on the right, the
+ * way a post thumbnail sits in other apps — not a banner that shoves the list down.
+ */
+@Composable
+private fun UpdateRow(item: NotificationItem, isNew: Boolean, onOpen: (() -> Unit)?) {
+    var expanded by remember(item.id) { mutableStateOf(false) }
+    val style = classify(item)
+    val image = item.imageUrl?.let { resolveImageUrl(it) }
+    val time = item.createdAt?.let { formatNotificationTime(it) }.orEmpty()
+    AlertRowFrame(
+        isNew = isNew,
+        onOpen = onOpen ?: { expanded = !expanded },
+        leading = {
+            Box(
+                Modifier.size(52.dp).clip(CircleShape).background(style.tint),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(style.glyph, null, tint = style.accent, modifier = Modifier.size(22.dp))
+            }
+        },
+        trailing = if (image != null) {
+            {
+                AsyncImage(
+                    model = image,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)).background(HaraanColors.Field),
+                )
+            }
+        } else null,
+    ) {
+        AlertSentence(item.title.trimEnd('.'), item.body, time, maxLines = if (expanded) Int.MAX_VALUE else 3)
     }
 }
 
@@ -442,232 +730,6 @@ private fun wonIn(group: List<NotificationItem>): Pair<List<Won>, List<String>> 
 }
 
 /**
- * A reward, led by what was won. The old card spent its first three lines on "REWARD",
- * "New badge unlocked" and the match, and left the badge itself in a small chip under a big
- * button — every badge looked like a form letter. Now the medal and its name ARE the card;
- * the match and time sit under it, and the whole card opens the match rewards.
- */
-@Composable
-private fun RewardCard(group: List<NotificationItem>, isNew: Boolean, onOpen: (() -> Unit)?) {
-    val first = group.first()
-    val (won, other) = wonIn(group)
-    val shape = RoundedCornerShape(18.dp)
-    val headline = when {
-        won.isNotEmpty() -> won.joinToString("  ·  ") { it.name }
-        else -> first.title
-    }
-    val badges = won.count { it.unit != "WK" }
-    val streak = won.any { it.unit == "WK" }
-    val kicker = when {
-        badges > 1 && streak -> "$badges new badges · streak kept"
-        badges > 1 -> "$badges new badges"
-        badges == 1 && streak -> "New badge · streak kept"
-        badges == 1 -> "New badge"
-        streak -> "Streak kept"
-        else -> "Reward"
-    }
-    val time = first.createdAt?.let { formatNotificationTime(it) }.orEmpty()
-
-    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(if (isNew) Color(0xFFFFFBEB) else Color.White)
-                .border(1.dp, if (isNew) Color(0xFFF3DFA2) else HaraanColors.Hairline, shape)
-                .pressable(onClick = onOpen ?: {})
-                .padding(start = 14.dp, end = 10.dp, top = 14.dp, bottom = 14.dp),
-        ) {
-            MedalStack(won)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    kicker,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF8A5A0B),
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    headline,
-                    fontSize = 16.sp,
-                    lineHeight = 21.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = HaraanColors.TextPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (other.isNotEmpty()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        other.joinToString(" · "),
-                        fontSize = 12.5.sp,
-                        color = HaraanColors.TextSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.SportsCricket, null, tint = HaraanColors.TextMuted, modifier = Modifier.size(12.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        listOfNotNull(rewardMatch(first), time.takeIf { it.isNotEmpty() }).joinToString("  ·  "),
-                        fontSize = 12.sp,
-                        color = HaraanColors.TextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            if (isNew) {
-                Box(Modifier.padding(horizontal = 4.dp).size(7.dp).clip(CircleShape).background(Color(0xFFD97706)))
-            }
-            if (onOpen != null) {
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = "View rewards",
-                    tint = HaraanColors.TextMuted,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-    }
-}
-
-/**
- * A join request or squad notice, in the reward card's shape: who, what they want, the match
- * and when — one tap to review. The old card stacked a caps label, a generic title, a fixture
- * chip and a big "Review request" pill, and the person was a letter in a corner.
- */
-@Composable
-private fun PersonCard(item: NotificationItem, isNew: Boolean, onOpen: (() -> Unit)?) {
-    val style = classify(item)
-    val who = personName(item)
-    val shape = RoundedCornerShape(18.dp)
-    val text = item.body.trim()
-    val fixture = fixtureIn(text) ?: fixtureIn(item.title)
-    // The player's own words, when they wrote any ("Looking for a game this weekend!").
-    val said = text.split(" · ").map { it.trim() }
-        .firstOrNull { it.isNotEmpty() && it != fixture && !it.contains(" wants to join") && !it.contains(" joined ") }
-    val headline = when {
-        who != null && style.kind == NoticeKind.JoinRequest && !item.title.contains(who) -> "$who wants to join"
-        else -> item.title
-    }
-    val kicker = if (style.kind == NoticeKind.JoinRequest) "Join request" else style.label
-    val time = item.createdAt?.let { formatNotificationTime(it) }.orEmpty()
-
-    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(if (isNew) style.tint.copy(alpha = 0.55f) else Color.White)
-                .border(1.dp, if (isNew) style.accent.copy(alpha = 0.22f) else HaraanColors.Hairline, shape)
-                .pressable(onClick = onOpen ?: {})
-                .padding(start = 14.dp, end = 10.dp, top = 14.dp, bottom = 14.dp),
-        ) {
-            Box(
-                Modifier.size(48.dp).clip(CircleShape).background(style.tint),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (!who.isNullOrBlank()) {
-                    Text(who.trim().take(1).uppercase(), fontSize = 19.sp, fontWeight = FontWeight.Bold, color = style.accent)
-                } else {
-                    Icon(style.glyph, null, tint = style.accent, modifier = Modifier.size(22.dp))
-                }
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(kicker, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = style.accent)
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    headline,
-                    fontSize = 16.sp,
-                    lineHeight = 21.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = HaraanColors.TextPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (!said.isNullOrEmpty()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        "\u201C$said\u201D",
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp,
-                        color = HaraanColors.TextSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                val meta = listOfNotNull(fixture, time.takeIf { it.isNotEmpty() })
-                if (meta.isNotEmpty()) {
-                    Spacer(Modifier.height(4.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (fixture != null) {
-                            Icon(Icons.Filled.SportsCricket, null, tint = HaraanColors.TextMuted, modifier = Modifier.size(12.dp))
-                            Spacer(Modifier.width(5.dp))
-                        }
-                        Text(
-                            meta.joinToString("  ·  "),
-                            fontSize = 12.sp,
-                            color = HaraanColors.TextMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-            if (isNew) {
-                Box(Modifier.padding(horizontal = 4.dp).size(7.dp).clip(CircleShape).background(style.accent))
-            }
-            if (onOpen != null) {
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = style.action,
-                    tint = HaraanColors.TextMuted,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-    }
-}
-
-/**
- * The first badge's medal, with "+N" for the rest. Overlapped medals were tried: the one
- * behind showed as a sliver with half a number, which looked broken; the names are all in
- * the headline anyway.
- */
-@Composable
-private fun MedalStack(won: List<Won>) {
-    val size = 48.dp
-    Box(Modifier.size(size + 6.dp)) {
-        val lead = won.firstOrNull()
-        Medal(lead?.figure, lead?.unit, Modifier.size(size))
-        if (won.size > 1) {
-            Text(
-                "+${won.size - 1}",
-                fontSize = 10.sp,
-                lineHeight = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.White)
-                    .padding(2.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(Color(0xFF8A5A0B))
-                    .padding(horizontal = 6.dp, vertical = 1.dp),
-            )
-        }
-    }
-}
-
-/**
  * The badge's mark: a flat amber disc with a thin gold ring and the badge's number. Flat on
  * purpose — shiny gradient coins and 3D trophies read as stickers here, and the number is the
  * news ("10" matches, "5" wins, a "2" week streak).
@@ -699,223 +761,6 @@ private fun Medal(figure: String?, unit: String?, modifier: Modifier = Modifier)
         } else {
             Icon(Icons.Filled.EmojiEvents, null, tint = ink, modifier = Modifier.size(18.dp))
         }
-    }
-}
-
-/**
- * One notice as a card of its own kind.
- *
- * Every notice used to be the same grey slab with the same words, so a badge you earned and a
- * stranger asking to join your match looked identical. Each kind now carries its own mark,
- * its own small-caps label, and the one line that matters for it: a reward breaks its body
- * into the match it came from and a chip per thing you won; a join request leads with who is
- * asking and what they said; a notice with a picture leads with the picture.
- */
-@Composable
-private fun NotificationCard(item: NotificationItem, isNew: Boolean, onOpen: (() -> Unit)? = null) {
-    var expanded by remember(item.id) { mutableStateOf(false) }
-    // A card with a link opens it; one without expands a long body instead.
-    val tap: (() -> Unit) = onOpen ?: { expanded = !expanded }
-    val style = classify(item)
-    val shape = RoundedCornerShape(18.dp)
-    val image = item.imageUrl?.let { resolveImageUrl(it) }
-
-    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(if (isNew) style.tint.copy(alpha = 0.55f) else Color.White)
-                .border(1.dp, if (isNew) style.accent.copy(alpha = 0.22f) else HaraanColors.Hairline, shape)
-                .pressable(onClick = tap),
-        ) {
-            // A notice that came with a picture leads with it: a poster is the message.
-            if (image != null) {
-                AsyncImage(
-                    model = image,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
-                        .background(Color(0xFFE6EBF2)),
-                )
-            }
-            Row(Modifier.padding(14.dp)) {
-                NoticeMark(item, style)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            style.label.uppercase(),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.9.sp,
-                            color = style.accent,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        Spacer(Modifier.weight(1f))
-                        val time = item.createdAt?.let { formatNotificationTime(it) }.orEmpty()
-                        if (time.isNotEmpty()) {
-                            Text(time, fontSize = 11.sp, color = HaraanColors.TextMuted)
-                        }
-                        if (isNew) {
-                            Spacer(Modifier.width(7.dp))
-                            Box(Modifier.size(7.dp).clip(CircleShape).background(style.accent))
-                        }
-                    }
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        item.title,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        lineHeight = 20.sp,
-                        color = HaraanColors.TextPrimary,
-                    )
-                    when (style.kind) {
-                        NoticeKind.Reward -> RewardLines(item.body, style.accent)
-                        NoticeKind.JoinRequest, NoticeKind.Squad -> PeopleLines(item.body, style.accent)
-                        else -> if (item.body.isNotBlank()) {
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                item.body,
-                                fontSize = 13.sp,
-                                color = HaraanColors.TextSecondary,
-                                lineHeight = 19.sp,
-                                maxLines = if (expanded) Int.MAX_VALUE else 4,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    if (onOpen != null) {
-                        Spacer(Modifier.height(11.dp))
-                        ActionPill(style.action, style.accent, if (isNew) Color.White.copy(alpha = 0.7f) else style.tint)
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * The card's mark. A join request is about a person, so it shows that person's initial the way
- * every other player in the app is shown; everything else gets its kind's glyph.
- */
-@Composable
-private fun NoticeMark(item: NotificationItem, style: NoticeStyle) {
-    val who = if (style.kind == NoticeKind.JoinRequest || style.kind == NoticeKind.Squad) personName(item) else null
-    if (!who.isNullOrBlank()) {
-        Box(
-            modifier = Modifier.size(42.dp).clip(CircleShape).background(style.tint),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                who.trim().take(1).uppercase(),
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                color = style.accent,
-            )
-        }
-    } else {
-        Box(
-            modifier = Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(style.tint),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(style.glyph, contentDescription = null, tint = style.accent, modifier = Modifier.size(20.dp))
-        }
-    }
-}
-
-/**
- * A reward body is written by RewardNotifier as "Home vs Away: 2 rewards · new badge: X".
- * Read that back: the match on its own quiet line, then one chip per thing you actually won.
- */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-private fun RewardLines(body: String, accent: Color) {
-    val text = body.trim()
-    if (text.isEmpty()) return
-    val match = text.substringBefore(": ", "").trim()
-    val parts = if (match.isEmpty()) emptyList() else text.substringAfter(": ").split(" · ").map { it.trim() }.filter { it.isNotEmpty() }
-    if (parts.isEmpty()) {
-        Spacer(Modifier.height(4.dp))
-        Text(text, fontSize = 13.sp, color = HaraanColors.TextSecondary, lineHeight = 19.sp)
-        return
-    }
-    Spacer(Modifier.height(5.dp))
-    Text(match, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = HaraanColors.TextSecondary)
-    Spacer(Modifier.height(8.dp))
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        parts.forEach { part ->
-            Text(
-                part.replaceFirstChar { c -> c.uppercase() },
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = accent,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(accent.copy(alpha = 0.10f))
-                    .padding(horizontal = 9.dp, vertical = 4.dp),
-            )
-        }
-    }
-}
-
-/**
- * A join request or squad notice: the match it is about as a chip, and anything the player
- * actually wrote kept as their own words.
- */
-@Composable
-private fun PeopleLines(body: String, accent: Color) {
-    val text = body.trim()
-    if (text.isEmpty()) return
-    val fixture = fixtureIn(text)
-    // What's left once the fixture and the "X wants to join" scaffolding are taken out is the
-    // player's own message ("Looking for a game this weekend!"), which is worth keeping.
-    val said = text
-        .split(" · ")
-        .map { it.trim() }
-        .firstOrNull { it.isNotEmpty() && it != fixture && !it.contains(" wants to join") && !it.contains(" joined ") }
-    if (!said.isNullOrEmpty()) {
-        Spacer(Modifier.height(5.dp))
-        Text(said, fontSize = 13.sp, color = HaraanColors.TextSecondary, lineHeight = 19.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-    }
-    if (fixture != null) {
-        Spacer(Modifier.height(8.dp))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(accent.copy(alpha = 0.10f))
-                .padding(horizontal = 9.dp, vertical = 4.dp),
-        ) {
-            Icon(Icons.Filled.SportsCricket, null, tint = accent, modifier = Modifier.size(12.dp))
-            Spacer(Modifier.width(5.dp))
-            Text(fixture, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = accent)
-        }
-    }
-}
-
-/** The card's one button: quiet, but unmistakably a thing to press. */
-@Composable
-private fun ActionPill(text: String, accent: Color, background: Color) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(background)
-            .padding(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
-    ) {
-        Text(text, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = accent)
-        Icon(
-            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
-            tint = accent,
-            modifier = Modifier.size(16.dp),
-        )
     }
 }
 
@@ -992,7 +837,7 @@ private fun NotificationsEmpty() {
         Text("You're all caught up", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = HaraanColors.TextPrimary)
         Spacer(Modifier.height(7.dp))
         Text(
-            "We'll let you know here about match invites, booking updates and new events near you.",
+            "When someone follows you, congratulates you or asks to join your match, you'll see it here.",
             fontSize = 13.sp,
             color = HaraanColors.TextSecondary,
             lineHeight = 19.sp,

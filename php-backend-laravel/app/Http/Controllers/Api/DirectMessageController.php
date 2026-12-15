@@ -570,13 +570,33 @@ final class DirectMessageController extends Controller
             $shareRef,
         );
 
+        $card = $shareType !== null ? ChatShareCards::resolve($shareType, (string) $shareRef, $me) : null;
+
+        // A congratulations card also lands in the player's Alerts tab, with the sender's
+        // face — but only when that player is in this conversation, so nobody can ring a
+        // stranger by sharing their award into some other chat.
+        if ($shareType === 'award' && is_array($card) && ($card['available'] ?? false)) {
+            $hrn = explode(':', (string) $shareRef)[1] ?? '';
+            $target = $conversation->participants->firstWhere('player_id', $hrn);
+            if ($target instanceof User && $target->id !== $me->id) {
+                $note = (string) ($card['note'] ?? '');
+                app(\App\Services\Social\SocialNotifier::class)->congratulated(
+                    $me,
+                    $target,
+                    (string) ($card['title'] ?? ''),
+                    $note !== '' ? trim(explode(' · ', $note)[0]) : null,
+                    (int) $conversation->id,
+                );
+            }
+        }
+
         return response()->json([
             'id' => (int) $message->id,
             'body' => $message->body,
             'sender_id' => (int) $message->sender_id,
             'mine' => true,
             'sent_at' => $message->created_at?->toIso8601String(),
-            'share' => $shareType !== null ? ChatShareCards::resolve($shareType, (string) $shareRef, $me) : null,
+            'share' => $card,
         ], 201);
     }
 

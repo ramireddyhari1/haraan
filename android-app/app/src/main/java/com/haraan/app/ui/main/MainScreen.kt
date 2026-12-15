@@ -6319,8 +6319,10 @@ private fun CrexMatchesScreen(
   SideEffect {
     val activity = view.context as? Activity ?: return@SideEffect
     val window = activity.window
-    window.statusBarColor = if (showHomeFeed) HaraanColors.EventsBlue.toArgb() else android.graphics.Color.TRANSPARENT
-    WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !showHomeFeed
+    // Alerts opens over whatever tab was up, so Home's blue must not show above it.
+    val blueTop = showHomeFeed && !showAlerts
+    window.statusBarColor = if (blueTop) HaraanColors.EventsBlue.toArgb() else android.graphics.Color.TRANSPARENT
+    WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !blueTop
   }
 
   // ── Multi-account switcher ────────────────────────────────────────────────────
@@ -6789,7 +6791,7 @@ private fun CrexMatchesScreen(
         .background(
           when {
             showProfile -> com.haraan.app.ui.profile.ProfileBandColor
-            showChatList -> Color.White
+            showChatList || showAlerts -> Color.White
             else -> Color(0xFFD9E8FF)
           }
         )
@@ -8597,7 +8599,7 @@ private fun CrexMatchesScreen(
     // Paint the status-bar region blue while the Home feed is open, so the feed's blue header
     // runs edge-to-edge to the very top. Drawn last (on top) over the app's light background;
     // the SideEffect above turns the status-bar icons white to match.
-    if (showHomeFeed) {
+    if (showHomeFeed && !showAlerts) {
       Box(
         Modifier
           .fillMaxWidth()

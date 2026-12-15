@@ -1942,12 +1942,16 @@ final class PlayersController extends Controller
             return response()->json(['error' => 'Player not found'], 404);
         }
 
+        $wasFollowing = $me->following()->whereKey($target->id)->exists();
         if (! $me->follow($target)) {
             return response()->json([
                 'error' => $target->id === $me->id
                     ? 'You cannot follow yourself'
                     : 'That account cannot be followed',
             ], 422);
+        }
+        if (! $wasFollowing) {
+            app(\App\Services\Social\SocialNotifier::class)->followed($me, $target);
         }
 
         return response()->json($this->followState($target, $me));
@@ -2518,10 +2522,13 @@ final class PlayersController extends Controller
             return response()->json(['error' => 'Not found'], 404);
         }
 
-        PostLike::query()->firstOrCreate([
+        $like = PostLike::query()->firstOrCreate([
             'post_id' => (int) $post->id,
             'user_id' => (int) $user->id,
         ]);
+        if ($like->wasRecentlyCreated && $post->user instanceof User) {
+            app(\App\Services\Social\SocialNotifier::class)->likedPost($user, $post->user, (int) $post->id);
+        }
 
         return response()->json([
             'liked' => true,
@@ -2618,6 +2625,9 @@ final class PlayersController extends Controller
             'user_id' => (int) $user->id,
             'body' => $body,
         ]);
+        if ($post->user instanceof User) {
+            app(\App\Services\Social\SocialNotifier::class)->commented($user, $post->user, $body);
+        }
 
         return response()->json([
             'id' => (int) $comment->id,

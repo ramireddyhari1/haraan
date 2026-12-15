@@ -37,11 +37,28 @@ final class NotificationsController extends Controller
             ->all();
         $readSet = array_flip($readIds);
 
-        $items = Notification::query()
+        $rows = Notification::query()
             ->sent()
             ->forUser($user)
             ->limit(50)
-            ->get()
+            ->get();
+
+        // A player alert (follow / congratulations / like / comment) names the player who
+        // did it in its link; resolve "do I follow them already" for all of them in one
+        // query so a follow alert can offer "Follow back" only when it means something.
+        $actorOf = static function (Notification $n): ?string {
+            if (! in_array($n->source, \App\Services\Social\SocialNotifier::KINDS, true)) {
+                return null;
+            }
+
+            return preg_match('#^haraan://player/(HRN[0-9A-Za-z]+)$#', (string) $n->deep_link, $m) === 1 ? $m[1] : null;
+        };
+        $actorIds = $rows->map($actorOf)->filter()->unique()->values()->all();
+        $followed = $actorIds === [] ? [] : array_flip(
+            $user->following()->whereIn('player_id', $actorIds)->pluck('player_id')->all()
+        );
+
+        $items = $rows
             ->map(fn (Notification $n): array => [
                 'id'         => $n->id,
                 'title'      => $n->title,
@@ -52,6 +69,9 @@ final class NotificationsController extends Controller
                 // The app styles a reward differently from a join request; without this it
                 // has to guess from the deep link.
                 'source'     => $n->source,
+                // The player behind a player alert, and whether you follow them.
+                'actor_id'   => $actorOf($n),
+                'following'  => ($a = $actorOf($n)) !== null ? isset($followed[$a]) : null,
                 'read'       => isset($readSet[$n->id]),
                 'created_at' => ($n->sent_at ?? $n->created_at)?->toIso8601String(),
             ])->all();

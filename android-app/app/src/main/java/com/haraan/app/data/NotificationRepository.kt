@@ -23,6 +23,10 @@ data class NotificationItem(
    * don't send it, so every reader must cope with null.
    */
   val source: String? = null,
+  /** The player behind a player alert (follow / congrats / like / comment), e.g. "HRN00210". */
+  val actorId: String? = null,
+  /** Whether you already follow [actorId]; null when the notice isn't about a player. */
+  val following: Boolean? = null,
 )
 
 /** The bell inbox: the delivered notifications for this user + the unread count. */
@@ -57,6 +61,8 @@ class NotificationRepository(
               read = o.optBoolean("read", false),
               createdAt = o.optString("created_at", null).takeIf { !it.isNullOrBlank() && it != "null" },
               source = o.optString("source", null).takeIf { !it.isNullOrBlank() && it != "null" },
+              actorId = o.optString("actor_id", null).takeIf { !it.isNullOrBlank() && it != "null" },
+              following = if (o.has("following") && !o.isNull("following")) o.optBoolean("following") else null,
             )
           )
         }
