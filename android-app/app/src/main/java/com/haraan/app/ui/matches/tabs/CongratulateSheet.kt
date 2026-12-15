@@ -18,6 +18,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +27,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -110,10 +113,11 @@ internal fun CongratulateButton(
 }
 
 /**
- * Pick a line (or write one) and it goes to the player as a direct message, with this match
- * attached as a card so they can open it from the chat.
+ * Congratulate: opens the chat with the player, full screen over the match, the way a
+ * messenger opens a share — the award card already attached in the message box and a line
+ * written under it. The sender can change the words or take the card off, then sends from
+ * the chat itself; Back returns to the MVP tab.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CongratulateSheet(
     state: MatchUiState,
@@ -124,231 +128,119 @@ internal fun CongratulateSheet(
     p: MvpPlayer,
     onSent: () -> Unit,
     onDismiss: () -> Unit,
-    /** Ready-made lines to offer instead of the award's own (milestones bring theirs). */
+    /** Ready-made lines (milestones bring theirs); the first goes in the box. */
     suggested: List<String>? = null,
 ) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var sending by remember { mutableStateOf(false) }
+    val repo = remember { DirectMessageRepository() }
+    var conversationId by remember { mutableStateOf<Long?>(null) }
 
     val first = p.name.trim().split(Regex("\\s+")).firstOrNull().orEmpty().ifBlank { p.name }
-    val inDefeat = award == "Lone Warrior"
-    val lines = suggested?.takeIf { it.isNotEmpty() } ?: buildList {
-        if (inDefeat) add("Fought hard today, $first. Respect.") else add("Well played, $first!")
-        val batLed = p.didBat && (p.batPoints >= p.bowlPoints || !p.didBowl)
-        if (batLed) add("What a knock — ${p.runs} off ${p.ballsFaced}!")
-        else if (p.didBowl) add("What a spell — ${p.bowlLine}!")
-        when (award) {
-            "Player of the match" -> add("Well deserved Player of the match!")
-            "Best batter" -> add("Best batter of the match. Take a bow!")
-            "Best bowler" -> add("Best bowler of the match. Brilliant!")
-            "Lone Warrior" -> add("Kept your side in it on your own. Top effort.")
-            else -> add("Great game today!")
-        }
+    val line = suggested?.firstOrNull { it.isNotBlank() } ?: when (award) {
+        "Lone Warrior" -> "Fought hard today, $first. Respect."
+        "Player of the match" -> "Take a bow, $first! Well deserved Player of the match."
+        "Best batter" -> "What a knock, $first! Best batter of the match."
+        "Best bowler" -> "What a spell, $first! Best bowler of the match."
+        else -> "Well played, $first!"
     }
 
-    fun send(body: String) {
-        if (sending || body.isBlank()) return
-        sending = true
-        scope.launch {
-            val token = TokenStore.getSignedInToken(ctx)
-            if (token == null) {
-                Toast.makeText(ctx, "Sign in to send a message", Toast.LENGTH_SHORT).show()
-                sending = false
-                return@launch
-            }
-            val repo = DirectMessageRepository()
-            when (val open = repo.openWith(token, p.playerId)) {
-                is DirectMessageRepository.OpenChatResult.Ready -> {
-                    val title = "${state.team1FullName.ifBlank { state.team1 }} vs ${state.team2FullName.ifBlank { state.team2 }}"
-                    // The award card; a server that doesn't know it yet gets the match card.
-                    val awardCard = if (matchId.isNotBlank() && awardKey.isNotBlank()) {
-                        SharedCard(type = "award", id = "$matchId:${p.playerId}:$awardKey", available = true, title = award)
-                    } else null
-                    val card = if (matchId.isNotBlank()) SharedCard(type = "match", id = matchId, available = true, title = title) else null
-                    val ok = awardCard?.let { repo.send(token, open.conversationId, body.trim(), share = it) }
-                        ?: repo.send(token, open.conversationId, body.trim(), share = card)
-                        ?: repo.send(token, open.conversationId, body.trim())
-                    if (ok != null) {
-                        Toast.makeText(ctx, "Sent to ${p.name}", Toast.LENGTH_SHORT).show()
-                        onSent()
-                        onDismiss()
-                    } else {
-                        Toast.makeText(ctx, "Couldn't send — try again", Toast.LENGTH_SHORT).show()
-                    }
-                }
-                DirectMessageRepository.OpenChatResult.NotAllowed ->
-                    Toast.makeText(ctx, "You can message ${p.name} once you follow each other", Toast.LENGTH_LONG).show()
-                DirectMessageRepository.OpenChatResult.Failed ->
-                    Toast.makeText(ctx, "Couldn't reach the server — try again", Toast.LENGTH_SHORT).show()
-            }
-            sending = false
-        }
-    }
-
-    var text by remember { mutableStateOf(lines.first()) }
+    // The card as the server will build it, so the box shows exactly what arrives.
     val kind = when {
         awardKey.startsWith("ms-") -> "milestone"
         awardKey.startsWith("bd-") -> "badge"
         else -> awardKey
     }
-    val (accentLight, _) = com.haraan.app.ui.social.awardColors(kind)
-    // The figures the server will put on the card, worked out the same way.
-    val cardFigures = listOfNotNull(
+    val figures = listOfNotNull(
         "${p.runs} (${p.ballsFaced})".takeIf { p.didBat },
         "${p.wickets}/${p.runsConceded}".takeIf { p.didBowl },
     ).let { if (kind == "bowl") it.reversed() else it }.joinToString("  ·  ")
-    val cardNote = listOfNotNull(
-        "${state.team1FullName.ifBlank { state.team1 }} vs ${state.team2FullName.ifBlank { state.team2 }}",
-        state.resultLabel.takeIf { it.isNotBlank() },
-    ).joinToString(" · ")
+    val matchTitle = "${state.team1FullName.ifBlank { state.team1 }} vs ${state.team2FullName.ifBlank { state.team2 }}"
+    val card = when {
+        matchId.isBlank() -> null
+        awardKey.isNotBlank() && p.playerId.isNotBlank() -> SharedCard(
+            type = "award", id = "$matchId:${p.playerId}:$awardKey", available = true,
+            title = award, subtitle = p.name, image = p.photoUrl.ifBlank { null },
+            line = figures, badge = kind,
+            note = listOfNotNull(matchTitle, state.resultLabel.takeIf { it.isNotBlank() }).joinToString(" · "),
+            sport = "cricket",
+        )
+        else -> SharedCard(type = "match", id = matchId, available = true, title = matchTitle)
+    }
 
-    ModalBottomSheet(
+    // Open (or find) the conversation first; only then is there a chat to show.
+    LaunchedEffect(p.playerId) {
+        val token = TokenStore.getSignedInToken(ctx)
+        if (token == null) {
+            Toast.makeText(ctx, "Sign in to send a message", Toast.LENGTH_SHORT).show()
+            onDismiss(); return@LaunchedEffect
+        }
+        when (val open = repo.openWith(token, p.playerId)) {
+            is DirectMessageRepository.OpenChatResult.Ready -> conversationId = open.conversationId
+            DirectMessageRepository.OpenChatResult.NotAllowed -> {
+                Toast.makeText(ctx, "You can message ${p.name} once you follow each other", Toast.LENGTH_LONG).show()
+                onDismiss()
+            }
+            DirectMessageRepository.OpenChatResult.Failed -> {
+                Toast.makeText(ctx, "Couldn't reach the server — try again", Toast.LENGTH_SHORT).show()
+                onDismiss()
+            }
+        }
+    }
+
+    val convId = conversationId ?: return
+    androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = Color(0xFFF4F5F7),
-        dragHandle = null,
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .imePadding()
-                .verticalScroll(androidx.compose.foundation.rememberScrollState())
-        ) {
-            // Title strip in white, like a chat header: who it goes to.
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .background(Color.White)
-                    .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Box(
-                        Modifier.fillMaxWidth().padding(bottom = 10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { Box(Modifier.width(36.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFFD5D9DF))) }
-                    Text(
-                        if (inDefeat) "Show respect to $first" else "Congratulate $first",
-                        color = Ink, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        "Lands in their chat with this card attached",
-                        color = Color(0xFF6B7280), fontSize = 13.sp,
-                    )
+        // Dark status-bar icons: the chat is white edge to edge.
+        val dialogView = LocalView.current
+        LaunchedEffect(Unit) {
+            (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { w ->
+                androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).apply {
+                    isAppearanceLightStatusBars = true
+                    isAppearanceLightNavigationBars = true
                 }
             }
-
-            // The conversation as they will see it: the card, then your words under it.
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 16.dp),
-                horizontalAlignment = Alignment.End,
-            ) {
-                com.haraan.app.ui.social.AwardCard(
-                    kind = kind,
-                    title = award,
-                    name = p.name,
-                    photo = p.photoUrl.ifBlank { null },
-                    figures = cardFigures,
-                    note = cardNote,
-                    modifier = Modifier
-                        .width(264.dp)
-                        .shadow(10.dp, RoundedCornerShape(16.dp), ambientColor = accentLight.copy(alpha = 0.35f), spotColor = accentLight.copy(alpha = 0.35f)),
-                )
-                Spacer(Modifier.height(8.dp))
-                // Your message — an outgoing bubble you type straight into.
-                Column(
-                    Modifier
-                        .widthIn(min = 160.dp, max = 300.dp)
-                        .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 4.dp))
-                        .background(Teal)
-                        .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 6.dp),
-                ) {
-                    androidx.compose.foundation.text.BasicTextField(
-                        value = text,
-                        onValueChange = { if (it.length <= MaxLen) text = it },
-                        textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 15.5.sp, lineHeight = 21.sp),
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
-                        decorationBox = { inner ->
-                            if (text.isEmpty()) Text("Write a message…", color = Color.White.copy(alpha = 0.6f), fontSize = 15.5.sp)
-                            inner()
-                        },
-                    )
-                    Text(
-                        "${text.length}/$MaxLen",
-                        color = Color.White.copy(alpha = 0.6f), fontSize = 10.5.sp,
-                        modifier = Modifier.align(Alignment.End).padding(top = 2.dp),
-                    )
-                }
-            }
-
-            // Quick lines — tap one to put it in the bubble.
-            Text(
-                "QUICK LINES",
-                color = Color(0xFF8A9099), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
-                modifier = Modifier.padding(start = 20.dp, bottom = 8.dp),
+        }
+        Box(Modifier.fillMaxSize().background(Color.White)) {
+            var sent by remember { mutableStateOf(false) }
+            com.haraan.app.ui.social.ChatThreadScreen(
+                title = p.name,
+                avatar = p.photoUrl.ifBlank { null },
+                draftText = line,
+                draftShare = card,
+                conversationId = convId,
+                load = { sinceId ->
+                    val token = TokenStore.getSignedInToken(ctx)
+                    if (token == null) emptyList() else repo.page(token, convId, sinceId).messages
+                },
+                loadPage = { beforeId ->
+                    val token = TokenStore.getSignedInToken(ctx)
+                    if (token == null) DirectMessageRepository.ThreadPage(emptyList(), ok = false)
+                    else repo.page(token, convId, beforeId = beforeId, limit = 50)
+                },
+                send = { body, replyToId, share ->
+                    val token = TokenStore.getSignedInToken(ctx)
+                    if (token == null) null else {
+                        // An older server doesn't know award cards: the match card goes instead.
+                        val msg = repo.send(token, convId, body, replyToId, share)
+                            ?: if (share?.type == "award") repo.send(
+                                token, convId, body, replyToId,
+                                SharedCard(type = "match", id = matchId, available = true, title = matchTitle),
+                            ) else null
+                        if (msg != null && share != null && !sent) { sent = true; onSent() }
+                        msg
+                    }
+                },
+                refreshCard = { c ->
+                    val token = TokenStore.getSignedInToken(ctx)
+                    if (token == null) null else repo.shareCard(token, c.type, c.id)
+                },
+                onClose = onDismiss,
             )
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(androidx.compose.foundation.rememberScrollState())
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                lines.forEach { line ->
-                    val on = text == line
-                    Text(
-                        line,
-                        color = if (on) Teal else Color(0xFF3A3F47),
-                        fontSize = 13.sp,
-                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(if (on) TealWash else Color.White)
-                            .border(1.dp, if (on) Teal else Color(0xFFE0E3E7), RoundedCornerShape(18.dp))
-                            .clickable { text = line }
-                            .padding(horizontal = 14.dp, vertical = 9.dp),
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(18.dp))
-
-            val ready = text.isNotBlank() && !sending
-            Row(
-                Modifier
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 20.dp)
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(if (ready) Teal else Color(0xFFBFC8D2))
-                    .clickable(enabled = ready) { send(text) },
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (sending) {
-                    androidx.compose.material3.CircularProgressIndicator(
-                        color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp),
-                    )
-                } else {
-                    Icon(
-                        androidx.compose.material.icons.Icons.AutoMirrored.Outlined.Send,
-                        contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp),
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    if (sending) "Sending…" else "Send to $first",
-                    color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                )
-            }
         }
     }
 }

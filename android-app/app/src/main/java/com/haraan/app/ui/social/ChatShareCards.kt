@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -24,11 +25,6 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Verified
-import androidx.compose.material.icons.outlined.EmojiEvents
-import androidx.compose.material.icons.outlined.MilitaryTech
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.SportsBaseball
-import androidx.compose.material.icons.outlined.SportsCricket
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -355,21 +351,32 @@ private fun UnavailableCard(card: SharedCard) {
     }
 }
 
-/** The award's colours — the same pairs the MVP tab's corner tags wear, light end first. */
-internal fun awardColors(kind: String): Pair<Color, Color> = when (kind) {
-    "potm" -> Color(0xFFE0243A) to Color(0xFF8E0F22)
-    "bat" -> Color(0xFFEB6A1E) to Color(0xFF8A3510)
-    "bowl" -> Color(0xFF2E6BE6) to Color(0xFF183E8C)
-    "warrior" -> Color(0xFF14998B) to Color(0xFF0D4F48)
-    "badge" -> Color(0xFF7C4DDB) to Color(0xFF3F1F8C)
-    else -> Color(0xFFC8901E) to Color(0xFF7A4E0C) // milestone
-}
+/** One cell of the award card's figures: "52" over "RUNS". */
+private data class AwardStat(val value: String, val label: String)
 
 /**
- * A congratulations, as it lands in the player's chat: the award set like a certificate —
- * coloured band with the award's name, their photo breaking out of it, the figures that earned
- * it, and the match it was earned in. The same composable draws the preview in the
- * Congratulate sheet, so the sender sees exactly what arrives.
+ * The server's figures line ("52 (25)  ·  0/30") as cells. A part that doesn't parse is kept
+ * whole, so a format change upstream degrades to plain text rather than vanishing.
+ */
+private fun awardStats(line: String): List<AwardStat> =
+    line.split("·").map { it.trim() }.filter { it.isNotEmpty() }.flatMap { part ->
+        Regex("""^(\d+)\s*\((\d+)\)$""").find(part)?.let { m ->
+            listOf(AwardStat(m.groupValues[1], "RUNS"), AwardStat(m.groupValues[2], "BALLS"))
+        } ?: Regex("""^(\d+)/(\d+)$""").find(part)?.let { m ->
+            listOf(AwardStat("${m.groupValues[1]}/${m.groupValues[2]}", "BOWLING"))
+        } ?: listOf(AwardStat(part, ""))
+    }
+
+private val AwardInk = Color(0xFF111318)
+private val AwardMuted = Color(0xFF6B7280)
+private val AwardHairline = Color(0xFFE7E9EE)
+private val AwardBlue = Color(0xFF2563EB)
+
+/**
+ * A congratulations, as it lands in the player's chat — and, identically, as the sender
+ * previews it. Set like a result sheet, not a sticker: photo and name, the award as a small
+ * label, the figures that earned it in a ruled row, and the match it came from. One accent
+ * (Haraan blue), hairline rules, no gradients.
  */
 @Composable
 internal fun AwardCard(
@@ -382,131 +389,87 @@ internal fun AwardCard(
     modifier: Modifier = Modifier,
     onOpen: (() -> Unit)? = null,
 ) {
-    val (light, dark) = awardColors(kind)
-    val shape = RoundedCornerShape(16.dp)
-    val kicker = when (kind) {
-        "warrior" -> "RESPECT"
-        "milestone" -> "MILESTONE"
-        "badge" -> "BADGE UNLOCKED"
-        else -> "CONGRATULATIONS"
-    }
+    val shape = RoundedCornerShape(14.dp)
+    val tnum = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+    val stats = remember(figures) { awardStats(figures) }
     Column(
         modifier
             .clip(shape)
             .background(Color.White)
-            .border(1.dp, HaraanColors.BorderLight, shape)
+            .border(1.dp, AwardHairline, shape)
             .then(if (onOpen != null) Modifier.pressable(haptic = Feel.SELECT) { onOpen() } else Modifier),
     ) {
-        Box(Modifier.fillMaxWidth().height(118.dp)) {
-            // The band: the award's colour, with a soft light falling from the top-left.
+        // Who, and for what.
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
-                    .fillMaxWidth()
-                    .height(84.dp)
-                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(light, dark)))
-                    .background(
-                        androidx.compose.ui.graphics.Brush.radialGradient(
-                            listOf(Color.White.copy(alpha = 0.22f), Color.Transparent),
-                            center = androidx.compose.ui.geometry.Offset(40f, 0f),
-                            radius = 420f,
-                        )
-                    )
-                    .padding(start = 14.dp, end = 12.dp, top = 12.dp),
-            ) {
-                Row(verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1f).padding(start = 78.dp)) {
-                        Text(
-                            kicker, color = Color.White.copy(alpha = 0.72f), fontSize = 9.5.sp,
-                            fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, maxLines = 1,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            title, color = Color.White, fontSize = 16.5.sp, fontWeight = FontWeight.ExtraBold,
-                            lineHeight = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Icon(
-                        when (kind) {
-                            "warrior" -> Icons.Outlined.Shield
-                            "bat" -> Icons.Outlined.SportsCricket
-                            "bowl" -> Icons.Outlined.SportsBaseball
-                            "badge" -> Icons.Outlined.MilitaryTech
-                            else -> Icons.Outlined.EmojiEvents
-                        },
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.9f),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-            // The photo, breaking out of the band on a white ring.
-            Box(
-                Modifier
-                    .padding(start = 12.dp, top = 30.dp)
-                    .size(74.dp)
-                    .clip(CircleShape)
-                    .background(Color.White)
-                    .padding(3.dp)
-                    .clip(CircleShape)
-                    .background(light.copy(alpha = 0.14f)),
+                    .size(60.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFFF1F3F6)),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    initials(name), color = dark, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold,
-                )
+                Text(initials(name), color = AwardMuted, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                 if (!photo.isNullOrBlank()) {
                     AsyncImage(
                         model = photo, contentDescription = name, contentScale = ContentScale.Crop,
-                        modifier = Modifier.matchParentSize().clip(CircleShape),
+                        alignment = Alignment.TopCenter,
+                        modifier = Modifier.matchParentSize(),
                     )
                 }
             }
-            Text(
-                name,
-                color = HaraanColors.TextPrimary,
-                fontSize = 15.5.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.BottomStart).padding(start = 94.dp, end = 12.dp, bottom = 8.dp),
-            )
-        }
-        Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 12.dp)) {
-            if (figures.isNotBlank()) {
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
                 Text(
-                    figures,
-                    color = dark,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Black,
-                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
-                    maxLines = 1,
+                    title.uppercase(),
+                    color = AwardBlue, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.1.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    name,
+                    color = AwardInk, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.2).sp, lineHeight = 22.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
             }
-            if (note.isNotBlank()) {
-                Row(verticalAlignment = Alignment.Top) {
-                    Box(Modifier.padding(top = 2.dp).width(3.dp).height(28.dp).clip(RoundedCornerShape(2.dp)).background(light))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        note, color = HaraanColors.TextSecondary, fontSize = 12.sp, lineHeight = 16.sp,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    )
+        }
+
+        // The figures, in a ruled row of equal cells.
+        if (stats.isNotEmpty()) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(AwardHairline))
+            Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
+                stats.take(4).forEachIndexed { i, st ->
+                    if (i > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(AwardHairline))
+                    Column(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 12.dp)) {
+                        Text(
+                            st.value, color = AwardInk, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.4).sp, style = tnum, maxLines = 1,
+                        )
+                        if (st.label.isNotEmpty()) {
+                            Text(
+                                st.label, color = AwardMuted, fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium, letterSpacing = 0.9.sp, maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
         }
-        if (onOpen != null) {
+
+        // The match it was earned in.
+        if (note.isNotBlank()) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(AwardHairline))
             Row(
-                Modifier
-                    .fillMaxWidth()
-                    .background(HaraanColors.Field.copy(alpha = 0.6f))
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, top = 11.dp, bottom = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "View match", color = HaraanColors.EventsBlue, fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f),
+                    note, color = AwardMuted, fontSize = 12.5.sp, lineHeight = 17.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                 )
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = HaraanColors.EventsBlue, modifier = Modifier.size(18.dp))
+                if (onOpen != null) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "View match", tint = AwardMuted, modifier = Modifier.size(18.dp))
+                }
             }
         }
     }

@@ -937,6 +937,10 @@ private fun relativeTime(iso: String?): String {
 fun ChatThreadScreen(
     title: String,
     avatar: String?,
+    /** Opens with these words already in the box (a Congratulate) — replaces any saved draft. */
+    draftText: String? = null,
+    /** Opens with this card attached above the box; sent with the message, removable. */
+    draftShare: SharedCard? = null,
     /** Null loads the whole thread; an id loads only what arrived after it. */
     load: suspend (sinceId: Long?) -> List<ChatMessage>,
     send: suspend (body: String, replyToId: Long?, share: SharedCard?) -> ChatMessage?,
@@ -1063,8 +1067,10 @@ fun ChatThreadScreen(
     // What's in the box survives leaving the chat (and shows as "Draft:" on the list).
     val draftContext = androidx.compose.ui.platform.LocalContext.current
     var draft by remember(conversationId) {
-        mutableStateOf(com.haraan.app.data.ChatDrafts.get(draftContext, conversationId))
+        mutableStateOf(draftText ?: com.haraan.app.data.ChatDrafts.get(draftContext, conversationId))
     }
+    // A card waiting to go with the next message (the Congratulate award card).
+    var attached by remember(conversationId) { mutableStateOf(draftShare) }
     // The message being corrected, if any. While editing, the box holds ITS words, so the
     // real draft is parked here and put back afterwards.
     var editing by remember { mutableStateOf<ChatMessage?>(null) }
@@ -2224,7 +2230,7 @@ fun ChatThreadScreen(
             // It folds away while you type — the field takes its room, the way a camera app's
             // tools step aside once you start a caption — and springs back when the box is empty.
             androidx.compose.animation.AnimatedVisibility(
-                visible = photosEnabled && sendPhoto != null && draft.isEmpty() && editing == null,
+                visible = photosEnabled && sendPhoto != null && draft.isEmpty() && editing == null && attached == null,
                 enter = androidx.compose.animation.expandHorizontally(
                     androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 500f),
                 ) + androidx.compose.animation.scaleIn(initialScale = 0.6f) + androidx.compose.animation.fadeIn(),
@@ -2256,7 +2262,7 @@ fun ChatThreadScreen(
                 }
             }
             androidx.compose.animation.AnimatedVisibility(
-                visible = (shareEnabled || createPoll != null) && draft.isEmpty() && editing == null,
+                visible = (shareEnabled || createPoll != null) && draft.isEmpty() && editing == null && attached == null,
                 enter = androidx.compose.animation.expandHorizontally(
                     androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 500f),
                 ) + androidx.compose.animation.scaleIn(initialScale = 0.6f) + androidx.compose.animation.fadeIn(),
@@ -2295,15 +2301,33 @@ fun ChatThreadScreen(
                 }
             }
             val composerView = androidx.compose.ui.platform.LocalView.current
-            Box(
+            Column(
                 Modifier
                     .weight(1f)
                     // Grows line by line as you write instead of snapping taller.
                     .animateContentSize(androidx.compose.animation.core.spring(stiffness = 600f))
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(HaraanColors.Field)
-                    .padding(horizontal = 16.dp, vertical = 11.dp),
+                    .clip(RoundedCornerShape(if (attached != null) 18.dp else 22.dp))
+                    .background(HaraanColors.Field),
             ) {
+            // The card going with this message, as it will arrive — ✕ takes it off.
+            attached?.let { card ->
+                Box(Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp)) {
+                    SharedCardView(card, onOpen = null)
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xCC111318))
+                            .pressable(haptic = Feel.SELECT) { attached = null },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.Close, "Remove card", tint = Color.White, modifier = Modifier.size(15.dp))
+                    }
+                }
+            }
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp)) {
                 if (draft.isEmpty()) {
                     Text("Message", color = HaraanColors.TextMuted, fontSize = 14.5.sp)
                 }
@@ -2341,8 +2365,9 @@ fun ChatThreadScreen(
                     )
                 }
             }
+            }
             Spacer(Modifier.width(9.dp))
-            val showMic = sendVoice != null && draft.isEmpty() && editing == null
+            val showMic = sendVoice != null && draft.isEmpty() && editing == null && attached == null
             if (showMic) {
                 Box(
                     Modifier
@@ -2360,7 +2385,7 @@ fun ChatThreadScreen(
                     Icon(Icons.Filled.Mic, "Record a voice message", tint = Color.White, modifier = Modifier.size(21.dp))
                 }
             } else {
-            val canSend = draft.trim().isNotEmpty()
+            val canSend = draft.trim().isNotEmpty() || (attached != null && editing == null)
             // Grows into place when there is something to send, so the control answers the
             // typing rather than sitting there greyed out.
             val sendScale by animateFloatAsState(
@@ -2393,12 +2418,14 @@ fun ChatThreadScreen(
                             return@pressable
                         }
                         val text = draft.trim()
+                        val card = attached
                         draft = ""
+                        attached = null
                         com.haraan.app.data.ChatDrafts.set(draftContext, conversationId, "")
                         val quoted = replyingTo?.id
                         replyingTo = null
                         scope.launch {
-                            sendWithOutbox(text, quoted, null, { outbox }, { outbox = it }, send) { update ->
+                            sendWithOutbox(text, quoted, card, { outbox }, { outbox = it }, send) { update ->
                                 messages = update(messages)
                             }
                         }
