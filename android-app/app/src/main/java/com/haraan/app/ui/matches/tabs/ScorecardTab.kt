@@ -152,8 +152,8 @@ private fun BattingSection(card: InningsCard) {
         ) {
             Text("BATTER", color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, modifier = Modifier.weight(1f))
             listOf("R", "B", "4s", "6s", "SR").forEachIndexed { i, h ->
-                Text(h, color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End,
-                    modifier = Modifier.width(if (i == 4) 48.dp else 30.dp))
+                Text(h, color = CrexColors.TextMuted, fontSize = numSp(10f), fontWeight = FontWeight.Bold, textAlign = TextAlign.End,
+                    maxLines = 1, softWrap = false, modifier = Modifier.width(if (i == 4) 52.dp else 30.dp))
             }
         }
 
@@ -219,11 +219,11 @@ private fun ScorecardBatterRow(b: ScorecardBatter) {
         }
         // Runs emphasised (bold, green while not out — the striker/holder of the crease)
         Text("${b.runs}", color = if (b.out) CrexColors.TextPrimary else CrexColors.AccentGreen,
-            fontSize = 14.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.End, modifier = Modifier.width(30.dp))
-        Text("${b.balls}", color = CrexColors.TextSecondary, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.width(30.dp))
-        Text("${b.fours}", color = CrexColors.TextSecondary, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.width(30.dp))
-        Text("${b.sixes}", color = CrexColors.TextSecondary, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.width(30.dp))
-        Text(b.strikeRate, color = CrexColors.TextSecondary, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.width(48.dp))
+            fontSize = numSp(14f), fontWeight = FontWeight.Black, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(30.dp))
+        Text("${b.balls}", color = CrexColors.TextSecondary, fontSize = numSp(13f), textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(30.dp))
+        Text("${b.fours}", color = CrexColors.TextSecondary, fontSize = numSp(13f), textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(30.dp))
+        Text("${b.sixes}", color = CrexColors.TextSecondary, fontSize = numSp(13f), textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(30.dp))
+        Text(b.strikeRate, color = CrexColors.TextSecondary, fontSize = numSp(13f), textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(52.dp))
     }
 }
 
@@ -241,7 +241,7 @@ private fun BowlingSection(card: InningsCard) {
         ) {
             Text("BOWLER", color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, modifier = Modifier.weight(1f))
             listOf("O", "M", "R", "W", "ER").forEachIndexed { i, h ->
-                Text(h, color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.width(if (i == 4) 46.dp else 28.dp))
+                Text(h, color = CrexColors.TextMuted, fontSize = numSp(10f), fontWeight = FontWeight.Bold, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(if (i == 4) 50.dp else 28.dp))
             }
         }
         card.bowlers.forEachIndexed { index, bw ->
@@ -250,11 +250,11 @@ private fun BowlingSection(card: InningsCard) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(bw.name, color = CrexColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Text(bw.overs, color = CrexColors.TextSecondary, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.width(28.dp))
-                Text("${bw.maidens}", color = CrexColors.TextSecondary, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.width(28.dp))
-                Text("${bw.runs}", color = CrexColors.TextSecondary, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.width(28.dp))
-                Text("${bw.wickets}", color = CrexColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.width(28.dp))
-                Text(bw.econ, color = CrexColors.TextSecondary, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.width(46.dp))
+                Text(bw.overs, color = CrexColors.TextSecondary, fontSize = numSp(13f), textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(28.dp))
+                Text("${bw.maidens}", color = CrexColors.TextSecondary, fontSize = numSp(13f), textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(28.dp))
+                Text("${bw.runs}", color = CrexColors.TextSecondary, fontSize = numSp(13f), textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(28.dp))
+                Text("${bw.wickets}", color = CrexColors.TextPrimary, fontSize = numSp(13f), fontWeight = FontWeight.Bold, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(28.dp))
+                Text(bw.econ, color = CrexColors.TextSecondary, fontSize = numSp(13f), textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(50.dp))
             }
             if (index < card.bowlers.lastIndex) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(1.dp).background(CrexColors.Border.copy(0.5f)))
@@ -368,3 +368,8 @@ private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Un
         content()
     }
 }
+
+/** Table numbers sized in dp: the columns are fixed-width, so a bigger system font must not push
+ *  "1200.0" into the next column on a narrow phone. */
+@Composable
+private fun numSp(v: Float) = with(androidx.compose.ui.platform.LocalDensity.current) { v.dp.toSp() }

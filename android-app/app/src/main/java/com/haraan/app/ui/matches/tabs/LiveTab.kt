@@ -590,8 +590,8 @@ private fun RealtimeWinBar(state: MatchUiState, pct: Int) {
         }
         Spacer(Modifier.height(4.dp))
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("$left%", color = Color(0xFF7A2E34), fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.width(52.dp))
+            Text("$left%", color = Color(0xFF7A2E34), fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { 18.dp.toSp() }, maxLines = 1, softWrap = false, fontWeight = FontWeight.Bold,
+                modifier = Modifier.width(58.dp))
             Row(
                 modifier = Modifier.weight(1f).height(5.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -599,8 +599,8 @@ private fun RealtimeWinBar(state: MatchUiState, pct: Int) {
                 if (frac > 0.005f) Box(Modifier.weight(frac).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(leftColor))
                 if (frac < 0.995f) Box(Modifier.weight(1f - frac).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(rightColor))
             }
-            Text("$right%", color = Color(0xFF5C4F1E), fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.width(52.dp))
+            Text("$right%", color = Color(0xFF5C4F1E), fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { 18.dp.toSp() }, maxLines = 1, softWrap = false, fontWeight = FontWeight.Bold,
+                textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.width(58.dp))
         }
     }
 }

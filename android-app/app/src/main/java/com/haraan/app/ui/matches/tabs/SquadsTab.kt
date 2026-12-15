@@ -140,6 +140,13 @@ private val CaptainGold = Color(0xFFA16207)
 private fun PlayerTile(m: SquadMember, onOpenPlayer: (SquadMember) -> Unit) {
     val opens = m.hasProfile()
     val tag = when { m.isCaptain -> " (c)"; m.isViceCaptain -> " (vc)"; else -> "" }
+    // On a narrow phone a half-width tile is narrow: the 80 dp face box left the name ~80 dp,
+    // so "Muniprathap" read "Muniprat…". There the face shrinks (same frame ratio) and the name
+    // may take two lines.
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+    // The match screen draws at 90% (MatchDetailsScreen), so a 360 dp phone gives ~212 dp
+    // tiles and a 412 dp one ~218; the Moto (452 dp) ~241 keeps the roomy look.
+    val compact = maxWidth < 230.dp
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -150,15 +157,18 @@ private fun PlayerTile(m: SquadMember, onOpenPlayer: (SquadMember) -> Unit) {
     ) {
         // The Pro / Hero frame draws outside the face (laurels, the H medal), so the face
         // gets a box with room for it rather than letting the frame run into the name.
-        Box(Modifier.size(80.dp), contentAlignment = Alignment.Center) { SquadAvatar(m, 58.dp) }
-        Spacer(Modifier.width(8.dp))
+        Box(Modifier.size(if (compact) 64.dp else 80.dp), contentAlignment = Alignment.Center) {
+            SquadAvatar(m, if (compact) 46.dp else 58.dp)
+        }
+        Spacer(Modifier.width(if (compact) 6.dp else 8.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     m.name.ifBlank { "Player" },
                     color = if (tag.isNotEmpty()) CaptainGold else CrexColors.TextPrimary,
-                    fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontSize = if (compact) 15.sp else 16.sp, fontWeight = FontWeight.SemiBold,
+                    lineHeight = if (compact) 18.sp else 20.sp,
+                    maxLines = if (compact) 2 else 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 if (tag.isNotEmpty()) {
@@ -177,8 +187,9 @@ private fun PlayerTile(m: SquadMember, onOpenPlayer: (SquadMember) -> Unit) {
                 m.memberBadge == "pro" -> "Pro member"
                 else -> "Haraan player"
             }
-            Text(sub, color = Color(0xFF64748B), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, color = Color(0xFF64748B), fontSize = if (compact) 12.sp else 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    }
     }
 }
 

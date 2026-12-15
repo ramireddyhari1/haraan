@@ -633,6 +633,12 @@ internal fun TicketStub(
 ) {
   val filled = range != null
   val edge = if (filled) Color(0xFFCFDCF3) else Color(0xFFE1E8F4)
+  // The ticket is a fixed 82 dp: with a bigger system font on a narrow phone "Tap an open time
+  // above" broke in two and the second line was cut off. Its words keep their designed size.
+  val base = androidx.compose.ui.platform.LocalDensity.current
+  androidx.compose.runtime.CompositionLocalProvider(
+    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(base.density, 1f),
+  ) {
   Box(Modifier.fillMaxWidth().padding(top = 8.dp)) {
     Row(
       modifier = Modifier
@@ -682,7 +688,8 @@ internal fun TicketStub(
             }
           }
         } else {
-          Text("Tap an open time above", color = BookInk.Faint, fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.15).sp)
+          Text("Tap an open time above", color = BookInk.Faint, fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.15).sp,
+            maxLines = 2, lineHeight = 18.sp, overflow = TextOverflow.Ellipsis)
         }
         if (!facts.isNullOrBlank()) {
           Spacer(Modifier.height(3.dp))
@@ -720,6 +727,7 @@ internal fun TicketStub(
         Icon(Icons.Default.Close, "Clear picked slots", tint = BookInk.Muted, modifier = Modifier.size(12.dp))
       }
     }
+  }
   }
 }
 

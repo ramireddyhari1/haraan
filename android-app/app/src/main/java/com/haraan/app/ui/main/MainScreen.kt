@@ -4321,10 +4321,12 @@ private fun PulseGearTile(pick: PulseStorePick, modifier: Modifier) {
     Text(
       sportDisplayName(pick.sport),
       color = Color.White,
-      fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
-      maxLines = 1, overflow = TextOverflow.Ellipsis,
+      // Five tiles share a narrow banner: sized in dp (and a hair tighter) so "Badminton" and
+      // "Volleyball" fit whole on a 360 dp phone instead of reading "Badmi…".
+      fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { 10.5.dp.toSp() }, fontWeight = FontWeight.ExtraBold,
+      letterSpacing = (-0.2).sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
       style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.35f), androidx.compose.ui.geometry.Offset(0f, 1f), 3f)),
-      modifier = Modifier.align(Alignment.TopCenter).padding(top = 5.dp, start = 4.dp, end = 4.dp),
+      modifier = Modifier.align(Alignment.TopCenter).padding(top = 5.dp, start = 2.dp, end = 2.dp),
     )
   }
 }
@@ -4706,22 +4708,26 @@ private fun PulseGroundSlide(ground: VenueItem, onOpen: () -> Unit) {
 /** Invite 2: white panel with the WhatsApp key on the left, another nearby ground on the right. */
 @Composable
 private fun PulseWhatsAppSlide(ground: VenueItem?, onOpen: () -> Unit) {
+  // A fixed-height banner: its words are sized in dp so a bigger system font on a narrow phone
+  // can't wrap "Invite on WhatsApp" onto a second line that the banner then cuts off.
+  val d = androidx.compose.ui.platform.LocalDensity.current
+  fun fixed(v: Float) = with(d) { v.dp.toSp() }
   Row(Modifier.fillMaxSize().background(Color.White).clickable(onClick = onOpen)) {
     Column(Modifier.weight(1f).fillMaxHeight().padding(16.dp), verticalArrangement = Arrangement.Center) {
-      Text("Playing with friends?", color = Color(0xFF111B21), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.3).sp, lineHeight = 23.sp)
+      Text("Playing with friends?", color = Color(0xFF111B21), fontSize = fixed(20f), fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.3).sp, lineHeight = fixed(23f))
       Text("Get them on Haraan — scores and stats for the whole team.", color = Color(0xFF54656F),
-        fontSize = 12.5.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 4.dp))
+        fontSize = fixed(12.5f), lineHeight = fixed(16f), maxLines = 3, modifier = Modifier.padding(top = 4.dp))
       Row(
-        Modifier.padding(top = 12.dp).background(Color(0xFF25D366), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.padding(top = 12.dp).background(Color(0xFF25D366), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Image(painterResource(id = com.haraan.app.R.drawable.ic_whatsapp_mark), contentDescription = null, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(7.dp))
-        Text("Invite on WhatsApp", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.width(6.dp))
+        Text("Invite on WhatsApp", color = Color.White, fontSize = fixed(12.5f), fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
       }
     }
     if (ground != null) {
-      Box(Modifier.weight(0.85f).fillMaxHeight()) {
+      Box(Modifier.weight(0.68f).fillMaxHeight()) {
         VenuePhoto(ground, Modifier.fillMaxSize())
         PhotoCredit(ground, Modifier.align(Alignment.BottomEnd).padding(8.dp))
       }
@@ -4732,25 +4738,29 @@ private fun PulseWhatsAppSlide(ground: VenueItem?, onOpen: () -> Unit) {
 /** Store 1: Amazon navy on the left with the product's own name, its photo on white on the right. */
 @Composable
 private fun PulseStoreHeroSlide(product: PulseStorePick, onOpen: () -> Unit) {
+  // Fixed-height banner: words in dp, so the Amazon key stays on one line on a narrow phone.
+  val d = androidx.compose.ui.platform.LocalDensity.current
+  fun fixed(v: Float) = with(d) { v.dp.toSp() }
   Row(Modifier.fillMaxSize().background(Color.White).clickable(onClick = onOpen)) {
     Column(
-      Modifier.weight(1.1f).fillMaxHeight().background(Color(0xFF232F3E)).padding(16.dp),
+      Modifier.weight(1.1f).fillMaxHeight().background(Color(0xFF232F3E)).padding(horizontal = 14.dp, vertical = 16.dp),
       verticalArrangement = Arrangement.Center,
     ) {
-      Text("${sportDisplayName(product.sport)} · Haraan Store", color = Color(0xFFFF9900), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-      Text(product.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, lineHeight = 22.sp,
+      Text("${sportDisplayName(product.sport)} · Haraan Store", color = Color(0xFFFF9900), fontSize = fixed(11f), fontWeight = FontWeight.Bold,
+        maxLines = 1, overflow = TextOverflow.Ellipsis)
+      Text(product.title, color = Color.White, fontSize = fixed(18f), fontWeight = FontWeight.Bold, lineHeight = fixed(22f),
         maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
       Row(
-        Modifier.padding(top = 12.dp).background(Color(0xFFFFD814), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.padding(top = 12.dp).background(Color(0xFFFFD814), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Text("See it on ", color = Color(0xFF0F1111), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text("See it on ", color = Color(0xFF0F1111), fontSize = fixed(12.5f), fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
         Image(painterResource(id = com.haraan.app.R.drawable.ic_amazon_mark), contentDescription = "Amazon", modifier = Modifier.size(14.dp))
-        Text(" amazon.in", color = Color(0xFF0F1111), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(" amazon.in", color = Color(0xFF0F1111), fontSize = fixed(12.5f), fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
       }
     }
     AsyncImage(model = product.image, contentDescription = product.title, contentScale = ContentScale.Fit,
-      modifier = Modifier.weight(1f).fillMaxHeight().padding(12.dp))
+      modifier = Modifier.weight(0.8f).fillMaxHeight().padding(12.dp))
   }
 }
 
@@ -9828,8 +9838,10 @@ private fun CrexTabsSection(
             Spacer(modifier = Modifier.height(5.dp))
             Text(
               text = tab.title,
-              // Six tabs share a 360dp phone — "Scheduled" only fits its slot at 11sp.
-              fontSize = 11.sp,
+              // Six tabs share a 360dp phone — "Scheduled" only fits its slot at 11sp, and
+              // only if a bigger system font doesn't grow it: the size is fixed in dp so a
+              // 1.15× font can't cut it to "Schedulec". The icon above carries the meaning.
+              fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { 11.dp.toSp() },
               fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
               color = tabColor,
               maxLines = 1,
@@ -12532,7 +12544,7 @@ private fun BoardEmpty(
       )
     }
     Spacer(Modifier.height(16.dp))
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
       // The one action: blue, a white "+" seated in it; a press sinks it 2px and the
       // shadow under it closes.
       val press = remember { MutableInteractionSource() }
@@ -12546,18 +12558,22 @@ private fun BoardEmpty(
           .background(blue)
           .clickable(interactionSource = press, indication = null, onClick = onCreate)
           .height(42.dp)
-          .padding(start = 6.dp, end = 18.dp),
+          .padding(start = 6.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Box(Modifier.size(30.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
           Icon(Icons.Default.Add, null, tint = blue, modifier = Modifier.size(16.dp))
         }
         Spacer(Modifier.width(8.dp))
-        Text("Create a match", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+        Text("Create a match", color = Color.White, fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { 14.dp.toSp() }, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false)
       }
       if (altLabel != null && onAlt != null) {
         Text(
-          altLabel, color = Color(0xFF1E40AF), fontSize = 13.5.sp, fontWeight = FontWeight.Bold,
+          altLabel, color = Color(0xFF1E40AF), fontWeight = FontWeight.Bold,
+          // One line, sized in dp: on a narrow phone with a bigger system font "Recent
+          // results" broke in two (or ran off the card) beside the button.
+          fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { 13.5.dp.toSp() },
+          maxLines = 1, softWrap = false,
           modifier = Modifier.clip(RoundedCornerShape(6.dp)).pressable(onClick = onAlt).padding(horizontal = 4.dp, vertical = 8.dp),
         )
       }

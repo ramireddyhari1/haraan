@@ -402,7 +402,7 @@ internal fun SmallCongrats(sent: Boolean, onClick: () -> Unit) {
                 view.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
                 onClick()
             }
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -410,7 +410,13 @@ internal fun SmallCongrats(sent: Boolean, onClick: () -> Unit) {
             contentDescription = null, tint = if (sent) Blue else Color.White, modifier = Modifier.size(15.dp),
         )
         Spacer(Modifier.width(6.dp))
-        Text(if (sent) "Sent" else "Congratulate", color = if (sent) Blue else Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+        // Sized in dp: a bigger system font grew this pill until the player's name beside it
+        // read "Sai kumarre…" on a narrow phone.
+        Text(
+            if (sent) "Sent" else "Congratulate", color = if (sent) Blue else Color.White,
+            fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { 12.5.dp.toSp() },
+            fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+        )
     }
 }
 
