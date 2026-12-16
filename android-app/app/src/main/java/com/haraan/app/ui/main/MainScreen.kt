@@ -650,7 +650,8 @@ internal fun MainAppContainer(
       is com.haraan.app.push.DeepLinkTarget.Venue,
       is com.haraan.app.push.DeepLinkTarget.Match,
       is com.haraan.app.push.DeepLinkTarget.MatchRewards,
-      com.haraan.app.push.DeepLinkTarget.Membership -> return@LaunchedEffect
+      com.haraan.app.push.DeepLinkTarget.Membership,
+      com.haraan.app.push.DeepLinkTarget.Support -> return@LaunchedEffect
       null -> {} // unknown link: just bring the app to the foreground
     }
     com.haraan.app.push.DeepLinkState.consume()

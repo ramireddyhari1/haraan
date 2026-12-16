@@ -40,6 +40,16 @@ class SupportThreadResource extends Resource
     }
 
     /** New threads always start in the app — never created from the panel. */
+    /**
+     * Only conversations someone actually wrote in. The app makes an empty thread the
+     * moment a player opens the help chat; most never type, and those filled the inbox
+     * (43 of 55 on 2026-12-16) with rows nobody can answer.
+     */
+    public static function getEloquentQuery(): \Illuminate\Database\Eloquent\Builder
+    {
+        return parent::getEloquentQuery()->whereHas('messages');
+    }
+
     public static function canCreate(): bool
     {
         return false;

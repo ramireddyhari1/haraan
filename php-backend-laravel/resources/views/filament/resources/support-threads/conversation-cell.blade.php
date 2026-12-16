@@ -1,26 +1,11 @@
 @php
     /** @var \App\Models\SupportThread $t */
     $t = $getRecord();
-    $name = (string) ($t->user?->name ?: 'User');
-    $avatar = \App\Support\MediaUrl::resolve($t->user?->avatar);
-    $avatar = ($avatar !== null && $avatar !== '') ? $avatar : \App\Filament\Support\AvatarColumn::initials($name);
-    $unread = (int) $t->admin_unread_count;
-    $plan = $getPlan($t);
+    $m = $t->latestMessage;
+    $mine = $m?->sender_type === 'admin';
+    $text = $m ? \Illuminate\Support\Str::limit(preg_replace('/\s+/', ' ', (string) $m->body), 110) : 'No messages';
 @endphp
-<div class="stx-conv {{ $unread > 0 ? 'is-unread' : '' }}">
-    <span class="stx-conv__av">
-        <img src="{{ $avatar }}" alt="" loading="lazy">
-        @if ($unread > 0)
-            <span class="stx-conv__count" title="{{ $unread }} new {{ \Illuminate\Support\Str::plural('message', $unread) }}">{{ $unread > 99 ? '99+' : $unread }}</span>
-        @endif
-    </span>
-    <span class="stx-conv__text">
-        <span class="stx-conv__name">
-            {{ $name }}
-            @if ($plan)
-                <span class="stx-plan">{{ $plan }}</span>
-            @endif
-        </span>
-        <span class="stx-conv__subject">{{ $t->subject ?: 'General support' }}</span>
-    </span>
+<div @class(['stx-msg', 'is-unread' => $t->admin_unread_count > 0])>
+    @if ($t->category)<span class="stx-msg__topic">{{ $t->category->label }}</span>@endif
+    <span class="stx-msg__text">@if ($mine)<span class="stx-msg__who">Haraan:</span> @endif{{ $text }}</span>
 </div>

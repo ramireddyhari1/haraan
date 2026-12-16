@@ -88,6 +88,62 @@ final class SupportChat
         return $thread->fresh();
     }
 
+    /**
+     * A Haraan reply from /control. Marks the thread as waiting on the user (or closes
+     * it), counts it unread for them, and buzzes their phone — before this, a reply sat
+     * unseen until they happened to open the chat again.
+     */
+    public function replyAsStaff(SupportThread $thread, User $staff, string $body, bool $close = false): SupportMessage
+    {
+        $message = SupportMessage::create([
+            'thread_id'   => $thread->id,
+            'sender_type' => 'admin',
+            'sender_id'   => $staff->id,
+            'body'        => mb_substr(trim($body), 0, 4000),
+        ]);
+
+        $thread->forceFill([
+            'status'             => $close ? 'closed' : 'pending',
+            'last_message_at'    => now(),
+            'user_unread_count'  => $thread->user_unread_count + 1,
+            'admin_unread_count' => 0,
+            // Whoever answers an unowned chat owns it from then on.
+            'assigned_to'        => $thread->assigned_to ?? $staff->id,
+        ])->save();
+
+        \App\Jobs\SendSupportReplyPush::dispatch((int) $message->id)->afterResponse();
+        ContentUpdated::dispatch('support');
+
+        return $message;
+    }
+
+    /** Saved replies offered above the composer; edited in /control → Support → Quick replies. */
+    public const DEFAULT_QUICK_REPLIES = [
+        'Thanks for reaching out! Could you share your booking ID (starts with HRN) so we can look into this?',
+        'We\'ve issued your refund — it should reflect in 5–7 business days depending on your bank.',
+        'Your ticket QR is under Profile → Tickets. Show it at the venue entrance for check-in.',
+        'Sorry for the trouble! Could you tell us which screen you saw this on and share a screenshot?',
+        'Glad we could help. Is there anything else you need before we close this out?',
+    ];
+
+    /** @return list<string> */
+    public static function quickReplies(): array
+    {
+        $raw = \App\Models\AppSetting::get('support.quick_replies');
+        $list = is_string($raw) ? json_decode($raw, true) : null;
+
+        return is_array($list)
+            ? array_values(array_filter(array_map(fn ($t): string => trim((string) $t), $list), fn (string $t): bool => $t !== ''))
+            : self::DEFAULT_QUICK_REPLIES;
+    }
+
+    /** @param list<string> $replies */
+    public static function saveQuickReplies(array $replies): void
+    {
+        $clean = array_values(array_filter(array_map(fn ($t): string => mb_substr(trim((string) $t), 0, 1000), $replies), fn (string $t): bool => $t !== ''));
+        \App\Models\AppSetting::set('support.quick_replies', json_encode($clean, JSON_UNESCAPED_UNICODE), 'support');
+    }
+
     /** Unread admin replies waiting for this user, for the header badge. */
     public function unreadFor(User $user): int
     {

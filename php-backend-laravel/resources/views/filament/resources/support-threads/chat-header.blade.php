@@ -4,27 +4,37 @@
     $src = \App\Support\MediaUrl::resolve($thread->user?->avatar);
     $src = ($src !== null && $src !== '') ? $src : \App\Filament\Support\AvatarColumn::initials($name);
     $status = (string) $thread->status;
-    $statusLabel = match ($status) { 'open' => 'Open', 'pending' => 'Waiting on user', 'closed' => 'Closed', default => ucfirst($status) };
+    $statusLabel = match ($status) { 'open' => 'Waiting on us', 'pending' => 'Waiting on them', 'closed' => 'Closed', default => ucfirst($status) };
+    $owner = $thread->assignee ? ($thread->assigned_to === auth()->id() ? 'you' : $thread->assignee->name) : null;
 @endphp
 <header class="stc-head">
     <a href="{{ $backUrl }}" class="stc-head__back" wire:navigate>
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
         Inbox
     </a>
+    <div class="stc-head__row">
     <div class="stc-head__who">
         <img src="{{ $src }}" alt="" class="stc-head__av">
         <div class="stc-head__text">
             <h1 class="stc-head__name">{{ $name }}</h1>
             <p class="stc-head__meta">
-                <span class="stx-status stx-status--{{ $status }}"><i></i>{{ $statusLabel }}</span>
-                <span class="stc-sep">·</span>
-                <span>{{ $thread->subject ?: 'General support' }}</span>
+                <span @class(['stc-head__status', 'is-waiting' => $status === 'open'])>{{ $statusLabel }}</span>
                 @if ($thread->category)
                     <span class="stc-sep">·</span>
                     <span>{{ $thread->category->label }}</span>
                 @endif
+                @if ($thread->subject)
+                    <span class="stc-sep">·</span>
+                    <span>{{ $thread->subject }}</span>
+                @endif
+                <span class="stc-sep">·</span>
+                <span>{{ $owner ? 'With '.$owner : 'Nobody assigned' }}</span>
             </p>
         </div>
+    </div>
+    @if (! empty($actions))
+        <div class="stc-head__actions"><x-filament::actions :actions="$actions" /></div>
+    @endif
     </div>
 </header>
 
@@ -34,6 +44,10 @@
     .stc-head__back { display:inline-flex; align-items:center; gap:4px; width:max-content; font-size:.82rem; font-weight:500; color:var(--gray-500); }
     .stc-head__back:hover { color:var(--primary-600); }
     .stc-head__back svg { width:16px; height:16px; }
+    .stc-head__row { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; }
+    .stc-head__status { color:var(--gray-700); font-weight:500; }
+    .stc-head__status.is-waiting { color:var(--danger-600); }
+    .dark .stc-head__status { color:var(--gray-200); }
     .stc-head__who { display:flex; align-items:center; gap:14px; min-width:0; }
     .stc-head__av { width:48px; height:48px; border-radius:999px; object-fit:cover; flex:none; }
     .stc-head__text { min-width:0; }
@@ -96,6 +110,10 @@
     .stc-send:hover { background:var(--primary-700); }
     .stc-send:disabled { opacity:.5; cursor:default; }
     .stc-send svg { width:16px; height:16px; }
+    .stc-send--quiet { background:transparent; color:var(--gray-700); border:1px solid var(--gray-200); }
+    .stc-send--quiet:hover { background:var(--gray-50); }
+    .dark .stc-send--quiet { color:var(--gray-200); border-color:rgba(255,255,255,.12); }
+    .dark .stc-send--quiet:hover { background:rgba(255,255,255,.05); }
     .stc-hint { margin-top:6px; font-size:.7rem; color:var(--gray-400); }
     .stc-error { margin-top:6px; font-size:.78rem; color:var(--danger-600); }
 

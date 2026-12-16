@@ -84,6 +84,9 @@ fun MainNavigation() {
         com.haraan.app.push.DeepLinkTarget.Membership -> {
           take(); push(Membership)
         }
+        com.haraan.app.push.DeepLinkTarget.Support -> {
+          take(); push(SupportChat)
+        }
         is com.haraan.app.push.DeepLinkTarget.Event -> {
           take()
           val card = runCatching {

@@ -32,6 +32,9 @@ sealed interface DeepLinkTarget {
     /** Member plans: /membership. */
     data object Membership : DeepLinkTarget
 
+    /** The Haraan support chat: `haraan://support` — a tapped "Haraan support replied" push. */
+    data object Support : DeepLinkTarget
+
     /** A player's post-match rewards: `haraan://rewards/match/{id}`. */
     data class MatchRewards(val matchId: String) : DeepLinkTarget
 
@@ -91,6 +94,7 @@ object DeepLinks {
             "gamehub", "matches", "play" -> DeepLinkTarget.GameHub
             "actionboard", "board" -> DeepLinkTarget.ActionBoard
             "membership", "plans", "pro" -> DeepLinkTarget.Membership
+            "support", "help" -> DeepLinkTarget.Support
             else -> null
         }
     }

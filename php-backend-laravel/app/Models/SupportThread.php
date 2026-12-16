@@ -64,4 +64,10 @@ class SupportThread extends Model
     {
         return $this->hasMany(SupportMessage::class, 'thread_id')->orderBy('id');
     }
+
+    /** The newest message, for the inbox preview line. */
+    public function latestMessage(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(SupportMessage::class, 'thread_id')->latestOfMany('id');
+    }
 }

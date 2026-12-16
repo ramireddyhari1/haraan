@@ -15,47 +15,72 @@ class ListSupportThreads extends ListRecords
 
     protected function getHeaderActions(): array
     {
-        return [];
+        return [\App\Filament\Resources\SupportThreads\Actions\SupportActions::editQuickReplies()];
     }
 
-    /** Inbox header: a title and one true line about who is waiting. */
+    /**
+     * The views (Needs reply, Mine…) are drawn by list-header as one line of counts you
+     * click; Filament's own tab strip is hidden there because it rendered as a stacked
+     * box in the middle of the page.
+     */
     public function getHeader(): ?View
     {
-        return view('filament.resources.support-threads.list-header');
+        $views = [];
+        foreach (self::views() as $key => [$label, $scope]) {
+            $views[] = [
+                'key' => $key,
+                'label' => $label,
+                'count' => $scope === null ? null : $scope(SupportThreadResource::getEloquentQuery())->count(),
+            ];
+        }
+
+        return view('filament.resources.support-threads.list-header', [
+            'views' => $views,
+            'active' => $this->activeTab ?: $this->getDefaultActiveTab(),
+            'actions' => $this->getCachedHeaderActions(),
+        ]);
     }
 
-    /** The inbox views an agent switches between, one tap each. */
+    /** @return array<string, array{0:string, 1:?callable}> */
+    private static function views(): array
+    {
+        return [
+            'waiting' => ['need a reply', fn (Builder $query) => $query->where('admin_unread_count', '>', 0)],
+            'mine' => ['with you', fn (Builder $query) => $query->where('assigned_to', auth()->id())->where('status', '!=', 'closed')],
+            'unassigned' => ['with nobody', fn (Builder $query) => $query->whereNull('assigned_to')->where('status', '!=', 'closed')],
+            'pending' => ['waiting on them', fn (Builder $query) => $query->where('status', 'pending')],
+            'closed' => ['closed', fn (Builder $query) => $query->where('status', 'closed')],
+            'all' => ['all', null],
+        ];
+    }
+
     public function getTabs(): array
     {
-        $count = fn (callable $scope): ?int => ($n = $scope(SupportThread::query())->count()) > 0 ? $n : null;
+        $tabs = [];
+        foreach (self::views() as $key => [$label, $scope]) {
+            $tab = Tab::make(ucfirst($label));
+            $tabs[$key] = $scope === null ? $tab : $tab->modifyQueryUsing($scope);
+        }
 
-        $waiting = fn (Builder $q) => $q->where('admin_unread_count', '>', 0);
-        $mine = fn (Builder $q) => $q->where('assigned_to', auth()->id())->where('status', '!=', 'closed');
-        $open = fn (Builder $q) => $q->where('status', 'open');
-        $pending = fn (Builder $q) => $q->where('status', 'pending');
-        $closed = fn (Builder $q) => $q->where('status', 'closed');
+        return $tabs;
+    }
 
-        return [
-            'all' => Tab::make('All'),
-            'waiting' => Tab::make('Needs reply')
-                ->icon('heroicon-m-bell-alert')
-                ->badge($count($waiting))
-                ->badgeColor('danger')
-                ->modifyQueryUsing($waiting),
-            'mine' => Tab::make('Mine')
-                ->badge($count($mine))
-                ->badgeColor('gray')
-                ->modifyQueryUsing($mine),
-            'open' => Tab::make('Open')
-                ->badge($count($open))
-                ->badgeColor('gray')
-                ->modifyQueryUsing($open),
-            'pending' => Tab::make('Pending')
-                ->badge($count($pending))
-                ->badgeColor('gray')
-                ->modifyQueryUsing($pending),
-            'closed' => Tab::make('Closed')
-                ->modifyQueryUsing($closed),
-        ];
+    /**
+     * Open on what needs doing — unless the link asks for one person's conversations
+     * (the "Support chats" link on a profile), which must all show, answered or not.
+     */
+    public function getDefaultActiveTab(): string|int|null
+    {
+        return filled(request()->input('tableFilters.user_id.value')) ? 'all' : 'waiting';
+    }
+
+    /** Picking a person in the filter shows all of their conversations, not just unanswered ones. */
+    public function updatedTableFilters(): void
+    {
+        parent::updatedTableFilters();
+
+        if (filled($this->tableFilters['user_id']['value'] ?? null)) {
+            $this->activeTab = 'all';
+        }
     }
 }

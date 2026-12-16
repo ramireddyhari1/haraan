@@ -17,55 +17,37 @@ class MessagesRelationManager extends RelationManager
      * Saved responses agents can drop into a reply, then tweak before sending.
      * Keeps tone consistent and cuts typing for the common asks.
      */
-    private const CANNED_REPLIES = [
-        'Thanks for reaching out! Could you share your booking ID (starts with HRN) so we can look into this?',
-        'We\'ve issued your refund — it should reflect in 5–7 business days depending on your bank.',
-        'Your ticket QR is under Profile → Tickets. Show it at the venue entrance for check-in.',
-        'Sorry for the trouble! Could you tell us which screen you saw this on and share a screenshot?',
-        'Glad we could help. Is there anything else you need before we close this out?',
-    ];
+    /** Messages show as soon as the page opens, not after a "Loading…" box. */
+    protected static bool $isLazy = false;
 
-    /** The inline composer's draft. */
     public string $replyBody = '';
 
-    /** Send the composer's draft as a team reply. */
     public function sendReply(): void
     {
-        $body = trim($this->replyBody);
-        if ($body === '') {
-            return;
-        }
-
-        $message = $this->getOwnerRecord()->messages()->create([
-            'sender_type' => 'admin',
-            'sender_id'   => auth()->id(),
-            'body'        => mb_substr($body, 0, 4000),
-        ]);
-
-        $this->afterReply($message);
-        $this->replyBody = '';
-
-        // The page's header and Status field still hold the old status; refresh them
-        // so "Save details" can't write a stale "open" back over "pending".
-        $this->dispatch('support-reply-sent');
+        $this->reply(close: false);
     }
 
-    /** Reply flags the thread for the user, clears our queue, and nudges the app. */
-    private function afterReply($record): void
+    /** Send the reply and close the conversation in one step. */
+    public function sendAndClose(): void
     {
-        $thread = $record->thread;
-        if ($thread === null) {
+        $this->reply(close: true);
+    }
+
+    private function reply(bool $close): void
+    {
+        $body = trim($this->replyBody);
+        if ($body === '' || ! auth()->user() instanceof \App\Models\User) {
             return;
         }
-        $thread->forceFill([
-            'status'             => 'pending',
-            'last_message_at'    => now(),
-            'user_unread_count'  => $thread->user_unread_count + 1,
-            'admin_unread_count' => 0,
-        ])->save();
 
-        // Nudge the app to refetch the thread promptly.
-        ContentUpdated::dispatch('support');
+        $thread = $this->getOwnerRecord();
+        app(\App\Services\SupportChat::class)->replyAsStaff($thread, auth()->user(), $body, $close);
+        if ($close) {
+            \App\Models\AdminAction::log('support.closed', ['with_message' => true], $thread);
+        }
+
+        $this->replyBody = '';
+        $this->dispatch('support-reply-sent');
     }
 
     public function table(Table $table): Table
@@ -82,7 +64,7 @@ class MessagesRelationManager extends RelationManager
                 'thread' => $this->getOwnerRecord()->loadMissing('user'),
             ]))
             ->contentFooter(fn () => view('filament.resources.support-threads.composer', [
-                'quickReplies' => self::CANNED_REPLIES,
+                'quickReplies' => \App\Services\SupportChat::quickReplies(),
             ]))
             ->columns([
                 TextColumn::make('body')->label('Message'),

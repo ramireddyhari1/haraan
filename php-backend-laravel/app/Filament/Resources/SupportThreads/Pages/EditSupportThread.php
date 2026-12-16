@@ -31,11 +31,36 @@ class EditSupportThread extends EditRecord
     {
         $this->record->refresh();
         $this->data['status'] = $this->record->status;
+        // Answering an unowned chat makes you its owner; show that in the side form too.
+        $this->data['assigned_to'] = $this->record->assigned_to;
     }
 
     protected function getHeaderActions(): array
     {
-        return [];
+        $a = \App\Filament\Resources\SupportThreads\Actions\SupportActions::class;
+
+        return [
+            $a::close()->button()->color('gray'),
+            $a::reopen()->button()->color('gray'),
+            \Filament\Actions\ActionGroup::make([
+                \Filament\Actions\ActionGroup::make([
+                    $a::addNote(),
+                    $a::markUnanswered(),
+                ])->dropdown(false),
+                \Filament\Actions\ActionGroup::make([
+                    $a::assignToMe(),
+                    $a::assignTo(),
+                ])->dropdown(false),
+            ])->label('More')->icon('heroicon-m-ellipsis-horizontal')->color('gray')->button(),
+        ];
+    }
+
+    /** Closing or reopening from the header changes the form's status field too. */
+    protected function afterActionCalled(\Filament\Actions\Action $action): void
+    {
+        $this->record->refresh();
+        $this->data['status'] = $this->record->status;
+        $this->data['assigned_to'] = $this->record->assigned_to;
     }
 
     /** Chat header: back to the inbox, who this is, and where it stands. */
@@ -44,6 +69,7 @@ class EditSupportThread extends EditRecord
         return view('filament.resources.support-threads.chat-header', [
             'thread' => $this->record->loadMissing(['user', 'assignee', 'category']),
             'backUrl' => SupportThreadResource::getUrl('index'),
+            'actions' => $this->getCachedHeaderActions(),
         ]);
     }
 
@@ -70,8 +96,9 @@ class EditSupportThread extends EditRecord
         return parent::getSaveFormAction()->label('Save details');
     }
 
+    /** Fields save as they change (SupportThreadForm), so no Save button. */
     protected function getFormActions(): array
     {
-        return [$this->getSaveFormAction()];
+        return [];
     }
 }

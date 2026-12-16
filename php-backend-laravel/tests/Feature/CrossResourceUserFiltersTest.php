@@ -120,6 +120,11 @@ class CrossResourceUserFiltersTest extends TestCase
             'status' => 'open',
         ]);
 
+        // The inbox lists only conversations someone wrote in.
+        foreach ([$thread1, $thread2] as $t) {
+            $t->messages()->create(['sender_type' => 'user', 'sender_id' => $t->user_id, 'body' => 'Hello']);
+        }
+
         Livewire::test(ListSupportThreads::class)
             ->filterTable('user_id', $user1->id)
             ->assertCanSeeTableRecords([$thread1])
