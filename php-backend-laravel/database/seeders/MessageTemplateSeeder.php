@@ -46,6 +46,22 @@ class MessageTemplateSeeder extends Seeder
                 ],
             ],
             [
+                // A message an admin types in /control → "Send WhatsApp" to someone who
+                // hasn't written to Haraan in 24 hours (outside the window only an
+                // approved template may start a chat). {{2}} is the admin's text,
+                // flattened to one paragraph. See App\Support\AdminWhatsApp.
+                'key' => 'admin.direct_message',
+                'name' => 'Message from the Haraan team',
+                'category' => 'utility',
+                'provider_template_id' => 'haraan_team_message',
+                'body' => "Hi {{1}}, this is a message from the Haraan team.\n\n{{2}}\n\n"
+                    . 'You can reply to this chat if you have any questions.',
+                'variables' => [
+                    '1' => 'first name',
+                    '2' => 'the message typed by Haraan staff in /control',
+                ],
+            ],
+            [
                 // To the PARTNER OWNER, whenever Haraan (admin, finance, their manager)
                 // changes something on their account: settlement account, settlements,
                 // venue, courts, slots, plan. See App\Support\PartnerUpdates.

@@ -19,6 +19,7 @@ use App\Services\Membership\MemberEntitlements;
 use App\Services\Membership\MemberSubscriptions;
 use App\Services\PlayerXpLedgerService;
 use App\Services\UserDataExport;
+use App\Support\AdminWhatsApp;
 use App\Support\JwtService;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
@@ -195,15 +196,40 @@ final class UserActions
             });
     }
 
+    /**
+     * Send a WhatsApp from Haraan's business number, typed here — not wa.me on the
+     * staff member's own phone. {@see AdminWhatsApp} picks free text or the template.
+     */
     public static function whatsapp(): Action
     {
         return Action::make('whatsapp')
-            ->label('Open WhatsApp chat')
+            ->label('Send WhatsApp')
             ->icon('heroicon-m-chat-bubble-oval-left')
             ->color('gray')
-            ->visible(fn (User $record): bool => self::canManage() && self::waNumber($record) !== null)
-            ->url(fn (User $record): ?string => ($n = self::waNumber($record)) ? 'https://wa.me/'.$n : null)
-            ->openUrlInNewTab();
+            ->visible(fn (User $record): bool => self::canManage() && AdminWhatsApp::number($record) !== null)
+            ->modalHeading(fn (User $record): string => 'WhatsApp to '.self::name($record))
+            ->modalDescription(fn (User $record): string => 'To +'.AdminWhatsApp::number($record)
+                .', from Haraan\'s WhatsApp number. '.AdminWhatsApp::explain($record))
+            ->modalSubmitActionLabel('Send')
+            ->modalSubmitAction(fn (Action $action, User $record) => AdminWhatsApp::mode($record) === AdminWhatsApp::MODE_BLOCKED ? false : $action)
+            ->extraModalFooterActions(fn (User $record): array => [
+                Action::make('openWa')->label('Open in my WhatsApp instead')->color('gray')->link()
+                    ->url('https://wa.me/'.AdminWhatsApp::number($record))->openUrlInNewTab(),
+            ])
+            ->schema(fn (User $record): array => AdminWhatsApp::mode($record) === AdminWhatsApp::MODE_BLOCKED ? [] : [
+                Textarea::make('message')->label('Message')->required()->rows(5)
+                    ->maxLength(AdminWhatsApp::mode($record) === AdminWhatsApp::MODE_TEXT ? 4000 : 900),
+            ])
+            ->action(function (User $record, array $data, Action $action): void {
+                $mode = AdminWhatsApp::send($record, (string) ($data['message'] ?? ''), auth()->user());
+                if ($mode === null) {
+                    Notification::make()->danger()->title('Not sent')
+                        ->body('WhatsApp didn\'t take it. Platform → Messaging shows the reason.')->send();
+                    $action->halt();
+                }
+                Notification::make()->success()->title('Sent on WhatsApp')
+                    ->body($mode === AdminWhatsApp::MODE_TEMPLATE ? 'Sent inside the Haraan team message.' : null)->send();
+            });
     }
 
     // ── Membership ──────────────────────────────────────────────────────────
@@ -676,16 +702,6 @@ final class UserActions
     public static function visiblePosts(User $user): int
     {
         return PlayerPost::query()->where('user_id', $user->id)->where('status', PlayerPost::STATUS_VISIBLE)->count();
-    }
-
-    private static function waNumber(User $user): ?string
-    {
-        $d = preg_replace('/\D+/', '', (string) $user->phone) ?? '';
-        if (strlen($d) === 10) {
-            $d = '91'.$d;
-        }
-
-        return strlen($d) >= 11 ? $d : null;
     }
 
     private static function lengthSentence(string|int $length): string
