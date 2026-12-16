@@ -1748,7 +1748,7 @@ class PartnerController extends Controller
     {
         $ownerId = $request->user()->effectivePartnerId();
 
-        $people = User::query()->where('parent_partner_id', $ownerId)
+        $people = User::query()->where('parent_partner_id', $ownerId)->currentTeam()
             ->with(['assignedVenues:id,name', 'assignedEvents:id,title'])
             ->orderBy('name')->get();
 
@@ -1821,7 +1821,7 @@ class PartnerController extends Controller
     public function updateStaff(Request $request, string $id): JsonResponse
     {
         $ownerId = $request->user()->effectivePartnerId();
-        $staff = User::query()->where('parent_partner_id', $ownerId)->findOrFail($id);
+        $staff = User::query()->where('parent_partner_id', $ownerId)->currentTeam()->findOrFail($id);
 
         $data = $request->validate([
             'name'          => ['sometimes', 'string', 'max:120'],
@@ -1856,7 +1856,7 @@ class PartnerController extends Controller
     public function suspendStaff(Request $request, string $id): JsonResponse
     {
         $ownerId = $request->user()->effectivePartnerId();
-        $staff = User::query()->where('parent_partner_id', $ownerId)->findOrFail($id);
+        $staff = User::query()->where('parent_partner_id', $ownerId)->currentTeam()->findOrFail($id);
         $suspend = $request->boolean('suspended', true);
 
         $staff->status = $suspend ? 'SUSPENDED' : 'ACTIVE';
@@ -1875,7 +1875,7 @@ class PartnerController extends Controller
     public function inviteStaff(Request $request, string $id): JsonResponse
     {
         $ownerId = $request->user()->effectivePartnerId();
-        $staff = User::query()->where('parent_partner_id', $ownerId)->findOrFail($id);
+        $staff = User::query()->where('parent_partner_id', $ownerId)->currentTeam()->findOrFail($id);
 
         if (! $this->sendStaffInvite($staff, User::query()->find($ownerId))) {
             return response()->json(['error' => 'The invite email could not be sent. Try again in a minute.'], 502);
@@ -1888,12 +1888,10 @@ class PartnerController extends Controller
     public function deleteStaff(Request $request, string $id): JsonResponse
     {
         $ownerId = $request->user()->effectivePartnerId();
-        $staff = User::query()->where('parent_partner_id', $ownerId)->where('id', $id)->first();
+        $staff = User::query()->where('parent_partner_id', $ownerId)->currentTeam()->where('id', $id)->first();
 
-        if ($staff !== null) {
-            JwtService::revokeAllFor($staff);
-            $staff->delete();
-        }
+        // Closed, not deleted: a delete took their shift and cash-drawer history with it.
+        $staff?->removeFromTeam();
 
         return response()->json(['status' => 'deleted']);
     }

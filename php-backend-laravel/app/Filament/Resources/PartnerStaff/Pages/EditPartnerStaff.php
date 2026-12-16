@@ -7,7 +7,6 @@ namespace App\Filament\Resources\PartnerStaff\Pages;
 use App\Filament\Resources\PartnerStaff\PartnerStaffResource;
 use App\Models\User;
 use Filament\Actions\Action;
-use Filament\Actions\DeleteAction;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Support\Icons\Heroicon;
@@ -65,7 +64,8 @@ class EditPartnerStaff extends EditRecord
                         ->success()
                         ->send();
                 }),
-            DeleteAction::make()->label('Remove'),
+            PartnerStaffResource::removeAction()
+                ->after(fn () => $this->redirect(PartnerStaffResource::getUrl('index'))),
         ];
     }
 

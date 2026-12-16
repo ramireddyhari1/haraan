@@ -12,7 +12,6 @@ use App\Models\User;
 use App\Services\EmailOtpService;
 use BackedEnum;
 use Filament\Actions\Action;
-use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\CheckboxList;
@@ -121,6 +120,7 @@ class PartnerStaffResource extends Resource
 
         return parent::getEloquentQuery()
             ->where('parent_partner_id', auth()->user()?->effectivePartnerId())
+            ->currentTeam()
             ->withCount(['assignedVenues', 'assignedEvents']);
     }
 
@@ -178,15 +178,36 @@ class PartnerStaffResource extends Resource
         return static::canAccess();
     }
 
-    /** Never on /control — closing the account keeps their shift and cash history. */
+    /**
+     * Never a hard delete, in either console: shift_sessions and shift_drops cascade on
+     * the user, so it wiped their cash-drawer history. "Remove" closes the login instead
+     * ({@see User::removeFromTeam()}).
+     */
     public static function canDelete(Model $record): bool
     {
-        return ! self::onControl() && static::canAccess();
+        return false;
     }
 
     public static function canDeleteAny(): bool
     {
-        return ! self::onControl() && static::canAccess();
+        return false;
+    }
+
+    /** The partner console's "Remove": closes the login and keeps their shift history. */
+    public static function removeAction(): Action
+    {
+        return Action::make('removeFromTeam')
+            ->label('Remove')
+            ->icon(Heroicon::OutlinedUserMinus)
+            ->color('danger')
+            ->requiresConfirmation()
+            ->modalHeading(fn (User $record): string => 'Remove '.$record->name.' from your team?')
+            ->modalDescription('They are signed out and can’t sign in again. Shifts and cash counts they did stay in your reports under their name.')
+            ->modalSubmitActionLabel('Remove')
+            ->action(function (User $record): void {
+                $record->removeFromTeam();
+                Notification::make()->title($record->name.' removed')->success()->send();
+            });
     }
 
     /** Long, self-documenting labels for the permission checkboxes. */
@@ -428,7 +449,7 @@ class PartnerStaffResource extends Resource
                             ->send();
                     }),
                 EditAction::make(),
-                DeleteAction::make()->label('Remove'),
+                self::removeAction(),
             ])
             ->emptyStateHeading('No team members yet')
             ->emptyStateDescription('Add desk or gate staff and choose exactly what they can do.')

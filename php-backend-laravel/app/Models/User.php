@@ -503,10 +503,54 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
         return $this->hasOne(PartnerPayoutAccount::class, 'partner_id');
     }
 
-    /** A partner's desk staff — the accounts created under them (parent_partner_id). */
+    /**
+     * A partner's desk staff — the accounts created under them (parent_partner_id) —
+     * without the ones they removed from the team (see {@see removeFromTeam()}).
+     */
     public function deskStaff(): HasMany
     {
-        return $this->hasMany(self::class, 'parent_partner_id');
+        return $this->hasMany(self::class, 'parent_partner_id')->currentTeam();
+    }
+
+    /** Leaves out desk staff a partner removed (their rows stay for shift history). */
+    public function scopeCurrentTeam(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    {
+        return $query->whereRaw("upper(coalesce(status, 'ACTIVE')) <> 'DELETED'");
+    }
+
+    /**
+     * Take a desk-staff login off a partner's team without deleting the row.
+     *
+     * Deleting it used to cascade through shift_sessions and shift_drops, so the
+     * partner lost who opened, counted and closed each cash drawer. Instead the row is
+     * closed the way AccountEraser closes an account: status DELETED (refused by every
+     * sign-in path), a placeholder email so the address can be added again, an unusable
+     * password, every session ended, no permissions or places. The name stays, so old
+     * shifts still say who worked them.
+     */
+    public function removeFromTeam(): void
+    {
+        if ($this->parent_partner_id === null) {
+            throw new \LogicException('Only desk staff can be removed from a team.');
+        }
+
+        \Illuminate\Support\Facades\DB::transaction(function (): void {
+            $this->assignedVenues()->detach();
+            $this->assignedEvents()->detach();
+            \Illuminate\Support\Facades\DB::table('device_tokens')->where('user_id', $this->id)->delete();
+            \Illuminate\Support\Facades\DB::table('remembered_logins')->where('user_id', $this->id)->delete();
+
+            $this->forceFill([
+                'status' => 'DELETED',
+                'suspension_reason' => 'Removed from the team',
+                'email' => 'removed-staff-'.$this->id.'-'.\Illuminate\Support\Str::lower(\Illuminate\Support\Str::random(6)).'@removed.haraan.app',
+                'phone' => null,
+                'username' => null,
+                'password' => bcrypt(\Illuminate\Support\Str::random(64)),
+                'staff_permissions' => [],
+                'token_version' => (int) ($this->token_version ?? 0) + 1,
+            ])->save();
+        });
     }
 
     public function partnerManager(): \Illuminate\Database\Eloquent\Relations\HasOne

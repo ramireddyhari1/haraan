@@ -10,7 +10,10 @@ use App\Filament\Resources\PartnerStaff\Pages\ListPartnerStaff;
 use App\Filament\Resources\PartnerStaff\PartnerStaffResource;
 use App\Filament\Resources\PartnerStaff\Widgets\PartnerStaffHeadlineWidget;
 use App\Models\AdminAction;
+use App\Models\ShiftSession;
 use App\Models\User;
+use App\Models\Venue;
+use App\Support\JwtService;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -124,10 +127,68 @@ class PartnerStaffControlsTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('partner'));
         $this->actingAs($this->owner);
         $this->assertTrue(PartnerStaffResource::canAccess());
-        $this->assertTrue(PartnerStaffResource::canDelete($this->desk));
+        $this->assertFalse(PartnerStaffResource::canDelete($this->desk));
 
         Livewire::test(ListPartnerStaff::class)->assertOk()
             ->assertCanSeeTableRecords([$this->desk])
             ->assertCanNotSeeTableRecords([$this->otherDesk]);
+    }
+
+    /** A shift this person worked, to prove removing them keeps it. */
+    private function shiftFor(User $staff): ShiftSession
+    {
+        $venue = Venue::create(['name' => 'Green Arena', 'location' => 'Gachibowli', 'city' => 'Hyderabad', 'price' => 1000,
+            'status' => 'published', 'is_active' => true, 'is_bookable' => true, 'partner_id' => $staff->parent_partner_id]);
+
+        return ShiftSession::create(['venue_id' => $venue->id, 'user_id' => $staff->id, 'opened_by' => $staff->id,
+            'opened_at' => now()->subHours(3), 'opening_float' => 1000, 'closed_at' => now()->subHour(), 'closed_by' => $staff->id,
+            'counted_cash' => 2400, 'variance' => 0]);
+    }
+
+    public function test_app_remove_closes_the_login_and_keeps_shift_history(): void
+    {
+        $shift = $this->shiftFor($this->desk);
+        $tv = (int) $this->desk->token_version;
+        $token = JwtService::issueForUser($this->owner, (string) config('app.jwt_secret', env('JWT_SECRET', 'change_me')));
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->deleteJson('/api/partner/staff/'.$this->desk->id)->assertOk();
+
+        $this->desk->refresh();
+        $this->assertSame('DELETED', $this->desk->status);
+        $this->assertFalse($this->desk->isAccountActive());
+        $this->assertGreaterThan($tv, (int) $this->desk->token_version);
+        $this->assertSame([], $this->desk->staff_permissions);
+        $this->assertSame('Desk Ravi', $this->desk->name);
+        $this->assertStringEndsWith('@removed.haraan.app', $this->desk->email);
+        $this->assertNotNull(ShiftSession::find($shift->id), 'the shift must survive');
+
+        // Gone from the team list, and the same email can be added again.
+        $list = $this->withHeader('Authorization', 'Bearer '.$token)->getJson('/api/partner/staff')->assertOk()->json('data');
+        $this->assertNotContains($this->desk->id, array_column($list, 'id'));
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/partner/staff', ['name' => 'Ravi again', 'email' => 'ravi@example.com', 'password' => 'Secret123!', 'permissions' => ['checkin']])
+            ->assertSuccessful();
+    }
+
+    public function test_console_remove_keeps_shift_history_and_hides_them(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('partner'));
+        $this->actingAs($this->owner);
+        $shift = $this->shiftFor($this->desk);
+
+        Livewire::test(ListPartnerStaff::class)
+            ->callAction(TestAction::make('removeFromTeam')->table($this->desk))
+            ->assertHasNoActionErrors();
+
+        $this->assertSame('DELETED', $this->desk->refresh()->status);
+        $this->assertNotNull(ShiftSession::find($shift->id));
+        Livewire::test(ListPartnerStaff::class)->assertCanNotSeeTableRecords([$this->desk]);
+        $this->assertSame(0, $this->owner->deskStaff()->count());
+
+        // /control still finds them, marked as removed.
+        $this->onControl();
+        Livewire::test(ListPartnerStaff::class)->filterTable('state', 'removed')
+            ->assertCanSeeTableRecords([$this->desk])->assertSee('Removed by partner');
     }
 }

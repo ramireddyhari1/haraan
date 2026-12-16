@@ -288,7 +288,7 @@ final class BookingNotifier
     {
         $staff = \App\Models\User::query()
             ->where('parent_partner_id', $owner->id)
-            ->whereRaw('UPPER(COALESCE(status, ?)) <> ?', ['ACTIVE', 'SUSPENDED'])
+            ->whereRaw("UPPER(COALESCE(status, 'ACTIVE')) NOT IN ('SUSPENDED', 'BANNED', 'BLOCKED', 'DELETED')")
             ->get()
             ->filter(fn (\App\Models\User $u): bool => ($u->hasPartnerPermission('bookings') || $u->hasPartnerPermission('checkin'))
                 && (($scope = $u->scopedVenueIds()) === null || in_array($venueId, $scope, true)));

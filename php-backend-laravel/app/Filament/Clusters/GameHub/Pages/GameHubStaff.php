@@ -40,7 +40,7 @@ class GameHubStaff extends Page
 
     public function getPanels(): array
     {
-        $staff = User::query()->whereNotNull('parent_partner_id');
+        $staff = User::query()->whereNotNull('parent_partner_id')->currentTeam();
         if (($owner = static::partnerId()) !== null) {
             $staff->where('parent_partner_id', $owner);
         }

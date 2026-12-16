@@ -21,7 +21,7 @@ class PartnerStaffHeadlineWidget extends Widget
     /** @return array<string,mixed> */
     protected function getViewData(): array
     {
-        $staff = fn (): Builder => User::query()->whereNotNull('parent_partner_id');
+        $staff = fn (): Builder => User::query()->whereNotNull('parent_partner_id')->currentTeam();
         $url = fn (string $value): string => PartnerStaffResource::getUrl('index', ['tableFilters' => ['state' => ['value' => $value]]]);
 
         $total = $staff()->count();

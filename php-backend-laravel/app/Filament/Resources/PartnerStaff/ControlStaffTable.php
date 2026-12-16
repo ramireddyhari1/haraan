@@ -64,9 +64,14 @@ final class ControlStaffTable
                         '', 'ACTIVE' => 'Active',
                         'SUSPENDED' => 'Suspended'.($r->suspended_until ? ' · until '.$r->suspended_until->format('j M') : ''),
                         'BANNED' => 'Closed',
+                        'DELETED' => 'Removed by partner',
                         default => ucfirst(strtolower((string) $state)),
                     })
-                    ->color(fn (?string $state): ?string => in_array(strtoupper((string) $state), ['', 'ACTIVE'], true) ? null : 'danger'),
+                    ->color(fn (?string $state): ?string => match (strtoupper((string) $state)) {
+                        '', 'ACTIVE' => null,
+                        'DELETED' => 'gray',
+                        default => 'danger',
+                    }),
                 TextColumn::make('created_at')->label('Added')->date('j M Y')->sortable()->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
@@ -90,10 +95,11 @@ final class ControlStaffTable
                     }),
                 SelectFilter::make('state')
                     ->label('Account')
-                    ->options(['active' => 'Active', 'never' => 'Never signed in', 'blocked' => 'Suspended or closed'])
+                    ->options(['active' => 'Active', 'never' => 'Never signed in', 'blocked' => 'Suspended or closed', 'removed' => 'Removed by partner'])
                     ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
                         'active' => $query->whereRaw("upper(coalesce(status, 'ACTIVE')) = 'ACTIVE'"),
-                        'never' => $query->whereNull('last_seen_at'),
+                        'never' => $query->whereNull('last_seen_at')->currentTeam(),
+                        'removed' => $query->whereRaw("upper(status) = 'DELETED'"),
                         'blocked' => $query->whereRaw('upper(status) in (?, ?)', ['SUSPENDED', 'BANNED']),
                         default => $query,
                     }),
