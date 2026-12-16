@@ -503,6 +503,12 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
         return $this->hasOne(PartnerPayoutAccount::class, 'partner_id');
     }
 
+    /** A partner's desk staff — the accounts created under them (parent_partner_id). */
+    public function deskStaff(): HasMany
+    {
+        return $this->hasMany(self::class, 'parent_partner_id');
+    }
+
     public function partnerManager(): \Illuminate\Database\Eloquent\Relations\HasOne
     {
         return $this->hasOne(PartnerManager::class, 'partner_id');

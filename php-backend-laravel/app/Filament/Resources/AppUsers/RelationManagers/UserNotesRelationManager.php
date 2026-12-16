@@ -30,7 +30,7 @@ class UserNotesRelationManager extends RelationManager
 {
     protected static string $relationship = 'userNotes';
 
-    protected static ?string $title = 'Internal Staff Notes';
+    protected static ?string $title = 'Notes';
 
     protected static string | \BackedEnum | null $icon = 'heroicon-o-document-text';
 

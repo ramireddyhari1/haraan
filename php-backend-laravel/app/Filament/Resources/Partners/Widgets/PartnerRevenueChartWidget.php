@@ -19,9 +19,9 @@ class PartnerRevenueChartWidget extends ChartWidget
     /** Injected by ViewPartner via getWidgetData(). */
     public ?User $record = null;
 
-    protected ?string $heading = 'Revenue over time';
+    protected ?string $heading = 'Earnings by month';
 
-    protected ?string $description = 'Paid revenue per month, last 12 months';
+    protected ?string $description = 'Paid bookings, ₹ per month, last 12 months';
 
     protected int | string | array $columnSpan = 'full';
 
@@ -71,10 +71,9 @@ class PartnerRevenueChartWidget extends ChartWidget
                 [
                     'label' => 'Revenue (₹)',
                     'data' => $revenue,
-                    'borderColor' => '#22c55e',
-                    'backgroundColor' => 'rgba(34, 197, 94, 0.15)',
-                    'fill' => true,
-                    'tension' => 0.35,
+                    'backgroundColor' => '#2563EB',
+                    'borderRadius' => 3,
+                    'maxBarThickness' => 28,
                 ],
             ],
             'labels' => $labels,
@@ -83,7 +82,7 @@ class PartnerRevenueChartWidget extends ChartWidget
 
     protected function getType(): string
     {
-        return 'line';
+        return 'bar';
     }
 
     protected function getOptions(): array

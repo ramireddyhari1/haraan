@@ -13,7 +13,7 @@ class DevicesRelationManager extends RelationManager
 {
     protected static string $relationship = 'deviceTokens';
 
-    protected static ?string $title = 'Connected Devices';
+    protected static ?string $title = 'Notification devices';
 
     protected static string | \BackedEnum | null $icon = 'heroicon-o-device-phone-mobile';
 

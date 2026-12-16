@@ -17,7 +17,7 @@ class GameHubActivityRelationManager extends RelationManager
 {
     protected static string $relationship = 'playerMatchStats';
 
-    protected static ?string $title = 'GameHub Activity';
+    protected static ?string $title = 'Matches';
 
     protected static string | \BackedEnum | null $icon = 'heroicon-o-trophy';
 

@@ -10,7 +10,7 @@
         .dark .uh-n{color:#f1f5f9}
         .dark .uh a.uh--alert .uh-n{color:#f87171}
     </style>
-    <nav class="uh" aria-label="User figures">
+    <nav class="uh" aria-label="Figures">
         @foreach ($items as [$label, $n, $href, $alert])
             <a href="{{ $href }}" @class(['uh--alert' => $alert])><span class="uh-n">{{ number_format($n) }}</span>{{ $label }}</a>
         @endforeach

@@ -24,20 +24,16 @@
         @media (max-width: 900px){.us-sum{grid-template-columns:1fr}.us-col + .us-col{border-left:0;border-top:1px solid #e2e8f0}}
     </style>
 
+    {{-- Shared by the user and partner pages: $columns = [[title, [[label, value, sub], ...]], ...], then $attention. --}}
     <div class="us-sum">
-        <div class="us-col">
-            <p class="us-h">Money</p>
-            @foreach ($money as [$k, $v, $sub])
-                <div class="us-row"><span class="us-k">{{ $k }}</span><span class="us-v">{{ $v }}@if($sub)<span class="us-sub">{{ $sub }}</span>@endif</span></div>
-            @endforeach
-        </div>
-
-        <div class="us-col">
-            <p class="us-h">Play</p>
-            @foreach ($play as [$k, $v, $sub])
-                <div class="us-row"><span class="us-k">{{ $k }}</span><span class="us-v">{{ $v }}@if($sub)<span class="us-sub">{{ $sub }}</span>@endif</span></div>
-            @endforeach
-        </div>
+        @foreach ($columns as [$title, $rows])
+            <div class="us-col">
+                <p class="us-h">{{ $title }}</p>
+                @foreach ($rows as [$k, $v, $sub])
+                    <div class="us-row"><span class="us-k">{{ $k }}</span><span class="us-v">{{ $v }}@if($sub)<span class="us-sub">{{ $sub }}</span>@endif</span></div>
+                @endforeach
+            </div>
+        @endforeach
 
         <div class="us-col">
             <p class="us-h">Needs attention</p>

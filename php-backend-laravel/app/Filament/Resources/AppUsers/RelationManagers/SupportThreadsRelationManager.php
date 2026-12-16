@@ -16,7 +16,7 @@ class SupportThreadsRelationManager extends RelationManager
 {
     protected static string $relationship = 'supportThreads';
 
-    protected static ?string $title = 'Support Threads';
+    protected static ?string $title = 'Support chats';
 
     protected static string | \BackedEnum | null $icon = 'heroicon-o-chat-bubble-left-right';
 

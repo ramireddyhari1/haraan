@@ -30,7 +30,7 @@ class UserSummaryWidget extends Widget
     /** One cheap block — no "Loading…" placeholder box first. */
     protected static bool $isLazy = false;
 
-    protected string $view = 'filament.app-users.user-summary';
+    protected string $view = 'filament.summary-ledger';
 
     private const PAID = ['confirmed', 'paid', 'completed', 'checked_in'];
 
@@ -41,7 +41,7 @@ class UserSummaryWidget extends Widget
     {
         $u = $this->record;
         if ($u === null) {
-            return ['money' => [], 'play' => [], 'attention' => []];
+            return ['columns' => [], 'attention' => []];
         }
         if ($u->last_kpi_calculated_at === null) {
             $u->recalculateKpiMetrics();
@@ -114,6 +114,6 @@ class UserSummaryWidget extends Widget
             }
         }
 
-        return compact('money', 'play', 'attention');
+        return ['columns' => [['Money', $money], ['Play', $play]], 'attention' => $attention];
     }
 }

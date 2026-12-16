@@ -23,7 +23,7 @@ class AppUsersHeadlineWidget extends Widget
     /** One cheap block — no "Loading…" placeholder box first. */
     protected static bool $isLazy = false;
 
-    protected string $view = 'filament.app-users.headline';
+    protected string $view = 'filament.headline-figures';
 
     public const CACHE_KEY = 'admin:app_users_headline:v1';
 

@@ -21,13 +21,11 @@ use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
-use Filament\Infolists\Components\ImageEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
-use Filament\Support\Enums\TextSize;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
@@ -85,14 +83,19 @@ class PartnerResource extends Resource
         return static::allowed();
     }
 
+    /**
+     * Never. `events.partner_id` cascades on delete, so deleting a partner deleted every
+     * event they ran and, through it, the bookings and payments. Close the account
+     * instead (Account → Suspend → Permanently), which keeps the books whole.
+     */
     public static function canDelete(mixed $record): bool
     {
-        return static::allowed();
+        return false;
     }
 
     public static function canDeleteAny(): bool
     {
-        return static::allowed();
+        return false;
     }
 
     /** Partners are users with the PARTNER role. */
@@ -162,6 +165,9 @@ class PartnerResource extends Resource
             TextInput::make('password')
                 ->password()
                 ->revealable()
+                // Editing never shows this: a silent "set their password" field is an
+                // account takeover with no record. Use Account → Reset password instead.
+                ->visible(fn (string $operation): bool => $operation === 'create')
                 // Only a brand-new account needs a password typed here. Upgrading an
                 // existing member must default to keeping the password they already
                 // chose — silently replacing it would lock them out of their own account.
@@ -174,7 +180,7 @@ class PartnerResource extends Resource
                             . 'Typing one here replaces it.';
                     }
 
-                    return 'Password for the partner to sign in. When editing, leave blank to keep the current one.';
+                    return 'Password for the partner to sign in.';
                 }),
             Select::make('partner_type')
                 // The single dimension: it picks the console AND the capability
@@ -188,6 +194,9 @@ class PartnerResource extends Resource
             // SUSPENDED. Loading that raw into these lower-case options made every partner
             // edit fail validation on a status the admin never touched.
             Select::make('status')
+                // Only when creating. Afterwards use Account → Suspend, which asks for a
+                // reason the partner is shown and can end by itself.
+                ->visible(fn (string $operation): bool => $operation === 'create')
                 ->options(['active' => 'Active', 'suspended' => 'Suspended'])
                 ->default('active')
                 ->afterStateHydrated(fn (Select $component, ?string $state) => $component->state(strtolower(trim((string) $state)) ?: 'active'))
@@ -251,49 +260,44 @@ class PartnerResource extends Resource
     public static function infolist(Schema $schema): Schema
     {
         return $schema->components([
-            Section::make()
-                ->columns(['default' => 1, 'md' => 3])
+            Section::make('Details')
+                ->columnSpanFull()
+                ->columns(['default' => 1, 'sm' => 2, 'lg' => 4])
                 ->schema([
-                    ImageEntry::make('avatar')
-                        ->label('')
-                        ->circular()
-                        ->disk('public')
-                        ->defaultImageUrl(fn (User $record): string => 'https://ui-avatars.com/api/?background=EEF2FF&color=4F46E5&name='
-                            . urlencode((string) ($record->name ?: 'Partner'))),
-                    TextEntry::make('name')
-                        ->label('Name')
-                        ->weight('bold')
-                        ->size(TextSize::Large),
                     TextEntry::make('partner_type')
                         ->label('Type')
-                        ->badge()
-                        ->color('info')
-                        ->formatStateUsing(fn (?string $state): string => \App\Support\PartnerLane::typeLabel(
-                            strtolower((string) $state),
-                        )),
+                        ->formatStateUsing(fn (?string $state): string => \App\Support\PartnerLane::typeLabel(strtolower((string) $state))),
+                    TextEntry::make('phone')->label('Phone')->copyable()->placeholder('—'),
                     TextEntry::make('email')
                         ->label('Email')
-                        ->icon('heroicon-m-envelope')
-                        ->copyable()
-                        ->placeholder('—'),
-                    TextEntry::make('phone')
-                        ->label('Phone')
-                        ->icon('heroicon-m-phone')
-                        ->placeholder('—'),
-                    TextEntry::make('status')
-                        ->label('Status')
-                        ->badge()
-                        ->formatStateUsing(fn (?string $state): string => ucfirst(strtolower((string) $state)))
-                        ->color(fn (?string $state): string => strtolower((string) $state) === 'active' ? 'success' : 'danger'),
-                    TextEntry::make('partnerManager.manager.name')
-                        ->label('Haraan manager')
-                        ->icon('heroicon-m-user-circle')
-                        ->placeholder('Nobody assigned'),
-                    TextEntry::make('created_at')
-                        ->label('Partner since')
-                        ->dateTime('d M Y')
-                        ->icon('heroicon-m-calendar')
-                        ->placeholder('—'),
+                        ->state(fn (User $record): string => ContactPrefill::isRealEmail($record->email) ? (string) $record->email : 'None')
+                        ->copyable(fn (User $record): bool => ContactPrefill::isRealEmail($record->email)),
+                    TextEntry::make('account_state')
+                        ->label('Account')
+                        ->state(function (User $record): string {
+                            if ($record->isAccountActive()) {
+                                return 'Active';
+                            }
+
+                            return (strtoupper((string) $record->status) === 'BANNED' ? 'Closed' : 'Suspended')
+                                .($record->suspended_until ? ' until '.$record->suspended_until->format('j M Y') : '');
+                        })
+                        ->color(fn (User $record): ?string => $record->isAccountActive() ? null : 'danger'),
+                    TextEntry::make('parentPartner.name')
+                        ->label('Desk staff of')
+                        ->visible(fn (User $record): bool => $record->parent_partner_id !== null),
+                    TextEntry::make('partnerManager.manager.name')->label('Haraan manager')->placeholder('Nobody'),
+                    TextEntry::make('payout')
+                        ->label('Payout account')
+                        ->visible(fn (User $record): bool => $record->parent_partner_id === null)
+                        ->state(fn (User $record): string => $record->payoutAccount === null ? 'None'
+                            : $record->payoutAccount->summaryLine().($record->payoutAccount->verified_at ? '' : ' · not verified')),
+                    TextEntry::make('created_at')->label('Partner since')->date('j M Y'),
+                    TextEntry::make('last_seen_at')
+                        ->label('Last opened the console')
+                        ->state(fn (User $record): string => $record->last_seen_at
+                            ? $record->last_seen_at->diffForHumans().' · '.$record->last_seen_at->format('j M, g:i A')
+                            : 'Never'),
                 ]),
         ]);
     }
@@ -321,8 +325,6 @@ class PartnerResource extends Resource
                 TextColumn::make('phone')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('partner_type')
                     ->label('Type')
-                    ->badge()
-                    ->color('info')
                     ->formatStateUsing(fn (?string $state): string => \App\Support\PartnerLane::typeLabel($state))
                     ->placeholder('—'),
                 // What they actually run — a partner with nothing listed can't earn.
@@ -350,10 +352,16 @@ class PartnerResource extends Resource
                     ->toggleable(),
                 // Status casing is mixed in the DB (ACTIVE / active): it compared to lowercase
                 // only, so every active partner showed red.
+                // Plain words, red only when blocked — a green pill on every row is noise.
                 TextColumn::make('status')
-                    ->badge()
-                    ->formatStateUsing(fn (?string $state): string => ucfirst(strtolower((string) $state)) ?: '—')
-                    ->color(fn (?string $state): string => strtolower((string) $state) === 'active' ? 'success' : 'danger'),
+                    ->label('Account')
+                    ->formatStateUsing(fn (?string $state, User $r): string => match (strtoupper((string) $state)) {
+                        '', 'ACTIVE' => 'Active',
+                        'SUSPENDED' => 'Suspended'.($r->suspended_until ? ' · until '.$r->suspended_until->format('j M') : ''),
+                        'BANNED' => 'Closed',
+                        default => ucfirst(strtolower((string) $state)),
+                    })
+                    ->color(fn (?string $state): ?string => in_array(strtoupper((string) $state), ['', 'ACTIVE'], true) ? null : 'danger'),
                 TextColumn::make('created_at')->label('Joined')->date('j M Y')->sortable(),
             ])
             ->defaultSort('created_at', 'desc')
@@ -371,23 +379,59 @@ class PartnerResource extends Resource
                     }),
                 SelectFilter::make('partner_type')
                     ->options(\App\Support\PartnerLane::TYPE_LABELS),
+                // Gaps that stop a partner earning or being looked after.
+                SelectFilter::make('setup')
+                    ->label('Needs setting up')
+                    ->options([
+                        'nothing_listed' => 'Nothing listed',
+                        'no_payout' => 'No payout account',
+                        'unverified' => 'Payout account not verified',
+                        'no_manager' => 'No Haraan manager',
+                    ])
+                    ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
+                        'nothing_listed' => $query->whereDoesntHave('venues')->whereDoesntHave('events'),
+                        'no_payout' => $query->whereDoesntHave('payoutAccount'),
+                        'unverified' => $query->whereHas('payoutAccount', fn (Builder $q) => $q->whereNull('verified_at')),
+                        'no_manager' => $query->whereDoesntHave('partnerManager', fn (Builder $q) => $q->whereNotNull('manager_id')),
+                        default => $query,
+                    }),
                 SelectFilter::make('status')
-                    ->options(['active' => 'Active', 'suspended' => 'Suspended'])
+                    ->options(['active' => 'Active', 'suspended' => 'Suspended', 'banned' => 'Closed'])
                     ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null)
                         ? $query->whereRaw('lower(status) = ?', [$data['value']])
                         : $query),
             ])
             ->recordActions([
-                ViewAction::make(),
-                EditAction::make(),
+                ViewAction::make()->label('Open')->color('gray'),
+                \Filament\Actions\ActionGroup::make([
+                    \Filament\Actions\ActionGroup::make([
+                        Actions\PartnerActions::message(),
+                        \App\Filament\Resources\AppUsers\Actions\UserActions::whatsapp(),
+                    ])->dropdown(false),
+                    \Filament\Actions\ActionGroup::make([
+                        Actions\PartnerActions::assignManager(),
+                        \App\Filament\Resources\AppUsers\Actions\UserActions::signOut(),
+                    ])->dropdown(false),
+                    \Filament\Actions\ActionGroup::make([
+                        \App\Filament\Resources\AppUsers\Actions\UserActions::suspend(),
+                        \App\Filament\Resources\AppUsers\Actions\UserActions::reactivate(),
+                        EditAction::make()->label('Edit details'),
+                    ])->dropdown(false),
+                ])->tooltip('More')->color('gray'),
+            ])
+            ->toolbarActions([
+                \Filament\Actions\BulkActionGroup::make(Actions\PartnerActions::bulk())->label('With selected'),
             ]);
     }
 
     public static function getRelations(): array
     {
         return [
-            EventsRelationManager::class,
             VenuesRelationManager::class,
+            EventsRelationManager::class,
+            RelationManagers\DeskStaffRelationManager::class,
+            \App\Filament\Resources\AppUsers\RelationManagers\UserNotesRelationManager::class,
+            \App\Filament\Resources\AppUsers\RelationManagers\ActivityTimelineRelationManager::class,
         ];
     }
 

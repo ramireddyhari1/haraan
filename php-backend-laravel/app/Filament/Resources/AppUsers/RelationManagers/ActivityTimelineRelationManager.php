@@ -25,7 +25,7 @@ class ActivityTimelineRelationManager extends RelationManager
 {
     protected static string $relationship = 'adminActionsReceived';
 
-    protected static ?string $title = 'Unified Activity Timeline';
+    protected static ?string $title = 'Activity';
 
     protected static string | \BackedEnum | null $icon = 'heroicon-o-clock';
 
