@@ -18,6 +18,29 @@ class EditPartnerStaff extends EditRecord
 
     protected function getHeaderActions(): array
     {
+        if (PartnerStaffResource::onControl()) {
+            // No Delete: their shift and cash-drawer history goes with the row.
+            return [
+                \App\Filament\Resources\AppUsers\Actions\UserActions::reactivate(),
+                \Filament\Actions\ActionGroup::make([
+                    \Filament\Actions\ActionGroup::make([
+                        \App\Filament\Resources\PartnerStaff\ControlStaffTable::sendLink(),
+                        \App\Filament\Resources\AppUsers\Actions\UserActions::whatsapp(),
+                    ])->dropdown(false),
+                    \Filament\Actions\ActionGroup::make([
+                        \App\Filament\Resources\AppUsers\Actions\UserActions::signOut(),
+                        \App\Filament\Resources\AppUsers\Actions\UserActions::suspend(),
+                    ])->dropdown(false),
+                ])->label('Account')->icon('heroicon-m-user')->color('gray')->button(),
+                Action::make('openPartner')
+                    ->label('Open partner')
+                    ->icon('heroicon-m-arrow-top-right-on-square')
+                    ->color('gray')
+                    ->visible(fn (): bool => $this->record->parent_partner_id !== null)
+                    ->url(fn (): string => \App\Filament\Resources\Partners\PartnerResource::getUrl('view', ['record' => $this->record->parent_partner_id])),
+            ];
+        }
+
         return [
             Action::make('resendInvite')
                 ->label('Send set-password link')
@@ -63,5 +86,14 @@ class EditPartnerStaff extends EditRecord
         ));
 
         return $data;
+    }
+
+    protected function afterSave(): void
+    {
+        if (PartnerStaffResource::onControl() && $this->record->wasChanged()) {
+            \App\Models\AdminAction::log('partner_staff.updated', [
+                'fields' => array_values(array_diff(array_keys($this->record->getChanges()), ['updated_at'])),
+            ], $this->record);
+        }
     }
 }

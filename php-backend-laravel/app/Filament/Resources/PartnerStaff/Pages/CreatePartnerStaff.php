@@ -25,7 +25,10 @@ class CreatePartnerStaff extends CreateRecord
      */
     protected function mutateFormDataBeforeCreate(array $data): array
     {
-        $owner = auth()->user();
+        // On /control the partner is picked in "Works for"; in the console it's the owner.
+        $owner = PartnerStaffResource::onControl()
+            ? User::query()->where('role', 'PARTNER')->whereNull('parent_partner_id')->findOrFail((int) ($data['parent_partner_id'] ?? 0))
+            : auth()->user();
 
         $data['role'] = 'PARTNER';
         $data['status'] = 'ACTIVE';
@@ -50,6 +53,10 @@ class CreatePartnerStaff extends CreateRecord
 
     protected function afterCreate(): void
     {
+        if (PartnerStaffResource::onControl()) {
+            \App\Models\AdminAction::log('partner_staff.created', ['partner_id' => $this->record->parent_partner_id], $this->record);
+        }
+
         if ($this->data['send_invite'] ?? false) {
             PartnerStaffResource::sendInvite($this->record);
 

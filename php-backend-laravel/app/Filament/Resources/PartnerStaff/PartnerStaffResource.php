@@ -43,6 +43,11 @@ use Illuminate\Support\Str;
  * console — the query is hard-scoped to the owner's own staff. Owners pick a
  * BookMyShow-style role preset (or fine-tune raw permissions), invite by email
  * so the member sets their own password, and can suspend without deleting.
+ *
+ * The same class also serves /control/partner-staff (both panels discover this
+ * folder): there it lists every partner's staff for super admins, with the shared
+ * account actions and no hard delete — deleting a desk login also deleted their
+ * shift and cash-drawer history (shift_sessions/shift_drops cascade on the user).
  */
 class PartnerStaffResource extends Resource
 {
@@ -62,34 +67,92 @@ class PartnerStaffResource extends Resource
     protected static ?string $recordTitleAttribute = 'name';
 
     /** Short chip labels for each capability (the form uses the long descriptions). */
-    private const PERM_SHORT = [
+    public const PERM_SHORT = [
         'bookings' => 'Bookings',
         'checkin' => 'Check-in',
         'pricing' => 'Listings',
         'reports' => 'Reports',
     ];
 
-    /** Owners only, in the partner console only. */
+    /** True on /control (Haraan staff), false in the partner console. */
+    public static function onControl(): bool
+    {
+        return Filament::getCurrentPanel()?->getId() === 'control';
+    }
+
+    /** Partner console: owners only. /control: super admins only, like Partners. */
     public static function canAccess(): bool
     {
         $user = auth()->user();
+        if ($user === null) {
+            return false;
+        }
+        if (self::onControl()) {
+            return $user->isSuperAdmin();
+        }
 
         return Filament::getCurrentPanel()?->getId() === 'partner'
-            && $user !== null
             && ! $user->isDeskStaff();
+    }
+
+    public static function getNavigationGroup(): ?string
+    {
+        return self::onControl() ? 'People' : parent::getNavigationGroup();
+    }
+
+    public static function getNavigationLabel(): string
+    {
+        return self::onControl() ? 'Partner staff' : parent::getNavigationLabel();
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return self::onControl() ? 'Partner staff' : parent::getPluralModelLabel();
     }
 
     public static function getEloquentQuery(): Builder
     {
+        if (self::onControl()) {
+            return parent::getEloquentQuery()
+                ->whereNotNull('parent_partner_id')
+                ->with(['parentPartner'])
+                ->withCount(['assignedVenues', 'assignedEvents']);
+        }
+
         return parent::getEloquentQuery()
             ->where('parent_partner_id', auth()->user()?->effectivePartnerId())
             ->withCount(['assignedVenues', 'assignedEvents']);
     }
 
-    /** Is the owner managing this team an event organiser (vs a venue owner)? */
-    private static function ownerIsEventLane(): bool
+    /**
+     * Whose team the form is about: in the partner console the signed-in owner; on
+     * /control the partner picked in "Works for" (create) or the record's owner (edit).
+     */
+    private static function ownerId(?Get $get = null, ?Model $record = null): ?int
     {
-        return auth()->user()?->partner_type === 'event';
+        if (! self::onControl()) {
+            return auth()->user()?->effectivePartnerId();
+        }
+        if ($record instanceof User && $record->parent_partner_id) {
+            return (int) $record->parent_partner_id;
+        }
+        $picked = $get?->__invoke('parent_partner_id');
+
+        return filled($picked) ? (int) $picked : null;
+    }
+
+    /** Is the owner managing this team an event organiser (vs a venue owner)? */
+    private static function ownerIsEventLane(?Get $get = null, ?Model $record = null): bool
+    {
+        if (! self::onControl()) {
+            return auth()->user()?->partner_type === 'event';
+        }
+        if ($record instanceof User) {
+            return strtolower((string) ($record->partner_type ?: $record->parentPartner?->partner_type)) === 'event';
+        }
+        $id = self::ownerId($get);
+
+        return $id !== null && strtolower((string) User::query()->whereKey($id)->value('partner_type')) === 'event';
     }
 
     // The User model has an admin-only policy; bypass it here — access is the
@@ -115,9 +178,15 @@ class PartnerStaffResource extends Resource
         return static::canAccess();
     }
 
+    /** Never on /control — closing the account keeps their shift and cash history. */
     public static function canDelete(Model $record): bool
     {
-        return static::canAccess();
+        return ! self::onControl() && static::canAccess();
+    }
+
+    public static function canDeleteAny(): bool
+    {
+        return ! self::onControl() && static::canAccess();
     }
 
     /** Long, self-documenting labels for the permission checkboxes. */
@@ -132,7 +201,7 @@ class PartnerStaffResource extends Resource
     }
 
     /** Role-preset dropdown options: the named bundles plus a custom escape hatch. */
-    private static function presetOptions(): array
+    public static function presetOptions(): array
     {
         $options = [];
         foreach (User::STAFF_ROLE_PRESETS as $key => $preset) {
@@ -162,6 +231,17 @@ class PartnerStaffResource extends Resource
         return $schema->components([
             Section::make('Member')
                 ->schema([
+                    Select::make('parent_partner_id')
+                        ->label('Works for')
+                        ->visible(fn (): bool => self::onControl())
+                        ->disabled(fn (string $operation): bool => $operation !== 'create')
+                        ->dehydrated(fn (string $operation): bool => $operation === 'create')
+                        ->required(fn (string $operation): bool => self::onControl() && $operation === 'create')
+                        ->options(fn (): array => User::query()->where('role', 'PARTNER')->whereNull('parent_partner_id')
+                            ->orderBy('name')->pluck('name', 'id')->all())
+                        ->searchable()
+                        ->live()
+                        ->columnSpanFull(),
                     TextInput::make('name')
                         ->required()
                         ->maxLength(120),
@@ -170,6 +250,12 @@ class PartnerStaffResource extends Resource
                         ->required()
                         ->maxLength(190)
                         ->unique(table: 'users', column: 'email', ignoreRecord: true),
+                    TextInput::make('phone')
+                        ->label('Phone')
+                        ->tel()
+                        ->maxLength(20)
+                        ->visible(fn (): bool => self::onControl())
+                        ->unique(table: 'users', column: 'phone', ignoreRecord: true),
                 ])
                 ->columns(2),
 
@@ -206,37 +292,42 @@ class PartnerStaffResource extends Resource
                 ]),
 
             Section::make('Assigned to')
-                ->description('Optionally limit this member to specific ' . (self::ownerIsEventLane() ? 'events' : 'venues') . '. Leave empty to allow all of yours.')
+                ->description(fn (Get $get, ?Model $record): string => 'Optionally limit this member to specific '
+                    .(self::ownerIsEventLane($get, $record) ? 'events' : 'venues')
+                    .(self::onControl() ? '. Leave empty to allow all of the partner’s.' : '. Leave empty to allow all of yours.'))
+                ->visible(fn (Get $get, ?Model $record): bool => self::ownerId($get, $record) !== null)
                 ->schema([
                     Select::make('assignedEvents')
                         ->label('Events')
                         ->relationship(
                             'assignedEvents',
                             'title',
-                            modifyQueryUsing: fn (Builder $query): Builder => $query
-                                ->where('partner_id', auth()->user()?->effectivePartnerId()),
+                            modifyQueryUsing: fn (Builder $query, Get $get, ?Model $record): Builder => $query
+                                ->where('partner_id', self::ownerId($get, $record)),
                         )
                         ->multiple()
                         ->preload()
                         ->searchable()
-                        ->visible(fn (): bool => self::ownerIsEventLane())
-                        ->helperText('Leave empty to allow all your events.'),
+                        ->visible(fn (Get $get, ?Model $record): bool => self::ownerIsEventLane($get, $record))
+                        ->helperText(fn (): string => self::onControl() ? 'Leave empty to allow all of the partner’s events.' : 'Leave empty to allow all your events.'),
                     Select::make('assignedVenues')
                         ->label('Venues')
                         ->relationship(
                             'assignedVenues',
                             'name',
-                            modifyQueryUsing: fn (Builder $query): Builder => $query
-                                ->where('partner_id', auth()->user()?->effectivePartnerId()),
+                            modifyQueryUsing: fn (Builder $query, Get $get, ?Model $record): Builder => $query
+                                ->where('partner_id', self::ownerId($get, $record)),
                         )
                         ->multiple()
                         ->preload()
                         ->searchable()
-                        ->visible(fn (): bool => ! self::ownerIsEventLane())
-                        ->helperText('Leave empty to allow all your venues.'),
+                        ->visible(fn (Get $get, ?Model $record): bool => ! self::ownerIsEventLane($get, $record))
+                        ->helperText(fn (): string => self::onControl() ? 'Leave empty to allow all of the partner’s venues.' : 'Leave empty to allow all your venues.'),
                 ]),
 
             Section::make('Sign-in')
+                // On /control an edit never sets a password by hand: use "Send set-password link".
+                ->visible(fn (string $operation): bool => ! (self::onControl() && $operation === 'edit'))
                 ->schema([
                     Toggle::make('send_invite')
                         ->label('Email an invite so they set their own password')
@@ -262,6 +353,10 @@ class PartnerStaffResource extends Resource
 
     public static function table(Table $table): Table
     {
+        if (self::onControl()) {
+            return ControlStaffTable::configure($table);
+        }
+
         return $table
             ->columns([
                 AvatarColumn::make('avatar', fn (User $r): ?string => $r->name, fn (User $r): ?string => $r->avatar),
@@ -351,18 +446,18 @@ class PartnerStaffResource extends Resource
     }
 
     /** How many venues/events (for the owner's lane) this member is limited to; 0 = all. */
-    private static function scopeCount(User $user): int
+    public static function scopeCount(User $user): int
     {
-        return self::ownerIsEventLane()
+        return self::ownerIsEventLane(null, $user)
             ? (int) ($user->assigned_events_count ?? $user->assignedEvents()->count())
             : (int) ($user->assigned_venues_count ?? $user->assignedVenues()->count());
     }
 
     /** Human label for the scope column: "All events" / "2 venues" etc. */
-    private static function scopeLabel(User $user): string
+    public static function scopeLabel(User $user): string
     {
         $n = self::scopeCount($user);
-        $noun = self::ownerIsEventLane() ? 'event' : 'venue';
+        $noun = self::ownerIsEventLane(null, $user) ? 'event' : 'venue';
 
         if ($n === 0) {
             return 'All ' . $noun . 's';
@@ -403,7 +498,7 @@ class PartnerStaffResource extends Resource
     {
         $token = Password::broker()->createToken($user);
         $url = url(route('site.password.reset', ['token' => $token], false)) . '?email=' . urlencode($user->email);
-        $org = $orgName ?? auth()->user()?->name ?? 'Your organiser';
+        $org = $orgName ?? (self::onControl() ? $user->parentPartner?->name : auth()->user()?->name) ?? 'Your organiser';
 
         return app(EmailOtpService::class)->send(
             $user->email,
