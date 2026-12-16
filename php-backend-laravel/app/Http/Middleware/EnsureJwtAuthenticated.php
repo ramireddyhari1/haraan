@@ -56,7 +56,7 @@ final class EnsureJwtAuthenticated
         if (! $user->isAccountActive()) {
             return new JsonResponse([
                 'error' => 'account_suspended',
-                'message' => 'This account has been suspended. Contact support if you think this is a mistake.',
+                'message' => $user->suspensionMessage(),
             ], 403);
         }
 

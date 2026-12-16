@@ -185,3 +185,23 @@ Artisan::command('rewards:backfill-badges {--dry-run}', function (BadgeService $
 
 // Store: refresh Amazon prices (Creators API). No-op until API keys are saved in /control.
 Schedule::command('store:sync-prices')->hourly()->withoutOverlapping();
+
+// Timed suspensions from /control → Users lift themselves when their end date passes.
+// Saving through the model clears the reason/end date; the player can sign in again.
+Artisan::command('users:lift-suspensions', function () {
+    $lifted = 0;
+    User::query()
+        ->where('status', 'SUSPENDED')
+        ->whereNotNull('suspended_until')
+        ->where('suspended_until', '<=', now())
+        ->each(function (User $user) use (&$lifted): void {
+            $reason = $user->suspension_reason;
+            $user->status = 'ACTIVE';
+            $user->save();
+            \App\Models\AdminAction::log('user.suspension_expired', ['reason' => $reason], $user);
+            $lifted++;
+        });
+    $this->info("Lifted {$lifted} suspension(s).");
+})->purpose('Reactivate accounts whose timed suspension has ended');
+
+Schedule::command('users:lift-suspensions')->everyFiveMinutes()->withoutOverlapping();

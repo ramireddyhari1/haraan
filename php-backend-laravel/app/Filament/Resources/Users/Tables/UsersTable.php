@@ -42,7 +42,6 @@ class UsersTable
 
                 TextColumn::make('presence')
                     ->label('Activity')
-                    ->badge()
                     ->state(fn (User $r): string => self::presenceLabel($r->last_seen_at))
                     ->color(fn (User $r): string => self::presenceColor($r->last_seen_at)),
 
@@ -69,15 +68,20 @@ class UsersTable
                         default => 'gray',
                     }),
 
+                // Plain words, red only when the account is blocked — a green "Active" pill on
+                // every row is noise. A timed suspension says when it ends.
                 TextColumn::make('status')
-                    ->label('Status')
-                    ->badge()
-                    ->formatStateUsing(fn (?string $state): string => $state ? ucfirst(strtolower($state)) : '—')
-                    ->color(fn (?string $state): string => match (strtolower((string) $state)) {
-                        'active' => 'success',
-                        'banned', 'suspended', 'blocked' => 'danger',
-                        default => 'gray',
-                    }),
+                    ->label('Account')
+                    ->formatStateUsing(fn (?string $state, User $r): string => match (strtoupper((string) $state)) {
+                        '', 'ACTIVE' => 'Active',
+                        'SUSPENDED' => 'Suspended'.($r->suspended_until ? ' · until '.$r->suspended_until->format('j M') : ''),
+                        'BANNED' => 'Banned',
+                        'DELETED' => $r->merged_into_id ? 'Merged' : 'Erased',
+                        default => ucfirst(strtolower((string) $state)),
+                    })
+                    ->color(fn (?string $state): ?string => in_array(strtoupper((string) $state), ['SUSPENDED', 'BANNED', 'BLOCKED'], true) ? 'danger'
+                        : (strtoupper((string) $state) === 'DELETED' ? 'gray' : null))
+                    ->weight(fn (?string $state): ?string => in_array(strtoupper((string) $state), ['SUSPENDED', 'BANNED'], true) ? 'semibold' : null),
 
                 TextColumn::make('created_at')
                     ->label('Joined')
@@ -130,17 +134,18 @@ class UsersTable
             ])
             ->filters([
                 SelectFilter::make('cohort')
-                    ->label('Cohort')
+                    ->label('Group')
                     ->options([
-                        'vip_spenders'     => 'VIP Spenders (> ₹5,000)',
-                        'frequent_bookers' => 'Frequent Bookers (5+ bookings)',
-                        'gamehub_athletes' => 'Active Athletes (3+ matches / 500+ XP)',
-                        'subscribers'      => 'Paid Pass Subscribers',
-                        'verified'         => 'Verified Blue-Tick Citizens',
-                        'at_risk'          => 'At-Risk / Lapsed (Booked before, inactive >30d)',
-                        'reported'         => 'Reported Players (1+ complaints)',
-                        'flagged_risk'     => 'Flagged Risk (Trust < 70 or suspended)',
-                        'new_signups'      => 'New Signups (Last 7 days)',
+                        'vip_spenders'     => 'Spent ₹5,000 or more',
+                        'frequent_bookers' => '5 or more bookings',
+                        'gamehub_athletes' => 'Regular players (3+ matches or 500+ XP)',
+                        'subscribers'      => 'Members (paid or given)',
+                        'verified'         => 'Blue tick',
+                        'at_risk'          => 'Booked before, gone 30+ days',
+                        'reported'         => 'Reported by other players',
+                        'open_reports'     => 'Open reports about them',
+                        'flagged_risk'     => 'Low trust (under 70) or blocked',
+                        'new_signups'      => 'Joined in the last 7 days',
                     ])
                     ->query(function (Builder $query, array $data): Builder {
                         return match ($data['value'] ?? null) {
@@ -151,6 +156,7 @@ class UsersTable
                             'verified'         => $query->where('is_verified', true),
                             'at_risk'          => $query->where('bookings_count', '>', 0)->where(fn (Builder $sub) => $sub->whereNull('last_seen_at')->orWhere('last_seen_at', '<', now()->subDays(30))),
                             'reported'         => $query->whereHas('receivedPlayerReports'),
+                            'open_reports'     => $query->whereHas('receivedPlayerReports', fn (Builder $sub) => $sub->where('status', 'open')),
                             'flagged_risk'     => $query->where(fn (Builder $sub) => $sub->where('trust_score', '<', 70)->orWhereIn('status', ['SUSPENDED', 'BANNED'])),
                             'new_signups'      => $query->where('created_at', '>=', now()->subDays(7)),
                             default            => $query,
@@ -181,6 +187,7 @@ class UsersTable
                     ->options([
                         'ACTIVE'    => 'Active',
                         'SUSPENDED' => 'Suspended',
+                        'BANNED'    => 'Banned',
                     ])
                     ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null)
                         ? $query->where('status', strtoupper($data['value']))
@@ -268,11 +275,7 @@ class UsersTable
 
     private static function presenceColor(?Carbon $seen): string
     {
-        return match (self::presenceLabel($seen)) {
-            'Online' => 'success',
-            'Today' => 'info',
-            'This week' => 'warning',
-            default => 'gray',
-        };
+        // Only "online" earns a colour; the rest read as plain grey text.
+        return self::presenceLabel($seen) === 'Online' ? 'success' : 'gray';
     }
 }

@@ -125,6 +125,27 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             : 'ACTIVE';
     }
 
+    /**
+     * What a blocked member is told when the app or a sign-in is refused: the reason the
+     * operator gave and, for a timed suspension, when it ends.
+     */
+    public function suspensionMessage(): string
+    {
+        $status = strtoupper(trim((string) $this->status));
+        $msg = $status === 'BANNED'
+            ? 'This account has been banned.'
+            : 'This account has been suspended.';
+
+        if (filled($this->suspension_reason)) {
+            $msg .= ' Reason: '.rtrim((string) $this->suspension_reason, '. ').'.';
+        }
+        if ($status === 'SUSPENDED' && $this->suspended_until !== null && $this->suspended_until->isFuture()) {
+            $msg .= ' It ends on '.$this->suspended_until->copy()->setTimezone(\App\Support\BusinessClock::zone())->format('j M Y, g:i A').'.';
+        }
+
+        return $msg.' Contact support if you think this is a mistake.';
+    }
+
     public function isAccountActive(): bool
     {
         $status = strtoupper(trim((string) $this->status));
@@ -766,6 +787,18 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             // the API controllers revoke explicitly too, which is harmless (the version
             // simply moves twice).
             $suspendedNow = $user->isDirty('status') && ! $user->isAccountActive();
+
+            // A suspension's reason and end date belong to that suspension only: clear them
+            // when the account comes back, and stamp when it started when it goes.
+            if ($user->isDirty('status')) {
+                if ($user->isAccountActive()) {
+                    $user->suspension_reason = null;
+                    $user->suspended_until = null;
+                    $user->suspended_at = null;
+                } elseif ($user->suspended_at === null) {
+                    $user->suspended_at = now();
+                }
+            }
             if ($user->exists && ($user->isDirty('password') || $suspendedNow)) {
                 $user->token_version = (int) ($user->token_version ?? 0) + 1;
             }
@@ -790,6 +823,8 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             'contacts_asked_at' => 'datetime',
             'is_verified'       => 'boolean',
             'verified_at'       => 'datetime',
+            'suspended_at'      => 'datetime',
+            'suspended_until'   => 'datetime',
             'player_avatar_at'  => 'datetime',
             'password'          => 'hashed',
             'date_of_birth'     => 'date',

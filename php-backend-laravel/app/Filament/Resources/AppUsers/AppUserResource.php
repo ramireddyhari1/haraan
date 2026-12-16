@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\AppUsers;
 
 use App\Filament\Concerns\ScopesToOrganization;
+use App\Filament\Resources\AppUsers\Actions\UserActions;
 use App\Filament\Resources\AppUsers\Pages\EditAppUser;
 use App\Filament\Resources\AppUsers\Pages\ListAppUsers;
 use App\Filament\Resources\AppUsers\Pages\ViewAppUser;
@@ -17,7 +18,6 @@ use App\Filament\Resources\AppUsers\RelationManagers\RewardGrantsRelationManager
 use App\Filament\Resources\AppUsers\RelationManagers\SupportThreadsRelationManager;
 use App\Filament\Resources\AppUsers\RelationManagers\UserNotesRelationManager;
 use App\Filament\Resources\AppUsers\Schemas\UserInfolist;
-use App\Filament\Resources\Users\Schemas\UserForm;
 use App\Filament\Resources\Users\Tables\UsersTable;
 use App\Models\User;
 use BackedEnum;
@@ -118,7 +118,7 @@ class AppUserResource extends Resource
 
     public static function form(Schema $schema): Schema
     {
-        return UserForm::configure($schema);
+        return \App\Filament\Resources\AppUsers\Schemas\AppUserForm::configure($schema);
     }
 
     public static function infolist(Schema $schema): Schema
@@ -128,7 +128,36 @@ class AppUserResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return UsersTable::configure($table);
+        // The shared people table, with the app-user controls on top: a ⋯ menu on each row
+        // and a bulk bar when rows are ticked. Staff keep the plain table.
+        $table = UsersTable::configure($table);
+        // Every row here is an app user, so a "User" role pill on each one says nothing.
+        $table->getColumn('role')?->hidden();
+
+        return $table
+            ->recordActions([
+                \Filament\Actions\ViewAction::make()->label('Open')->color('gray'),
+                \Filament\Actions\ActionGroup::make([
+                    \Filament\Actions\ActionGroup::make([
+                        UserActions::message(),
+                        UserActions::whatsapp(),
+                    ])->dropdown(false),
+                    \Filament\Actions\ActionGroup::make([
+                        UserActions::toggleVerified(),
+                        UserActions::adjustXp(),
+                        UserActions::limitFeed(),
+                    ])->dropdown(false),
+                    \Filament\Actions\ActionGroup::make([
+                        UserActions::signOut(),
+                        UserActions::suspend(),
+                        UserActions::reactivate(),
+                        \Filament\Actions\EditAction::make()->label('Edit details'),
+                    ])->dropdown(false),
+                ])->tooltip('More')->color('gray'),
+            ])
+            ->toolbarActions([
+                \Filament\Actions\BulkActionGroup::make(UserActions::bulk())->label('With selected'),
+            ]);
     }
 
     public static function getRelations(): array

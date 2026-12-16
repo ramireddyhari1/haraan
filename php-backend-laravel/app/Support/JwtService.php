@@ -25,7 +25,7 @@ final class JwtService
         // in each of the six login controllers means a seventh cannot forget it — the same
         // reason the `tv` claim lives here.
         if (! $user->isAccountActive()) {
-            throw new \App\Exceptions\AccountSuspendedException();
+            throw new \App\Exceptions\AccountSuspendedException($user->suspensionMessage());
         }
 
         // A sign-in from the member app is a device: it takes (or queues for) one of the plan's

@@ -142,7 +142,7 @@ class UserForm
      *
      * @return array<string, string>
      */
-    private static function roleOptions(?\App\Models\User $record = null): array
+    public static function roleOptions(?\App\Models\User $record = null): array
     {
         // Roles with no console access — safe for any staff manager to assign.
         $roles = [
@@ -181,7 +181,7 @@ class UserForm
      * alongside the disable, so the field is not merely greyed out in the browser — the
      * value never reaches the save.
      */
-    private static function roleIsLocked(?\App\Models\User $record): bool
+    public static function roleIsLocked(?\App\Models\User $record): bool
     {
         if (auth()->user()?->isSuperAdmin() ?? false) {
             return false;

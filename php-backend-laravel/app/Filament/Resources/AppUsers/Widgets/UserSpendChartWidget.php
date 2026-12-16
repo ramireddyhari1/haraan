@@ -20,7 +20,8 @@ class UserSpendChartWidget extends ChartWidget
 
     protected ?string $heading = 'Spend history';
 
-    protected ?string $description = 'Paid booking spend (₹) per month, trailing 12 months';
+    protected ?string $description = 'Paid bookings, ₹ per month, last 12 months';
+
 
     protected int | string | array $columnSpan = 'full';
 
@@ -63,10 +64,9 @@ class UserSpendChartWidget extends ChartWidget
                     [
                         'label' => 'Spend (₹)',
                         'data' => $spend,
-                        'borderColor' => '#4f46e5',
-                        'backgroundColor' => 'rgba(79, 70, 229, 0.12)',
-                        'fill' => true,
-                        'tension' => 0.35,
+                        'backgroundColor' => '#2563EB',
+                        'borderRadius' => 3,
+                        'maxBarThickness' => 28,
                     ],
                 ],
                 'labels' => $labels,
@@ -76,7 +76,7 @@ class UserSpendChartWidget extends ChartWidget
 
     protected function getType(): string
     {
-        return 'line';
+        return 'bar';
     }
 
     protected function getOptions(): array

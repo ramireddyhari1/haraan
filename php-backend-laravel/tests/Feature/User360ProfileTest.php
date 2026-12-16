@@ -409,7 +409,7 @@ class User360ProfileTest extends TestCase
 
         // 1. Suspend account
         Livewire::test(ViewAppUser::class, ['record' => $customer->getRouteKey()])
-            ->callAction('toggleStatus')
+            ->callAction('suspend', ['length' => '7', 'reason' => 'Test'])
             ->assertHasNoActionErrors();
 
         $customer->refresh();
@@ -425,7 +425,7 @@ class User360ProfileTest extends TestCase
 
         // 2. Reactivate account
         Livewire::test(ViewAppUser::class, ['record' => $customer->getRouteKey()])
-            ->callAction('toggleStatus')
+            ->callAction('reactivate')
             ->assertHasNoActionErrors();
 
         $customer->refresh();
@@ -448,7 +448,7 @@ class User360ProfileTest extends TestCase
 
         // 1. Grant verification
         Livewire::test(ViewAppUser::class, ['record' => $customer->getRouteKey()])
-            ->callAction('toggleVerification')
+            ->callAction('toggleVerified')
             ->assertHasNoActionErrors();
 
         $customer->refresh();
@@ -464,7 +464,7 @@ class User360ProfileTest extends TestCase
 
         // 2. Remove verification
         Livewire::test(ViewAppUser::class, ['record' => $customer->getRouteKey()])
-            ->callAction('toggleVerification')
+            ->callAction('toggleVerified')
             ->assertHasNoActionErrors();
 
         $customer->refresh();
@@ -488,7 +488,7 @@ class User360ProfileTest extends TestCase
         $customer->forceFill(['token_version' => 3])->save();
 
         Livewire::test(ViewAppUser::class, ['record' => $customer->getRouteKey()])
-            ->callAction('revokeSessions')
+            ->callAction('signOutEverywhere')
             ->assertHasNoActionErrors();
 
         $customer->refresh();

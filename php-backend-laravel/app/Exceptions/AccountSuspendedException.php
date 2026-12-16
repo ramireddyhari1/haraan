@@ -20,7 +20,7 @@ use Illuminate\Http\Request;
  */
 final class AccountSuspendedException extends \RuntimeException
 {
-    public function __construct(string $message = 'This account has been suspended.')
+    public function __construct(string $message = 'This account has been suspended. Contact support if you think this is a mistake.')
     {
         parent::__construct($message);
     }
@@ -30,7 +30,8 @@ final class AccountSuspendedException extends \RuntimeException
     {
         return new JsonResponse([
             'error' => 'account_suspended',
-            'message' => 'This account has been suspended. Contact support if you think this is a mistake.',
+            // The operator's reason and end date, from User::suspensionMessage().
+            'message' => $this->getMessage(),
         ], 403);
     }
 }

@@ -142,6 +142,11 @@ final class PlayerXpLedgerService
         $rankedXp = (int) MatchXpLedger::where('player_id', $playerId)->where('is_ranked', true)->sum('xp');
         $casualXp = (int) MatchXpLedger::where('player_id', $playerId)->where('is_ranked', false)->sum('xp');
 
+        // Hand corrections from /control → Users → Adjust XP. Added here, not written to
+        // the totals directly, so the next settled match doesn't undo them. Never below 0.
+        $rankedXp = max(0, $rankedXp + \App\Models\XpAdjustment::totalFor($playerId, 'ranked'));
+        $casualXp = max(0, $casualXp + \App\Models\XpAdjustment::totalFor($playerId, 'casual'));
+
         // Trust recovery: +N per ranked match, capped. Penalties (disputes etc.)
         // will subtract here once that subsystem exists (Sprint 5).
         $rankedMatches = MatchXpLedger::where('player_id', $playerId)->where('is_ranked', true)->count();
