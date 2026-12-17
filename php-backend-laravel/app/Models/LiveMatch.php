@@ -77,6 +77,7 @@ class LiveMatch extends Model
         'scheduled_at' => 'datetime',
         // When the match finished, by whichever path ended it. The single "is it over" fact.
         'completed_at' => 'datetime',
+        'hidden_at' => 'datetime',
         // "Looking for players" — open-to-join discovery + how many more are wanted.
         'open_to_join' => 'boolean',
         'slots_needed' => 'integer',
@@ -86,6 +87,27 @@ class LiveMatch extends Model
     public function organization(): BelongsTo
     {
         return $this->belongsTo(OrganizationUnit::class, 'organization_id');
+    }
+
+    public function hiddenBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'hidden_by');
+    }
+
+    public function joinRequests(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(MatchJoinRequest::class, 'match_id');
+    }
+
+    public function xpRows(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(MatchXpLedger::class, 'match_id');
+    }
+
+    /** Left unfinished and closed (by its creator, the stale sweep, or Haraan). */
+    public function isAbandoned(): bool
+    {
+        return $this->completed_at === null && strtolower(trim((string) $this->status)) === 'abandoned';
     }
 
     /** The user who created/hosted this match. */
@@ -114,7 +136,8 @@ class LiveMatch extends Model
     {
         // Private matches never surface in any feed — they are reachable only by
         // join code or direct detail lookup (see isVisibleTo / scopeByJoinCode).
-        $query->where('is_private', false);
+        // Hidden by Haraan (/control → Matches → Hide) leaves every public list too.
+        $query->where('is_private', false)->whereNull('hidden_at');
 
         if ($scope === 'featured') {
             return $query->where('visibility', self::VIS_FEATURED);
@@ -239,7 +262,8 @@ class LiveMatch extends Model
         }
         // Private matches: only the creator or an added squad member may reach them
         // by id. Everyone else must use the join code (handled outside this check).
-        if ($this->is_private) {
+        // A match Haraan hid is the same: only the people in it still see it.
+        if ($this->is_private || $this->hidden_at !== null) {
             return $viewer !== null
                 && ((int) $this->user_id === (int) $viewer->id || $this->hasSquadMember($viewer));
         }

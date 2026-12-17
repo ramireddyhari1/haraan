@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Filament\Resources\Bookings\Widgets\BookingsExecutiveHeroWidget;
-use App\Filament\Resources\LiveMatches\Widgets\MatchesExecutiveHeroWidget;
 use App\Filament\Resources\Shifts\Widgets\ShiftSessionsExecutiveHeroWidget;
 use App\Filament\Resources\VenueBlocks\Widgets\VenueBlocksExecutiveHeroWidget;
 use App\Filament\Resources\VenueBookings\Widgets\VenueBookingsExecutiveHeroWidget;
@@ -39,7 +38,6 @@ class ListSummaryWidgetsTest extends TestCase
         BookingsExecutiveHeroWidget::class,
         VenueBookingsExecutiveHeroWidget::class,
         VenuesExecutiveHeroWidget::class,
-        MatchesExecutiveHeroWidget::class,
         ShiftSessionsExecutiveHeroWidget::class,
         VenueBlocksExecutiveHeroWidget::class,
         WaitlistExecutiveHeroWidget::class,
@@ -94,7 +92,6 @@ class ListSummaryWidgetsTest extends TestCase
             }
         }
 
-        Livewire::test(MatchesExecutiveHeroWidget::class)->assertSee('Nothing is live right now.');
         Livewire::test(ShiftSessionsExecutiveHeroWidget::class)->assertSee('No drawer is open right now.');
         Livewire::test(WaitlistExecutiveHeroWidget::class)->assertSee('Nobody is waiting for a slot.');
     }
@@ -129,19 +126,6 @@ class ListSummaryWidgetsTest extends TestCase
         $this->assertSame('2', $s['stats'][2]['value']);
         $this->assertSame('Sportz Arena', $s['list']['rows'][0]['primary']);
         $this->assertSame('2 slots booked', $s['list']['rows'][0]['trailing']);
-    }
-
-    public function test_matches_list_the_ones_actually_live(): void
-    {
-        LiveMatch::create(['home' => 'RCB', 'away' => 'CSK', 'status' => 'Live', 'sport' => 'cricket', 'score_text' => '74/3']);
-        LiveMatch::create(['home' => 'A', 'away' => 'B', 'status' => 'Scheduled', 'sport' => 'football']);
-
-        $s = (new MatchesExecutiveHeroWidget)->getSummary();
-
-        $this->assertSame('1', $s['stats'][0]['value']);
-        $this->assertSame('1', $s['stats'][1]['value']);
-        $this->assertCount(1, $s['list']['rows']);
-        $this->assertSame('74/3', $s['list']['rows'][0]['trailing']);
     }
 
     public function test_shifts_show_the_drawer_and_who_is_on_duty(): void

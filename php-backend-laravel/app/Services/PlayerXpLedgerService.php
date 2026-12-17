@@ -39,6 +39,12 @@ final class PlayerXpLedgerService
             return;
         }
 
+        // XP removed by Haraan (/control → Matches → Remove XP) stays removed, whatever
+        // re-settles the match later (venue verify, expiry, a rules re-rank).
+        if ($match->verification_status === 'voided') {
+            return;
+        }
+
         // Only registered players (id present) earn XP. Guests are ignored.
         $homeIds = self::registeredIds($match->home_squad ?? []);
         $awayIds = self::registeredIds($match->away_squad ?? []);

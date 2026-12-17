@@ -218,51 +218,13 @@ final class MatchJoinController extends Controller
         }
 
         if ($data['action'] === 'decline') {
-            $req->update(['status' => MatchJoinRequest::DECLINED, 'responded_at' => now()]);
-            $this->notifyUser(
-                (int) $req->requester_id,
-                'Join request update',
-                "Your request to join {$match->home} vs {$match->away} wasn't accepted this time.",
-            );
+            \App\Services\MatchJoinDecision::decline($req, $match);
+
             return response()->json(['message' => 'Declined', 'data' => $req]);
         }
 
         // Accept: slot the player into a squad and consume a slot.
-        DB::transaction(function () use ($req, $match, $data): void {
-            $home = is_array($match->home_squad) ? $match->home_squad : [];
-            $away = is_array($match->away_squad) ? $match->away_squad : [];
-            // Default to the side with fewer players so teams stay balanced.
-            $side = $data['side'] ?? (count($home) <= count($away) ? 'home' : 'away');
-
-            $u = $req->requester;
-            $entry = ['id' => $u->player_id ?: (string) $u->id, 'name' => $u->name ?: 'Player'];
-            if ($side === 'home') {
-                $home[] = $entry;
-                $match->home_squad = $home;
-            } else {
-                $away[] = $entry;
-                $match->away_squad = $away;
-            }
-            $match->slots_needed = max(0, (int) $match->slots_needed - 1);
-            if ($match->slots_needed === 0) {
-                $match->open_to_join = false; // full — stop showing it in discovery
-            }
-            $match->save();
-
-            $req->update([
-                'status'       => MatchJoinRequest::ACCEPTED,
-                'side'         => $side,
-                'responded_at' => now(),
-            ]);
-        });
-
-        MatchUpdated::dispatch($match->id);
-        // Push + bell: tell the player they're in.
-        $this->notifyUser(
-            (int) $req->requester_id,
-            "You're in! 🎉",
-            "Your request to join {$match->home} vs {$match->away} was accepted.",
-        );
+        \App\Services\MatchJoinDecision::accept($req, $match, $data['side'] ?? null);
 
         return response()->json(['message' => 'Accepted', 'data' => $req->fresh()]);
     }
