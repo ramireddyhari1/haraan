@@ -181,6 +181,12 @@ private fun CricketInsightsBoard(
         item(key = "progress") {
             Locked(lock) { Column(Modifier.arrive("progress-$matchId")) { InsightShell { MatchProgressSection(matchId, data.innings, state) } } }
         }
+        // The innings in blocks of overs: runs as bars, wickets where they fell.
+        if (data.innings.any { it.progress.isNotEmpty() }) {
+            item(key = "blocks") {
+                Locked(lock) { Column(Modifier.arrive("blocks-$matchId")) { InsightShell { InningsProgressionSection(matchId, data.innings, state) } } }
+            }
+        }
         if (data.innings.any { it.partnerships.isNotEmpty() }) {
             item(key = "stands") {
                 Locked(lock) { Column(Modifier.arrive("stands-$matchId")) { InsightShell { PartnershipsSection(matchId, data.innings, state) } } }
