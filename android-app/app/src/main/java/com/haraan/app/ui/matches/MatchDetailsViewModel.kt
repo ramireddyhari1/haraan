@@ -252,6 +252,7 @@ class MatchDetailsViewModel : ViewModel() {
             bowlerStats = MatchStatsMapper.parseBowlerStats(o.optString("bowlerStats")),
             thisOver = stringList(o.optJSONArray("thisOver")),
             ballInPlay = o.optBoolean("ballInPlay", false),
+            ballMoment = o.optString("ballMoment").takeIf { it.isNotBlank() && it != "null" },
             recentOvers = recentOvers(o.optJSONArray("recentOvers")),
             overLog = overLog(o.optJSONArray("overLog")),
             partnership = o.optJSONObject("partnership")?.let { Partnership(it.optInt("runs"), it.optInt("balls")) },

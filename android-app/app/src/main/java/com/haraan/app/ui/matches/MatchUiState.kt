@@ -355,6 +355,8 @@ data class MatchUiState(
     val thisOver: List<String> = emptyList(),
     /** The scorer tapped BALL and the result isn't in yet — the bowler is running in. */
     val ballInPlay: Boolean = false,
+    /** What the scorer says is happening to the ball in play: "air", "dropped"… or null. */
+    val ballMoment: String? = null,
     val recentOvers: List<RecentOver> = emptyList(),
     /** Every over of the current innings, newest first (server `overLog`). */
     val overLog: List<OverLogEntry> = emptyList(),

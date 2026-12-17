@@ -940,6 +940,20 @@ final class MatchesController extends Controller
         // BALL on the scorer's keypad: the bowler is running in. Not a delivery — nothing
         // is logged or scored — so it returns before the action log is touched. Viewers
         // refetch on the nudge and play the delivery animation until the result lands.
+        // A moment on the ball in play — in the air, catch dropped, misfield… — for viewers.
+        // Like BALL it is a live caption, not a ball: nothing is logged.
+        if ($type === 'moment') {
+            $moment = (string) $request->input('moment');
+            if (! in_array($moment, BallInPlay::MOMENTS, true)) {
+                return response()->json(['error' => 'Unknown moment.'], 422);
+            }
+            if (! BallInPlay::mark($match->id, $moment)) {
+                return response()->json(['error' => 'No ball is in play.'], 422);
+            }
+            MatchUpdated::dispatch($match->id);
+
+            return response()->json(['message' => 'ok', 'moment' => $moment]);
+        }
         if ($type === 'delivery' || $type === 'delivery_cancel') {
             $type === 'delivery'
                 ? BallInPlay::start($match->id)

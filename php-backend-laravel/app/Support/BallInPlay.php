@@ -62,6 +62,34 @@ final class BallInPlay
         Cache::forget(self::key($matchId, 'in_play'));
     }
 
+    /**
+     * What is happening to the ball right now, called by the scorer while it is in play —
+     * the build-up a viewer reads before the result, like a TV caption.
+     */
+    public const MOMENTS = ['air', 'dropped', 'misfield', 'overthrow', 'beaten', 'runout_missed'];
+
+    /** Puts a moment on the ball in play. False when no ball is in play. */
+    public static function mark(int|string $matchId, string $moment): bool
+    {
+        $current = Cache::get(self::key($matchId, 'in_play'));
+        if (! is_array($current)) {
+            return false;
+        }
+        $current['moment'] = $moment;
+        Cache::put(self::key($matchId, 'in_play'), $current, self::TTL_SECONDS);
+
+        return true;
+    }
+
+    /** The moment on the ball in play, or null. */
+    public static function moment(int|string $matchId): ?string
+    {
+        $current = Cache::get(self::key($matchId, 'in_play'));
+        $moment = is_array($current) ? ($current['moment'] ?? null) : null;
+
+        return is_string($moment) && in_array($moment, self::MOMENTS, true) ? $moment : null;
+    }
+
     /** When the current ball began, or null when no ball is in play. */
     public static function since(int|string $matchId): ?Carbon
     {

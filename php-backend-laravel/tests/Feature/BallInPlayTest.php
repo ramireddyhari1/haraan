@@ -66,6 +66,25 @@ final class BallInPlayTest extends TestCase
         self::assertSame('0.1', (string) $m->fresh()->overs, 'one ball bowled, not two');
     }
 
+    public function test_a_moment_rides_on_the_ball_in_play_and_ends_with_it(): void
+    {
+        [$m, $act] = $this->liveMatch();
+        $act(['type' => 'start', 'innings' => 1, 'batting_team' => 1, 'striker_id' => 'Asha', 'non_striker_id' => 'Arun', 'bowler_id' => 'Bala'])->assertSuccessful();
+        $logged = DB::table('match_actions')->where('match_id', $m->id)->count();
+
+        $act(['type' => 'moment', 'moment' => 'air'])->assertStatus(422);
+        $act(['type' => 'delivery'])->assertOk();
+        $act(['type' => 'moment', 'moment' => 'nonsense'])->assertStatus(422);
+        $act(['type' => 'moment', 'moment' => 'air'])->assertOk();
+        $this->getJson("/api/live-matches/{$m->id}")->assertJsonPath('ballMoment', 'air');
+        $act(['type' => 'moment', 'moment' => 'dropped'])->assertOk();
+        $this->getJson("/api/live-matches/{$m->id}/pulse")->assertJsonPath('ballMoment', 'dropped');
+        self::assertSame($logged, DB::table('match_actions')->where('match_id', $m->id)->count(), 'a moment is not a ball');
+
+        $act(['type' => 'runs', 'value' => 1])->assertSuccessful();
+        $this->getJson("/api/live-matches/{$m->id}")->assertJsonPath('ballMoment', null);
+    }
+
     public function test_undo_after_ball_removes_the_last_real_delivery_not_the_signal(): void
     {
         [$m, $act] = $this->liveMatch();

@@ -500,9 +500,11 @@ private fun HeroLastBall(state: MatchUiState) {
         modifier = Modifier.padding(horizontal = 6.dp)
     ) {
         val inPlay = state.ballInPlay && state.isLive
+        val moment = if (inPlay) BallMoment.of(state.ballMoment) else null
         if (inPlay) {
             Text(
-                "BOWLING", color = HeroInk,
+                if (moment == BallMoment.AIR) "IN THE AIR" else if (moment != null) "LIVE" else "BOWLING",
+                color = moment?.color ?: HeroInk,
                 fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp
             )
             Spacer(Modifier.height(8.dp))
@@ -526,7 +528,12 @@ private fun HeroLastBall(state: MatchUiState) {
             if (inPlay) {
                 // The scorer tapped BALL: the bowler is running in. Loops until the result
                 // lands, then the slot hands back to the last-ball glyph and its burst.
-                DeliveryInPlay(Modifier.size(width = 80.dp, height = 76.dp))
+                when {
+                    moment == null -> DeliveryInPlay(Modifier.size(width = 80.dp, height = 76.dp))
+                    // Up in the air: the same ball, hanging high and slow — everyone waits.
+                    moment == BallMoment.AIR -> DeliveryInPlay(Modifier.size(width = 80.dp, height = 76.dp), high = true)
+                    else -> MomentCaption(moment, Modifier.size(width = 92.dp, height = 76.dp))
+                }
             } else {
                 // The umpire gives the signal for the last ball; the caption under him
                 // names it, or reads the runs when there is no signal to give.
@@ -578,6 +585,37 @@ private fun HeroLastBall(state: MatchUiState) {
 }
 
 /**
+ * A moment on the ball in play — CATCH DROPPED, MISFIELD… — as the scorer calls it. The
+ * words land with a small thump and then breathe, so a viewer glancing back sees it is
+ * still happening; the result replaces it the moment it is scored.
+ */
+@Composable
+private fun MomentCaption(moment: BallMoment, modifier: Modifier = Modifier) {
+    val pop = remember(moment) { Animatable(0.6f) }
+    LaunchedEffect(moment) { pop.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 500f)) }
+    val loop = rememberInfiniteTransition(label = "moment")
+    val breathe by loop.animateFloat(
+        initialValue = 1f, targetValue = 0.55f,
+        animationSpec = infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "breathe"
+    )
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Text(
+            moment.caption.replace(" ", "\n"),
+            color = moment.color,
+            fontSize = 17.sp, lineHeight = 18.sp,
+            fontFamily = com.haraan.app.theme.ArchivoDisplay,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            maxLines = 2,
+            modifier = Modifier.graphicsLayer {
+                scaleX = pop.value; scaleY = pop.value
+                alpha = breathe
+            },
+        )
+    }
+}
+
+/**
  * The ball is in play: one cricket ball bouncing on the spot, like a chat "typing…" dot.
  *
  * It replaced a little pitch strip with a ball flying down it, which at 84dp read as a
@@ -587,17 +625,19 @@ private fun HeroLastBall(state: MatchUiState) {
  * to show where it went.
  */
 @Composable
-private fun DeliveryInPlay(modifier: Modifier = Modifier) {
+private fun DeliveryInPlay(modifier: Modifier = Modifier, high: Boolean = false) {
     val loop = rememberInfiniteTransition(label = "delivery")
+    // In the air it goes higher and hangs: a skier everyone is watching come down.
+    val period = if (high) 1500 else 760
     val t by loop.animateFloat(
         initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(760, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(period, easing = LinearEasing), RepeatMode.Restart),
         label = "t"
     )
     // The seam turns a half-turn per bounce, so the ball is visibly a ball and not a dot.
     val spin by loop.animateFloat(
         initialValue = 0f, targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(760 * 2, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(period * 2, easing = LinearEasing), RepeatMode.Restart),
         label = "spin"
     )
     val leather = Color(0xFFB71C1C)
@@ -609,9 +649,9 @@ private fun DeliveryInPlay(modifier: Modifier = Modifier) {
         val w = size.width
         val h = size.height
         val cx = w / 2f
-        val r = minOf(w, h) * 0.20f
+        val r = minOf(w, h) * (if (high) 0.16f else 0.20f)
         val groundY = h * 0.90f
-        val rise = h * 0.46f
+        val rise = h * (if (high) 0.66f else 0.46f)
 
         // Height 0..1: a parabola in time is exactly how a thrown ball moves.
         val height = 4f * t * (1f - t)
@@ -908,7 +948,8 @@ private fun ScoringRibbon(modifier: Modifier = Modifier, state: MatchUiState, ba
     // The ribbon shows the boundary/wicket word while the MOST RECENT ball is a 4/6/W,
     // and reverts to the calm grey "HARAAN LIVE" on the next (non-boundary) ball.
     val (word, argb) = if (state.ballInPlay && state.isLive) {
-        "BALL  IN  PLAY" to android.graphics.Color.rgb(37, 99, 235)
+        BallMoment.of(state.ballMoment)?.let { it.caption.replace(" ", "  ") to it.color.toArgb() }
+            ?: ("BALL  IN  PLAY" to android.graphics.Color.rgb(37, 99, 235))
     } else when (state.thisOver.lastOrNull()) {
         "6" -> "SIX" to android.graphics.Color.rgb(22, 163, 74)
         "4" -> "FOUR" to android.graphics.Color.rgb(37, 99, 235)

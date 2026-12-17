@@ -248,6 +248,9 @@ class LiveMatchController extends Controller
             'live' => strtolower((string) $match->status) === 'live',
             'ballInPlay' => strtolower((string) $match->status) === 'live'
                 && \App\Support\BallInPlay::since($match->id) !== null,
+            // What the scorer says is happening to it: in the air, catch dropped…
+            'ballMoment' => strtolower((string) $match->status) === 'live'
+                ? \App\Support\BallInPlay::moment($match->id) : null,
             'v' => self::scoreVersion($match),
             // Someone is calling the match live: the page shows (or drops) its speaker.
             'commentary' => app(\App\Services\MatchCommentary::class)->publicState($match)['onAir'],
@@ -836,6 +839,9 @@ class LiveMatchController extends Controller
             // delivery animation. Only while live — a finished match has no next ball.
             'ballInPlay' => strtolower((string) $match->status) === 'live'
                 && \App\Support\BallInPlay::since($match->id) !== null,
+            // What the scorer says is happening to it: in the air, catch dropped…
+            'ballMoment' => strtolower((string) $match->status) === 'live'
+                ? \App\Support\BallInPlay::moment($match->id) : null,
             'recentOvers' => $recentOvers,
             // Every over of the current innings, newest first, with who bowled it, who
             // faced it and the score when it ended — the app's "Recent overs" list.

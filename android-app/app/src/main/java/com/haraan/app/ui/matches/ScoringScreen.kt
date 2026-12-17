@@ -479,6 +479,15 @@ fun ScoringScreen(
                 }
             }
         },
+        onMoment = { moment ->
+            // A live caption, like BALL: best-effort, never queued, never retried. A late
+            // "catch dropped" after the result would be a caption on the wrong ball.
+            scope.launch {
+                val token = scoringToken() ?: return@launch
+                if (ScoreQueue.pendingFor(matchId).actions > 0 || !ScoreQueue.online.value) return@launch
+                repo.sendScoreAction(token, matchId, JSONObject().put("type", "moment").put("moment", moment))
+            }
+        },
         onStartSecondInnings = { strikerName, nonStrikerName, bowlerName ->
             scope.launch {
                 val token = scoringToken() ?: return@launch
@@ -771,6 +780,8 @@ private fun ScorerLoaded(
     onSwapStrike: () -> Unit = {},
     /** BALL tapped (cancel = false) or the ball in play called off (cancel = true). */
     onDelivery: (after: ScorerState, cancel: Boolean) -> Unit = { _, _ -> },
+    /** A moment on the ball in play for viewers: "air", "dropped", "misfield"… */
+    onMoment: (String) -> Unit = {},
     /**
      * The scorer ends the match before it finished itself: "home"/"away"/"tie"/"no_result".
      * [done] reports whether the server took it.
@@ -1702,6 +1713,10 @@ private fun ScorerLoaded(
                         BallInPlayStrip(
                             bowler = creaseName(state.bowler.name),
                             striker = creaseName(state.striker.name),
+                            // Box cricket is played in a net: no catches in the deep, no
+                            // overthrows to the rope — the strip stays as it was.
+                            moments = !(state.boxGround || seed.boxGround),
+                            onMoment = onMoment,
                             onCancel = {
                                 // Dead ball, aborted run-up: nothing was bowled. Viewers'
                                 // animation stops and the scorer is back at BALL.
@@ -2059,7 +2074,13 @@ private fun SideKey(
  * means the scorer forgot to enter it, and viewers are staring at a looping delivery.
  */
 @Composable
-private fun BallInPlayStrip(bowler: String, striker: String, onCancel: () -> Unit) {
+private fun BallInPlayStrip(
+    bowler: String,
+    striker: String,
+    onCancel: () -> Unit,
+    moments: Boolean = false,
+    onMoment: (String) -> Unit = {},
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "inPlay")
@@ -2081,10 +2102,12 @@ private fun BallInPlayStrip(bowler: String, striker: String, onCancel: () -> Uni
     val bg by animateColorAsState(
         if (stale) Color(0xFFFFF7ED) else ScTeal.copy(alpha = 0.07f), label = "inPlayBg"
     )
+    // The moment last sent for this ball. The strip lives for one ball, so it starts empty.
+    var sent by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxWidth().background(bg)) {
     Row(
         Modifier
             .fillMaxWidth()
-            .background(bg)
             .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -2139,6 +2162,52 @@ private fun BallInPlayStrip(bowler: String, striker: String, onCancel: () -> Uni
                 }
                 .padding(horizontal = 12.dp, vertical = 8.dp)
         )
+    }
+    if (moments) {
+        // What is happening to the ball, told to viewers as it happens — the result still
+        // comes from the keypad below. One tap; a second moment replaces the first.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(start = 14.dp, end = 14.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            BallMoment.entries.forEach { m ->
+                val on = sent == m.key
+                Text(
+                    m.label,
+                    color = if (on) Color.White else m.color,
+                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (on) m.color else Color.White)
+                        .border(1.dp, m.color.copy(alpha = if (on) 1f else 0.45f), RoundedCornerShape(50))
+                        .clickable {
+                            if (sent == m.key) return@clickable
+                            scope.launch { cricketThud(context, Thud.TICK) }
+                            sent = m.key
+                            onMoment(m.key)
+                        }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                )
+            }
+        }
+    }
+    }
+}
+
+/** A moment on the ball in play, as the scorer names it and viewers see it. */
+internal enum class BallMoment(val key: String, val label: String, val caption: String, val color: Color) {
+    AIR("air", "In the air", "BALL IN AIR", Color(0xFF2563EB)),
+    DROPPED("dropped", "Catch dropped", "CATCH DROPPED", Color(0xFFDC2626)),
+    MISFIELD("misfield", "Misfield", "MISFIELD", Color(0xFFD97706)),
+    OVERTHROW("overthrow", "Overthrow", "OVERTHROW", Color(0xFFD97706)),
+    BEATEN("beaten", "Beaten", "BEATEN", Color(0xFF475569)),
+    RUNOUT_MISSED("runout_missed", "Run-out missed", "RUN-OUT MISSED", Color(0xFFDC2626));
+
+    companion object {
+        fun of(key: String?): BallMoment? = entries.firstOrNull { it.key == key }
     }
 }
 
