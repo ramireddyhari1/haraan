@@ -64,6 +64,8 @@ fun MatchDetailsScreen(
     var openPlayer by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<com.haraan.app.data.SquadMember?>(null) }
     // "Gallery" in the ⋮ menu: the camera clips recorded for this match.
     var showClips by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    // "Go live on YouTube" (the scorer): connect a channel, then open the streaming camera.
+    var showGoLive by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
 
     // Fetch real match data: by share code (private) when present, else by id.
     LaunchedEffect(matchId, joinCode) {
@@ -153,7 +155,19 @@ fun MatchDetailsScreen(
     // Compact "premium" content scale: shrink every dp + sp uniformly so the screen
     // doesn't feel oversized on compact / lower-density devices. Dial via the factor.
     val baseDensity = LocalDensity.current
+    // YouTube Live for every sport's screen: the live video, and Go live for the scorer.
+    val streamData = (uiState as? MatchScreenState.Success)?.data
+    val streamSlot = streamData?.let { d ->
+        com.haraan.app.stream.MatchStreamSlot(
+            videoId = d.youtubeVideoId,
+            channel = d.youtubeChannel,
+            goLive = if (matchId.isNotBlank() && d.canScore &&
+                (d.isLive || com.haraan.app.stream.LiveStreamEngine.isStreaming(matchId))
+            ) ({ showGoLive = true }) else null,
+        )
+    }
     CompositionLocalProvider(
+        com.haraan.app.stream.LocalMatchStream provides streamSlot,
         LocalMatchAds provides MatchAds(liveAds, matchId),
         LocalDensity provides Density(baseDensity.density * 0.90f, baseDensity.fontScale),
         // Brand typeface for every bare Text in the header + all four tabs (they only set
@@ -317,6 +331,7 @@ fun MatchDetailsScreen(
                                     viewModel.refresh(id = matchId, code = joinCode, token = com.haraan.app.data.TokenStore.getToken(loadContext))
                                     android.widget.Toast.makeText(loadContext, "Refreshing…", android.widget.Toast.LENGTH_SHORT).show()
                                 })
+                                streamSlot?.goLive?.let { add("Go live on YouTube" to it) }
                                 if (matchId.isNotBlank()) add("Gallery" to { showClips = true })
                                 d.tournament?.let { (tid, _) -> add("Go to tournament" to { onOpenTournament(tid) }) }
                                 // A private match (opened by code) has no public page to send.
@@ -348,6 +363,11 @@ fun MatchDetailsScreen(
                                 )
                             },
                         )
+                    }
+
+                    // The scorer's YouTube live video, between the score and the tabs.
+                    if (state.data.youtubeVideoId.isNotBlank()) {
+                        item(key = "youtube-live") { com.haraan.app.stream.MatchStreamPlayer() }
                     }
 
                     stickyHeader {
@@ -459,6 +479,16 @@ fun MatchDetailsScreen(
                 }
             },
             modifier = Modifier.fillMaxSize(),
+        )
+    }
+
+    if (showGoLive) {
+        val d = (uiState as? MatchScreenState.Success)?.data
+        com.haraan.app.stream.GoLiveSheet(
+            matchId = matchId,
+            matchTitle = d?.let { "${it.team1FullName.ifBlank { it.team1 }} vs ${it.team2FullName.ifBlank { it.team2 }}" }.orEmpty(),
+            isPrivate = d?.isPrivate == true || joinCode.isNotBlank(),
+            onDismiss = { showGoLive = false },
         )
     }
 

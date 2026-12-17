@@ -331,6 +331,12 @@ data class MatchUiState(
     val commentaryOnAir: Boolean = false,
     /** Who is commentating, for the speaker's label and the listening notification. */
     val commentaryBy: String = "",
+    /** The scorer's YouTube live video, once video is actually reaching YouTube. Blank otherwise. */
+    val youtubeVideoId: String = "",
+    /** The channel streaming it, for the player's "LIVE on …" line. */
+    val youtubeChannel: String = "",
+    /** A private match streams as an unlisted video; the Go live sheet says so. */
+    val isPrivate: Boolean = false,
     /**
      * Why scoring would be refused despite [canScore] — currently only "profile_incomplete".
      * Blank when nothing is in the way. Lets the Score button explain itself instead of

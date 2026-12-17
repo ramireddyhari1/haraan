@@ -287,6 +287,10 @@ class MatchDetailsViewModel : ViewModel() {
             shotTypes = o.optBoolean("shotTypes", false),
             commentaryOnAir = o.optJSONObject("liveCommentary")?.optBoolean("onAir", false) ?: false,
             commentaryBy = o.optJSONObject("liveCommentary")?.optName("by").orEmpty(),
+            youtubeVideoId = o.optJSONObject("youtubeStream")
+                ?.takeIf { it.optBoolean("live", false) }?.optName("videoId").orEmpty(),
+            youtubeChannel = o.optJSONObject("youtubeStream")?.optName("channel").orEmpty(),
+            isPrivate = o.optBoolean("isPrivate", false),
             innings = o.optInt("innings", 1),
             homeSquad = squad(o.optJSONArray("homeSquad")),
             awaySquad = squad(o.optJSONArray("awaySquad")),

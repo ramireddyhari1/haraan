@@ -250,6 +250,12 @@ dependencies {
   implementation("com.squareup.okhttp3:okhttp:4.12.0")
   // Live commentary: the scorer's voice to everyone on the match screen (WebRTC via LiveKit).
   implementation("io.livekit:livekit-android:2.10.0")
+  // YouTube Live: the phone streams camera + mic straight to the scorer's YouTube channel over
+  // RTMPS (RootEncoder, Apache-2.0); viewers watch it in the match screen (IFrame player).
+  // Connecting the channel uses Google's AuthorizationClient from play-services-auth.
+  implementation("com.github.pedroSG94.RootEncoder:library:2.6.1")
+  implementation("com.pierfrancescosoffritti.androidyoutubeplayer:core:13.0.0")
+  implementation("com.google.android.gms:play-services-auth:21.3.0")
   // Typed HTTP for new endpoints (first: campaign section themes). Rides the same OkHttp
   // as the realtime socket; kotlinx-serialization because the plugin is already applied.
   implementation(libs.retrofit)

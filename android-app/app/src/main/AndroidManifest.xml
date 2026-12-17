@@ -27,6 +27,8 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- YouTube Live: the streaming phone keeps its camera running with the screen off. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- LiveKit ships a screen-share service and its mediaProjection permission. Haraan never
          shares the screen, and Play asks every foreground-service type to be declared with a
@@ -414,6 +416,19 @@
             android:name=".commentary.CommentaryBroadcastService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+        <!-- YouTube Live: stream camera + mic to the scorer's own channel. Landscape only:
+             YouTube is watched sideways. -->
+        <activity
+            android:name=".stream.LiveStreamActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
+            android:theme="@style/Theme.Haraan.Camera" />
+        <service
+            android:name=".stream.LiveStreamService"
+            android:exported="false"
+            android:foregroundServiceType="camera|microphone" />
         <service
             android:name=".commentary.CommentaryListenService"
             android:exported="false"

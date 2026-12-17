@@ -26,7 +26,11 @@ dependencyResolutionManagement {
         // group so nothing else can ever resolve from JitPack.
         maven {
             url = uri("https://jitpack.io")
-            content { includeGroup("com.github.davidliu") }
+            content {
+                includeGroup("com.github.davidliu")
+                // RootEncoder (Apache-2.0): camera → RTMPS for YouTube Live.
+                includeGroupByRegex("com\\.github\\.pedroSG94.*")
+            }
         }
     }
 }

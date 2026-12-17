@@ -259,6 +259,8 @@ class LiveMatchController extends Controller
             'v' => self::scoreVersion($match),
             // Someone is calling the match live: the page shows (or drops) its speaker.
             'commentary' => app(\App\Services\MatchCommentary::class)->publicState($match)['onAir'],
+            // The scorer's YouTube video, once it is live: the page shows (or drops) the player.
+            'youtube' => app(\App\Services\YouTube\YouTubeLive::class)->publicState($match)['videoId'],
         ]);
     }
 
@@ -751,6 +753,8 @@ class LiveMatchController extends Controller
             // Live commentary: is someone on air (the speaker icon). The listen pass itself is
             // fetched on tap, never sent in this ETag'd payload.
             'liveCommentary' => app(\App\Services\MatchCommentary::class)->publicState($match),
+            // The scorer streaming the match to their YouTube channel: the player above the score.
+            'youtubeStream' => app(\App\Services\YouTube\YouTubeLive::class)->publicState($match),
             'shotPlotting' => app(MemberEntitlements::class)->allows(
                 User::query()->find($match->user_id),
                 MemberFeature::MATCHES_SHOT_PLOTTING,

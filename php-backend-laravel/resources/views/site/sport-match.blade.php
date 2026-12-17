@@ -135,6 +135,9 @@
         @endif
     </section>
 
+    {{-- The scorer's YouTube Live stream, under the scoreboard like the app's. --}}
+    @if(!empty($d['youtubeStream']['live']))<div class="smx-yt">@include('site.partials.match-youtube', ['stream' => $d['youtubeStream']])</div>@endif
+
     <nav class="smx-tabs" role="tablist" aria-label="Match sections">
         @foreach($tabs as $t)
             <a href="{{ $url($t) }}" class="smx-tab {{ $tab === $t ? 'is-on' : '' }}" role="tab" aria-selected="{{ $tab === $t ? 'true' : 'false' }}">{{ $tabLabels[$t] }}</a>
@@ -491,6 +494,7 @@ main.container { max-width: 100% !important; width: 100% !important; padding: 0 
 }
 .smx * { box-sizing: border-box; }
 .smx-bar, .smx-hero, .smx-tabs, .smx-content { max-width: 720px; margin-left: auto; margin-right: auto; }
+.smx-yt { max-width: 720px; margin: 0 auto; padding: 2px 12px 0; }
 .smx-bar { display: flex; align-items: center; gap: 12px; padding: 10px 12px; position: sticky; top: 0; z-index: 30; background: var(--bg); }
 .smx-ic { width: 38px; height: 38px; border-radius: 12px; background: #F1F5FA; border: 1px solid #E4EAF1; display: inline-flex; align-items: center; justify-content: center; color: #334155; }
 .smx-ic:focus-visible, .smx-tab:focus-visible, .smx-more:focus-visible, .smx-ad:focus-visible { outline: 2px solid var(--home); outline-offset: 2px; }

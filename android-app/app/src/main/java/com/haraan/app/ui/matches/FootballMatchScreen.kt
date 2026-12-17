@@ -47,6 +47,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -184,6 +185,8 @@ fun FootballMatchScreen(
             onWatchers = onWatchers,
             onTranslate = { showLangSheet = true },
         )
+        // The scorer's YouTube live video, under the hero.
+        com.haraan.app.stream.MatchStreamPlayer()
 
         // Segmented tab bar with a single underline that glides between tabs — the
         // motion is what reads "expensive". Each tap presses in with a haptic.
@@ -396,6 +399,20 @@ private fun CollapsingFootballHero(
                         Icon(Icons.Filled.SportsSoccer, null, tint = OnHero, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(5.dp))
                         Text(t("Score"), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = OnHero)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                }
+                // Go live on YouTube — the scorer only, while the match is live.
+                com.haraan.app.stream.LocalMatchStream.current?.goLive?.let { goLive ->
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.16f))
+                            .clickable(onClick = goLive),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.Videocam, "Go live on YouTube", tint = OnHero, modifier = Modifier.size(18.dp))
                     }
                     Spacer(Modifier.width(8.dp))
                 }

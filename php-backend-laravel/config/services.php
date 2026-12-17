@@ -33,6 +33,9 @@ return [
     // GoogleAuthController rejects any token whose `aud` doesn't match it.
     'google' => [
         'client_id' => env('GOOGLE_CLIENT_ID'),
+        // The same web client's secret. Only YouTube Live uses it: the server swaps the app's
+        // one-time auth code for a refresh token on the player's channel.
+        'client_secret' => env('GOOGLE_CLIENT_SECRET'),
     ],
 
     'slack' => [

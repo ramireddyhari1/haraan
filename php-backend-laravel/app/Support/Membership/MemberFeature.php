@@ -68,6 +68,12 @@ final class MemberFeature
      */
     public const MATCHES_LIVE_COMMENTARY = 'matches.live_commentary';
 
+    /**
+     * Stream a match to your own YouTube channel from the phone (Hero at launch). Watching the
+     * stream is free for everyone. Checked by YouTubeLive::start().
+     */
+    public const MATCHES_YOUTUBE_LIVE = 'matches.youtube_live';
+
     public const PROFILE_MEMBER_BADGE = 'profile.member_badge';
 
     /**
@@ -141,6 +147,7 @@ final class MemberFeature
         self::MATCHES_SHOT_PLOTTING => ['type' => self::TYPE_BOOLEAN, 'label' => 'Shot plotting'],
         self::MATCHES_SHOT_TYPES => ['type' => self::TYPE_BOOLEAN, 'label' => 'Shot types'],
         self::MATCHES_LIVE_COMMENTARY => ['type' => self::TYPE_BOOLEAN, 'label' => 'Live commentary'],
+        self::MATCHES_YOUTUBE_LIVE => ['type' => self::TYPE_BOOLEAN, 'label' => 'YouTube Live'],
         self::PROFILE_MEMBER_BADGE => ['type' => self::TYPE_BOOLEAN, 'label' => 'Member badge'],
         self::APP_ICON_PRO => ['type' => self::TYPE_BOOLEAN, 'label' => 'Pro app icon'],
         self::APP_ICON_HERO => ['type' => self::TYPE_BOOLEAN, 'label' => 'Hero app icon'],

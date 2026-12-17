@@ -188,9 +188,21 @@ fun CrexBoardTopBar(
         }
         CrexBarIcon(theme.icon, theme.label)
         Spacer(Modifier.width(8.dp))
-        CrexBarIcon(Icons.Outlined.MoreVert, "More")
+        val goLive = com.haraan.app.stream.LocalMatchStream.current?.goLive
+        Box {
+            var menuOpen by remember { mutableStateOf(false) }
+            CrexBarIcon(Icons.Outlined.MoreVert, "More", onClick = goLive?.let { { menuOpen = true } })
+            androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text("Go live on YouTube") },
+                    onClick = { menuOpen = false; goLive?.invoke() },
+                )
+            }
+        }
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFEAEEF3)))
+    // The scorer's YouTube live video, right under the bar.
+    com.haraan.app.stream.MatchStreamPlayer()
 }
 
 @Composable

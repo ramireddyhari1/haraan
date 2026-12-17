@@ -71,6 +71,7 @@ final class MatchCompletion
 
         // The match is over, so is anyone calling it.
         app(MatchCommentary::class)->endForMatch($match);
+        app(\App\Services\YouTube\YouTubeLive::class)->endForMatch($match);
 
         MatchUpdated::dispatch($match->id);
 

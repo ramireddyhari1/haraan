@@ -168,6 +168,14 @@ Route::prefix('events')->group(function (): void {
 });
 
 // Host (organiser) follow — Phase 2. The host object itself rides on each event.
+// YouTube Live: the player's own channel, connected once from the app.
+Route::middleware('auth.jwt')->prefix('youtube')->controller(\App\Http\Controllers\Api\YouTubeLiveController::class)->group(function (): void {
+    Route::get('/', 'show');
+    Route::post('/connect', 'connect')->middleware('throttle:10,1');
+    Route::post('/check', 'check')->middleware('throttle:10,1');
+    Route::delete('/', 'disconnect');
+});
+
 Route::middleware('auth.jwt')->post('/host/{slug}/follow', [HostController::class, 'follow']);
 
 // -------------------------------------------------------------------------
@@ -598,6 +606,12 @@ Route::middleware(['auth.jwt', 'actionboard.profile'])->prefix('matches')->group
     Route::post('/{id}/commentary', [\App\Http\Controllers\Api\MatchCommentaryController::class, 'start'])->whereNumber('id');
     Route::post('/{id}/commentary/{session}/heartbeat', [\App\Http\Controllers\Api\MatchCommentaryController::class, 'heartbeat'])->whereNumber(['id', 'session']);
     Route::delete('/{id}/commentary/{session}', [\App\Http\Controllers\Api\MatchCommentaryController::class, 'stop'])->whereNumber(['id', 'session']);
+
+    // YouTube Live, streamer side: create the broadcast on the scorer's own channel, keep it
+    // alive, end it. The video goes phone → YouTube; see YouTubeLiveController.
+    Route::post('/{id}/stream', [\App\Http\Controllers\Api\YouTubeLiveController::class, 'start'])->whereNumber('id')->middleware('throttle:10,1');
+    Route::post('/{id}/stream/{stream}/heartbeat', [\App\Http\Controllers\Api\YouTubeLiveController::class, 'heartbeat'])->whereNumber(['id', 'stream']);
+    Route::delete('/{id}/stream/{stream}', [\App\Http\Controllers\Api\YouTubeLiveController::class, 'stop'])->whereNumber(['id', 'stream']);
 
     // Multi-device match sessions: the scorer opens a pairing for a role, lists what is
     // attached, and can cut any of it loose. Creator-only — see MatchDeviceController.

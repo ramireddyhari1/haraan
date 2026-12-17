@@ -262,6 +262,8 @@
                 @endif
             </div>
         </div>
+        {{-- The scorer's YouTube Live stream, under the scoreboard like the app's. --}}
+        @include('site.partials.match-youtube', ['stream' => $d['youtubeStream'] ?? null])
     </div>
 
     {{-- ── Tab bar ── --}}
@@ -1012,6 +1014,8 @@ main.container { max-width: 100% !important; width: 100% !important; padding: 0 
         var url = @json(url('/api/live-matches/' . $id . '/pulse'));
         var v = @json($pulseV);
         var air = @json($commentaryOnAir);
+        // The scorer's YouTube stream: starting or ending it updates the page too.
+        var yt = @json(!empty($d['youtubeStream']['live']) ? ($d['youtubeStream']['videoId'] ?? null) : null);
         var slot = document.querySelector('.mdx-lastball');
         var fails = 0, timer = null, ep = window.mdxEpoch || 0;
         function refresh() {
@@ -1033,7 +1037,7 @@ main.container { max-width: 100% !important; width: 100% !important; padding: 0 
                     fails = 0;
                     if ((window.mdxEpoch || 0) !== ep) return;
                     var airNow = !!p.commentary;
-                    if (p.v !== v || !p.live || airNow !== air) {
+                    if (p.v !== v || !p.live || airNow !== air || (p.youtube || null) !== yt) {
                         if (p.v !== v) { try { sessionStorage.setItem('mdxFresh' + @json((string) $id), '1'); } catch (e) {} }
                         refresh(); return;
                     }

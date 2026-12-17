@@ -287,9 +287,13 @@ html.mcx-listening body { padding-bottom: 84px; }
                         var y = window.scrollY;
                         // Every loop and listener the old content started checks this and stops.
                         window.mdxEpoch = (window.mdxEpoch || 0) + 1;
-                        cur.innerHTML = next.innerHTML;
+                        // A YouTube stream playing on the page (partials/match-youtube) stays put:
+                        // everything around it is swapped instead, so the video doesn't restart.
+                        var keep = cur.querySelector('[data-yt-keep]'), keepNext = keep && next.querySelector('[data-yt-keep="' + keep.getAttribute('data-yt-keep') + '"]');
+                        if (keep && keepNext) swapAround(cur, keep, keepNext); else cur.innerHTML = next.innerHTML;
                         document.title = doc.title;
                         cur.querySelectorAll('script').forEach(function (old) {
+                            if (keep && keep.contains(old)) return;
                             var s = document.createElement('script');
                             for (var i = 0; i < old.attributes.length; i++) s.setAttribute(old.attributes[i].name, old.attributes[i].value);
                             s.text = old.textContent;
@@ -301,6 +305,25 @@ html.mcx-listening body { padding-bottom: 84px; }
                     })
                     .catch(function () { location.href = url; });
             }
+
+            // Replaces everything in `root` except `keep`, level by level from `keep` up: at each
+            // level the siblings around it become the next page's siblings around its twin.
+            function swapAround(root, keep, twin) {
+                var c = keep, n = twin;
+                while (c !== root && c.parentNode && n.parentNode) {
+                    var cp = c.parentNode, np = n.parentNode;
+                    var before = [], after = [], seen = false;
+                    Array.prototype.forEach.call(np.childNodes, function (x) { if (x === n) seen = true; else (seen ? after : before).push(x); });
+                    Array.prototype.slice.call(cp.childNodes).forEach(function (x) { if (x !== c) cp.removeChild(x); });
+                    before.forEach(function (x) { cp.insertBefore(document.importNode(x, true), c); });
+                    after.forEach(function (x) { cp.appendChild(document.importNode(x, true)); });
+                    if (cp !== root && np.getAttribute) cp.className = np.getAttribute('class') || '';
+                    c = cp; n = np;
+                }
+            }
+
+            // A stream on the page means updates go in place too, like listening.
+            function streaming() { return !!document.querySelector('main[role=main] [data-yt-keep]'); }
 
             // Any link to another page of the SAME match (a tab) stays in place while listening.
             document.addEventListener('click', function (e) {
@@ -317,7 +340,7 @@ html.mcx-listening body { padding-bottom: 84px; }
 
             window.addEventListener('popstate', function () {
                 if (!st.softUsed) return;
-                if (st.phase === 'playing' || st.phase === 'blocked') softVisit(location.href, false); else location.reload();
+                if (st.phase === 'playing' || st.phase === 'blocked' || streaming()) softVisit(location.href, false); else location.reload();
             });
 
             return {
@@ -339,8 +362,8 @@ html.mcx-listening body { padding-bottom: 84px; }
                 },
                 isPlaying: function () { return st.phase === 'playing' || st.phase === 'connecting' || st.phase === 'blocked'; },
                 // The page's two ways of moving on: a new ball (reload) and a tab (navigate).
-                refresh: function () { if (this.isPlaying()) softVisit(location.href, false); else location.reload(); },
-                go: function (url) { if (this.isPlaying()) { softVisit(url, true); return true; } return false; },
+                refresh: function () { if (this.isPlaying() || streaming()) softVisit(location.href, false); else location.reload(); },
+                go: function (url) { if (this.isPlaying() || streaming()) { softVisit(url, true); return true; } return false; },
             };
         })();
     }
