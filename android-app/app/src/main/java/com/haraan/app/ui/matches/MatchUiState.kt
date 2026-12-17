@@ -169,6 +169,24 @@ data class AwardLikes(val canLike: Boolean, val counts: Map<String, Int>, val mi
     }
 }
 
+/**
+ * "Who will win?" on the Live tab. [mine] is "home", "away" or null; the split is shown
+ * once the viewer has voted or voting has closed.
+ */
+data class WinPoll(val open: Boolean, val canVote: Boolean, val home: Int, val away: Int, val mine: String?) {
+    val total: Int get() = home + away
+    val showSplit: Boolean get() = mine != null || !open
+
+    companion object {
+        /** Read the server's `winPoll` block; null when absent (switched off, old server). */
+        fun parse(o: org.json.JSONObject?): WinPoll? {
+            if (o == null) return null
+            val mine = o.optString("mine", "").takeIf { it == "home" || it == "away" }
+            return WinPoll(o.optBoolean("open", false), o.optBoolean("canVote", false), o.optInt("home", 0), o.optInt("away", 0), mine)
+        }
+    }
+}
+
 /** One badge a player unlocked with this match. [icon] and [tier] pick the medal artwork. */
 data class MatchBadge(
     val playerId: String,
@@ -277,6 +295,7 @@ data class MatchUiState(
     /** Fan vote for Player of the match (MVP tab). Null while live or when switched off. */
     val fanVote: FanVote? = null,
     val awardLikes: AwardLikes? = null,
+    val winPoll: WinPoll? = null,
     /** Sport code, e.g. "cricket", "football", "badminton". Drives which scorer/view opens. */
     val sport: String = "cricket",
     /**

@@ -1060,6 +1060,22 @@ class MatchRepository(
       }
     }
 
+  /** POST /api/live-matches/{id}/win-vote — "Who will win?", side = "home" or "away". */
+  suspend fun castWinVote(matchId: String, side: String, token: String): FanVoteCast =
+    withContext(Dispatchers.IO) {
+      if (matchId.isBlank()) return@withContext FanVoteCast.Failed("Couldn't vote on this match.")
+      try {
+        val result = postJson("/api/live-matches/$matchId/win-vote", JSONObject().put("side", side), token)
+        if (result.code in 200..299) {
+          FanVoteCast.Ok(runCatching { JSONObject(result.body).optJSONObject("winPoll") }.getOrNull())
+        } else {
+          FanVoteCast.Failed(parseErrorMessage(result.body, "Couldn't save your vote — try again."))
+        }
+      } catch (_: Exception) {
+        FanVoteCast.Failed("Couldn't reach the server — try again.")
+      }
+    }
+
   /**
    * GET /api/live-matches/{id}/viewers — who is in the room right now.
    *

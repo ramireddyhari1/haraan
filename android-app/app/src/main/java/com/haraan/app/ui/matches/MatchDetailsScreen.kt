@@ -347,7 +347,7 @@ fun MatchDetailsScreen(
                                 when (page) {
                                     0 -> InfoTab(state = state.data)
                                     1 -> CommentaryTab(state = state.data)
-                                    2 -> LiveTab(state = state.data, ads = liveAds)
+                                    2 -> LiveTab(state = state.data, ads = liveAds, matchId = matchId)
                                     3 -> ScorecardTab(state = state.data)
                                     4 -> MvpTab(state = state.data, matchId = matchId)
                                     5 -> InsightsTab(matchId = matchId, state = state.data)

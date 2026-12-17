@@ -37,7 +37,7 @@ import androidx.compose.ui.res.painterResource
 import com.haraan.app.ui.matches.*
 
 @Composable
-fun LiveTab(state: MatchUiState, modifier: Modifier = Modifier, ads: List<AdItem> = emptyList()) {
+fun LiveTab(state: MatchUiState, modifier: Modifier = Modifier, ads: List<AdItem> = emptyList(), matchId: String = "") {
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -58,6 +58,11 @@ fun LiveTab(state: MatchUiState, modifier: Modifier = Modifier, ads: List<AdItem
 
         // Main live card: batting + bowler + this over + last 3 overs
         item { LiveActionCard(state) }
+
+        // "Who will win?" — the viewers' pick, just above the overs.
+        if (state.winPoll != null) {
+            item { WinPollCard(state, matchId) }
+        }
 
         // Over-by-over: every over of the innings, newest first — bowler, batters, score.
         if (state.overLog.isNotEmpty()) {

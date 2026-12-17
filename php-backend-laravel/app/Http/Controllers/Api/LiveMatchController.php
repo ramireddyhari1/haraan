@@ -402,6 +402,33 @@ class LiveMatchController extends Controller
         return response()->json(['awardLikes' => \App\Services\Stats\MatchAwardLikes::summary($match, $viewer)]);
     }
 
+    /**
+     * POST /api/live-matches/{id}/win-vote  {side: "home"|"away"}
+     * "Who will win?" on the Live tab. One pick per signed-in viewer, before the match ends.
+     */
+    public function winVote(Request $request, string $id): JsonResponse
+    {
+        $match = LiveMatch::find($id);
+        $viewer = $request->attributes->get('auth_user');
+        if (! $viewer instanceof User || (bool) ($viewer->is_guest ?? false)) {
+            return response()->json(['error' => 'Sign in to vote.'], 401);
+        }
+        if ($match === null || ! $match->isVisibleTo($viewer)) {
+            return response()->json(['error' => 'Match not found.'], 404);
+        }
+        if (! \App\Services\Stats\MatchWinPoll::isOpen($match)) {
+            return response()->json(['error' => 'Voting has closed for this match.'], 422);
+        }
+        $side = strtolower(trim((string) $request->input('side', '')));
+        if (! in_array($side, \App\Services\Stats\MatchWinPoll::SIDES, true)) {
+            return response()->json(['error' => 'Pick a team.'], 422);
+        }
+
+        \App\Services\Stats\MatchWinPoll::vote($match, $viewer, $side);
+
+        return response()->json(['winPoll' => \App\Services\Stats\MatchWinPoll::summary($match, $viewer)]);
+    }
+
     /** Upsert this viewer's presence row and answer with the live audience size. */
     private function recordWatcher(Request $request, LiveMatch $match, ?User $viewer): JsonResponse
     {
@@ -841,6 +868,8 @@ class LiveMatchController extends Controller
             'fanVote' => \App\Services\Stats\MatchFanVote::summary($match, $viewer),
             // Likes on the award cards: any viewer can like every player once.
             'awardLikes' => \App\Services\Stats\MatchAwardLikes::summary($match, $viewer),
+            // "Who will win?" on the Live tab: votes until the match ends, then the final split.
+            'winPoll' => \App\Services\Stats\MatchWinPoll::summary($match, $viewer),
             // Current partnership + last wicket, derived from the live innings — real
             // values (no "0(0)" / "N/A" placeholders) or null when there's nothing yet.
             'partnership' => $partnership,
