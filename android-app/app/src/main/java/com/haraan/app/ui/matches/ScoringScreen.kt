@@ -53,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -1527,8 +1528,10 @@ private fun ScorerLoaded(
                 if (fixture.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
                     Text(
+                        // One line: on a small phone a wrapped second line was taken straight out
+                        // of the keypad's height.
                         fixture, color = ScInk2, fontSize = 11.5.sp, fontWeight = FontWeight.Medium,
-                        maxLines = 2, lineHeight = 15.sp,
+                        maxLines = 1, lineHeight = 15.sp,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                     )
                 }
@@ -2781,6 +2784,13 @@ private fun Key(
 
     val accent = kind.accent()
     val tinted = kind == KeyKind.FOUR || kind == KeyKind.SIX || kind == KeyKind.OUT || kind == KeyKind.UNDO
+    // Key faces are sized in dp, not sp: a key's height is fixed by the pad, so a phone set to
+    // large text grew the digits past it and cut FOUR/SIX off at the bottom. And the small
+    // caption only shows when the key is tall enough to hold it under the digit.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    fun dpSp(v: Float) = with(density) { v.dp.toSp() }
+    var keyHeightPx by remember { mutableStateOf(0) }
+    val roomForSub = keyHeightPx == 0 || with(density) { keyHeightPx.toDp() } >= 62.dp
 
     // The key gives under the thumb and springs back. On a screen used at arm's length,
     // half-watched, this is what confirms the tap actually landed — a ripple alone is easy
@@ -2820,6 +2830,7 @@ private fun Key(
                 shadowElevation = if (dragging) 12.dp.toPx() else 0f
                 shape = RoundedCornerShape(14.dp)
             }
+            .onSizeChanged { keyHeightPx = it.height }
             .clip(RoundedCornerShape(14.dp))
             .background(bg)
             .border(
@@ -2855,11 +2866,13 @@ private fun Key(
             // Runs get the display face at scoreboard scale; extras stay deliberately
             // smaller, so the two classes never compete for the same glance.
             fontSize = when (kind) {
-                KeyKind.EXTRA -> 15.sp
-                KeyKind.OUT -> 18.sp
-                KeyKind.UNDO -> 14.sp
-                else -> if (sub == null) 30.sp else 28.sp
+                KeyKind.EXTRA -> dpSp(15f)
+                KeyKind.OUT -> dpSp(18f)
+                KeyKind.UNDO -> dpSp(14f)
+                else -> if (sub == null || !roomForSub) dpSp(30f) else dpSp(28f)
             },
+            maxLines = 1,
+            softWrap = false,
             fontFamily = if (kind == KeyKind.EXTRA || kind == KeyKind.UNDO || kind == KeyKind.OUT)
                 null else com.haraan.app.theme.ArchivoDisplay,
             fontWeight = if (kind == KeyKind.EXTRA || kind == KeyKind.UNDO || kind == KeyKind.OUT)
@@ -2867,12 +2880,12 @@ private fun Key(
             letterSpacing = if (kind == KeyKind.OUT) 2.sp else 0.sp,
             style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
         )
-        if (sub != null) {
+        if (sub != null && roomForSub) {
             Spacer(Modifier.height(1.dp))
             Text(
                 sub,
                 color = accent.copy(alpha = 0.9f),
-                fontSize = 9.sp,
+                fontSize = dpSp(9f),
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 1.2.sp
             )
