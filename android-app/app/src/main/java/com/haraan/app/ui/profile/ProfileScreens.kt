@@ -897,7 +897,9 @@ fun PlayerProfileScreen(
                 // The header band's navy runs up behind the status bar and the top bar, so
                 // the bar and the band below read as one dark head, as on a player page.
                 // +2dp overlaps the band item below, so no hairline of white shows at the seam.
-                val h = (statusTopPx + if (showTopBar) 62.dp.toPx() else 0f).coerceAtMost(size.height)
+                // The Player tab (no top bar) already sits below the main screen's own status
+                // bar, so a status-bar-tall band here would land under the pinned tabs.
+                val h = (if (showTopBar) statusTopPx + 62.dp.toPx() else 0f).coerceAtMost(size.height)
                 drawRect(ProfileBandColor, size = androidx.compose.ui.geometry.Size(size.width, h))
             }
             .then(modifier)
@@ -1724,11 +1726,25 @@ private fun ProfileTabs(
         add(Triple(TAB_ABOUT, "About", Icons.Filled.Person))
     }
     val scroll = rememberScrollState()
-    Column(Modifier.fillMaxWidth().background(Surface)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Stroke))
+    // Edge to edge, like the band above it: the list's 16dp side padding is undone so a
+    // pinned bar is one plain white strip across the screen, not a card floating on navy.
+    Column(
+        Modifier
+            .layout { measurable, constraints ->
+                val bleed = 16.dp.roundToPx()
+                val w = constraints.maxWidth + bleed * 2
+                val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
+                layout(constraints.maxWidth, placeable.height) { placeable.place(-bleed, 0) }
+            }
+            .background(Surface)
+            .drawBehind {
+                // A hairline under the bar, so pinned content slides beneath a clean edge.
+                drawRect(Stroke, topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - 1.dp.toPx()), size = androidx.compose.ui.geometry.Size(size.width, 1.dp.toPx()))
+            },
+    ) {
         // Seven tabs don't fit a phone's width at a readable size, so the row scrolls; each
         // tab is sized to its label, and the last one peeks to say there's more.
-        Row(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 2.dp)) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 6.dp)) {
             tabs.forEach { (i, label, icon) ->
                 val sel = i == selected
                 // The unselected tab was as faint as a disabled control. One step darker
