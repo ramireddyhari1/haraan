@@ -156,6 +156,8 @@ private data class ScorerState(
     val shotPlotting: Boolean = false,
     /** Whether the scorer is also asked WHICH stroke each boundary was (its own plan feature). */
     val shotTypes: Boolean = false,
+    /** Box cricket: the "where it landed" picker draws the cage instead of an open ground. */
+    val boxGround: Boolean = false,
     /** Where and when — shown under the toss line so the scorer can confirm the fixture. */
     val venue: String = "",
     val startLabel: String = "",
@@ -727,6 +729,7 @@ private fun seedFrom(d: MatchUiState): ScorerState {
         battedFirst = d.battingTeam.takeIf { it == 1 || it == 2 } ?: 1,
         shotPlotting = d.shotPlotting,
         shotTypes = d.shotTypes,
+        boxGround = d.groundLabel.equals("Box cricket", ignoreCase = true),
         venue = d.venue,
         startLabel = d.startLabel,
         startIsScheduled = d.startIsScheduled,
@@ -1062,6 +1065,7 @@ private fun ScorerLoaded(
             shot = shot,
             askZone = shotPlotting,
             askStroke = shotTypes,
+            box = state.boxGround || seed.boxGround,
             onDone = { plot ->
                 pendingShot = null
                 // A full skip scores exactly as before, with nothing attached and no second prompt.
@@ -4230,7 +4234,7 @@ private fun ScorerState.json(): JSONObject = JSONObject()
     .put("bowler", bowler.json()).put("thisOver", org.json.JSONArray(thisOver))
     .put("team1Logo", team1Logo).put("team2Logo", team2Logo).put("team1Code", team1Code).put("team2Code", team2Code)
     .put("team1Name", team1Name).put("team2Name", team2Name).put("battedFirst", battedFirst)
-    .put("shotPlotting", shotPlotting).put("shotTypes", shotTypes).put("venue", venue)
+    .put("shotPlotting", shotPlotting).put("shotTypes", shotTypes).put("boxGround", boxGround).put("venue", venue)
     .put("startLabel", startLabel).put("startIsScheduled", startIsScheduled)
     .put("dismissed", org.json.JSONArray(dismissed.toList()))
     .put("spells", org.json.JSONArray(spells.values.map { it.json() }))
@@ -4245,7 +4249,7 @@ private fun scorerStateOf(o: JSONObject): ScorerState = ScorerState(
     team1Code = o.optString("team1Code"), team2Code = o.optString("team2Code"),
     team1Name = o.optString("team1Name"), team2Name = o.optString("team2Name"),
     battedFirst = o.optInt("battedFirst", 1), shotPlotting = o.optBoolean("shotPlotting"),
-    shotTypes = o.optBoolean("shotTypes"), venue = o.optString("venue"),
+    shotTypes = o.optBoolean("shotTypes"), boxGround = o.optBoolean("boxGround"), venue = o.optString("venue"),
     startLabel = o.optString("startLabel"), startIsScheduled = o.optBoolean("startIsScheduled"),
     dismissed = o.strings("dismissed").toSet(),
     spells = o.optJSONArray("spells")?.let { a -> (0 until a.length()).map { bowlerOf(a.optJSONObject(it)) } }

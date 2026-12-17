@@ -119,6 +119,9 @@ final class TournamentBoard
                     'kind' => 'cricket',
                     'overs' => $overs,
                     'ball' => $t->ball_type,
+                    // A box-cricket tournament plays in the cage: the scorer draws it, and
+                    // the match tags read box rules.
+                    'ground' => strtolower((string) $t->match_format) === 'box' ? 'box' : null,
                 ], static fn ($v) => $v !== null),
                 'ball' => $t->ball_type,
                 'bench' => ($benchHome !== [] || $benchAway !== []) ? ['home' => $benchHome, 'away' => $benchAway] : null,

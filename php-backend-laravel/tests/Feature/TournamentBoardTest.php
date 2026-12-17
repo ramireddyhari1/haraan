@@ -97,6 +97,7 @@ class TournamentBoardTest extends TestCase
         $this->assertSame((int) $host->id, (int) $m->user_id);
         $this->assertSame('tournament', $m->match_type);
         $this->assertSame('action2', $m->home_emblem);
+        $this->assertSame('box', $m->sport_state['format']['ground']);
         $this->getJson('/api/matches/scheduled', $this->auth($host))->assertOk()->assertJsonCount(6, 'data');
 
         // Drawn once only.
