@@ -189,16 +189,87 @@ private fun badgeRes(tier: String, icon: String): Int? {
 
 @Composable
 internal fun MilestoneBadge(look: MilestoneLook, size: Dp, modifier: Modifier = Modifier) {
-    val res = badgeRes(look.tier, look.icon)
-    if (res != null) {
-        Image(painterResource(res), contentDescription = look.title, modifier = modifier.size(size))
-    } else {
-        val accent = tierAccent(look.tier)
-        Box(
-            modifier.size(size).clip(CircleShape).background(accent.copy(alpha = 0.14f))
-                .border(2.dp, accent, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) { Text(look.figure, color = accent, fontSize = (size.value / 4).sp, fontWeight = FontWeight.Black, style = num) }
+    MedalCoin(look, size, modifier)
+}
+
+/** Metal for a tier: light face, deep edge, rim highlight. */
+private data class Metal(val light: Color, val mid: Color, val deep: Color, val ink: Color)
+
+private fun metalFor(tier: String): Metal = when (tier) {
+    "bronze" -> Metal(Color(0xFFF2B98A), Color(0xFFC77A44), Color(0xFF7A3E17), Color(0xFF5A2A0C))
+    "silver" -> Metal(Color(0xFFF4F6FA), Color(0xFFB9C2D0), Color(0xFF6B778A), Color(0xFF3B4555))
+    "gold" -> Metal(Color(0xFFFFD66B), Color(0xFFF29A1F), Color(0xFFB4560A), Color(0xFF7A3404))
+    "platinum" -> Metal(Color(0xFFD9F2FB), Color(0xFF7CC3E3), Color(0xFF2B7DA8), Color(0xFF0F4766))
+    else -> Metal(Color(0xFFD7C4FF), Color(0xFF9466E8), Color(0xFF4E22A0), Color(0xFF2E0F6B))
+}
+
+/**
+ * The milestone as a medal: a struck coin in the tier's metal with the number cut into its
+ * face and what it counts under it. A notched rim, a sunburst on the field and a lit upper
+ * edge make it read as metal rather than a flat disc.
+ */
+@Composable
+internal fun MedalCoin(look: MilestoneLook, size: Dp, modifier: Modifier = Modifier) {
+    val metal = metalFor(look.tier)
+    val word = if (look.kicker == "TODAY") look.title.uppercase()
+        else look.unit.split(' ').firstOrNull { it in setOf("RUNS", "WICKETS", "MATCHES", "SIXES") } ?: look.unit
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+            val r = this.size.minDimension / 2f
+            val c = center
+            // Notched rim: a ring of small teeth around the edge.
+            val teeth = 36
+            val rim = androidx.compose.ui.graphics.Path().apply {
+                for (i in 0 until teeth * 2) {
+                    val a = Math.PI * 2 * i / (teeth * 2) - Math.PI / 2
+                    val rr = if (i % 2 == 0) r else r * 0.94f
+                    val x = c.x + rr * kotlin.math.cos(a).toFloat()
+                    val y = c.y + rr * kotlin.math.sin(a).toFloat()
+                    if (i == 0) moveTo(x, y) else lineTo(x, y)
+                }
+                close()
+            }
+            drawPath(rim, Brush.linearGradient(listOf(metal.light, metal.mid, metal.deep), start = androidx.compose.ui.geometry.Offset(c.x - r, c.y - r), end = androidx.compose.ui.geometry.Offset(c.x + r, c.y + r)))
+            // Raised face.
+            val face = r * 0.84f
+            drawCircle(metal.deep.copy(alpha = 0.55f), radius = face + r * 0.03f, center = c)
+            drawCircle(
+                Brush.radialGradient(listOf(metal.light, metal.mid, metal.deep), center = androidx.compose.ui.geometry.Offset(c.x - face * 0.35f, c.y - face * 0.45f), radius = face * 1.7f),
+                radius = face, center = c,
+            )
+            // Sunburst on the field.
+            val rays = 24
+            for (i in 0 until rays) {
+                val a = Math.PI * 2 * i / rays
+                drawLine(
+                    Color.White.copy(alpha = if (i % 2 == 0) 0.16f else 0.07f),
+                    start = c,
+                    end = androidx.compose.ui.geometry.Offset(c.x + face * kotlin.math.cos(a).toFloat(), c.y + face * kotlin.math.sin(a).toFloat()),
+                    strokeWidth = face * 0.05f,
+                )
+            }
+            // Inner engraved ring and the lit upper edge.
+            drawCircle(metal.ink.copy(alpha = 0.35f), radius = face * 0.86f, center = c, style = androidx.compose.ui.graphics.drawscope.Stroke(width = r * 0.025f))
+            drawArc(
+                Color.White.copy(alpha = 0.55f), startAngle = 200f, sweepAngle = 120f, useCenter = false,
+                topLeft = androidx.compose.ui.geometry.Offset(c.x - face * 0.95f, c.y - face * 0.95f),
+                size = androidx.compose.ui.geometry.Size(face * 1.9f, face * 1.9f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = r * 0.035f, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+            )
+        }
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val figSize = with(density) { (size * (if (look.figure.length <= 3) 0.32f else if (look.figure.length <= 5) 0.25f else 0.2f)).toSp() }
+        val wordSize = with(density) { (size * 0.085f).toSp() }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                look.figure, color = Color.White, fontSize = figSize, fontWeight = FontWeight.Black, maxLines = 1,
+                style = num.copy(shadow = androidx.compose.ui.graphics.Shadow(metal.ink.copy(alpha = 0.85f), androidx.compose.ui.geometry.Offset(0f, 3f), 4f)),
+            )
+            Text(
+                word, color = metal.ink, fontSize = wordSize, fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.sp, maxLines = 1,
+            )
+        }
     }
 }
 
@@ -333,26 +404,28 @@ private fun MilestoneCard(
             .border(1.dp, Color(0xFFE7E9EE), shape)
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 8.dp, end = 14.dp, top = 8.dp),
-            verticalAlignment = Alignment.Bottom,
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 14.dp, top = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            AvatarStage(m, p?.photoUrl.orEmpty(), look, badge = 50.dp, modifier = Modifier.width(132.dp).height(164.dp))
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f).padding(bottom = 4.dp)) {
+            // The medal in front, the player's face tucked behind it.
+            val photo = m.avatar.ifBlank { p?.photoUrl.orEmpty() }
+            Box(Modifier.width(150.dp).height(92.dp)) {
+                Face(photo, m.name, size = 86.dp, ring = 3.dp, accent = accent, modifier = Modifier.align(Alignment.CenterEnd))
+                MedalCoin(look, 92.dp, Modifier.align(Alignment.CenterStart))
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
                 Text(
                     look.kicker,
                     color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp,
                     modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(accent).padding(horizontal = 7.dp, vertical = 2.dp),
                 )
-                Spacer(Modifier.height(6.dp))
-                // A feat's name ("Two-for"); a career mark is already said by figure + unit.
-                if (look.kicker == "TODAY") Text(
-                    look.title, color = accent, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    look.title, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 19.sp,
                 )
-                Text(look.figure, color = Ink, fontSize = 38.sp, fontWeight = FontWeight.Black, style = num, lineHeight = 40.sp)
-                Text(look.unit, color = Muted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, maxLines = 1)
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(3.dp))
                 Text(look.line, color = Color(0xFF374151), fontSize = 12.5.sp, lineHeight = 17.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 if (look.progress != null && look.nextLabel != null) {
                     Spacer(Modifier.height(8.dp))
