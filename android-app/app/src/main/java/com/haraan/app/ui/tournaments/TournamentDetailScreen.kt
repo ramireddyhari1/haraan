@@ -54,7 +54,15 @@ import androidx.compose.ui.unit.sp
 import com.haraan.app.data.ApiConfig
 import com.haraan.app.data.TokenStore
 import com.haraan.app.data.Tournament
+import com.haraan.app.data.TournamentActionException
+import com.haraan.app.data.TournamentBoardRepository
+import com.haraan.app.data.TournamentFixture
 import com.haraan.app.data.TournamentRepository
+import com.haraan.app.data.TournamentTeamEntry
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.launch
 import com.haraan.app.ui.Feel
 import com.haraan.app.ui.components.HaraanImage
 import com.haraan.app.ui.pressable
@@ -107,15 +115,24 @@ private sealed interface DetailState {
 }
 
 @Composable
-fun TournamentDetailScreen(tournamentId: String, onBack: () -> Unit) {
+fun TournamentDetailScreen(
+    tournamentId: String,
+    onBack: () -> Unit,
+    /** Opens one of the tournament's matches. */
+    onOpenMatch: (String) -> Unit = {},
+) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<DetailState>(DetailState.Loading) }
     var reload by remember { mutableStateOf(0) }
+    // The host is starting a fixture: the same toss as any match, over this page.
+    var tossFor by remember { mutableStateOf<TournamentFixture?>(null) }
 
     LaunchedEffect(tournamentId, reload) {
-        state = DetailState.Loading
+        // A reload after an action keeps the page up; only the first load shows the spinner.
+        if (state !is DetailState.Loaded) state = DetailState.Loading
         val t = TournamentRepository().fetch(TokenStore.getToken(context), tournamentId)
-        state = if (t == null) DetailState.Failed else DetailState.Loaded(t)
+        state = if (t == null) { if (state is DetailState.Loaded) state else DetailState.Failed } else DetailState.Loaded(t)
     }
 
     Box(Modifier.fillMaxSize().background(Bg)) {
@@ -137,7 +154,12 @@ fun TournamentDetailScreen(tournamentId: String, onBack: () -> Unit) {
                         .pressable { reload++ }.padding(horizontal = 22.dp, vertical = 11.dp),
                 ) { Text("Retry", color = Color.White, fontWeight = FontWeight.Bold) }
             }
-            is DetailState.Loaded -> TournamentContent(s.t)
+            is DetailState.Loaded -> TournamentContent(
+                s.t,
+                onUpdated = { state = DetailState.Loaded(it) },
+                onStart = { tossFor = it },
+                onOpenMatch = onOpenMatch,
+            )
         }
 
         // Back floats over the banner, so it stays reachable on every state.
@@ -153,12 +175,84 @@ fun TournamentDetailScreen(tournamentId: String, onBack: () -> Unit) {
         ) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White, modifier = Modifier.size(20.dp))
         }
+
+        tossFor?.let { f ->
+            com.haraan.app.ui.matches.TossScreen(
+                matchId = f.matchId,
+                teamA = f.home.name,
+                teamB = f.away.name,
+                squadA = f.squadA,
+                squadB = f.squadB,
+                teamAEmblem = f.home.emblem,
+                teamBEmblem = f.away.emblem,
+                onStarted = {
+                    tossFor = null
+                    reload++
+                    onOpenMatch(f.matchId)
+                },
+                onCancel = { tossFor = null },
+                modifier = Modifier.fillMaxSize().background(Color.White),
+            )
+        }
     }
 }
 
 @Composable
-private fun TournamentContent(t: Tournament) {
+private fun TournamentContent(
+    t: Tournament,
+    onUpdated: (Tournament) -> Unit,
+    onStart: (TournamentFixture) -> Unit,
+    onOpenMatch: (String) -> Unit,
+) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val board = t.board
+    val writer = remember { TournamentBoardRepository() }
+    var busy by remember { mutableStateOf(false) }
+    var addingTeam by remember { mutableStateOf(false) }
+    var addingGame by remember { mutableStateOf(false) }
+    var removeTeam by remember { mutableStateOf<TournamentTeamEntry?>(null) }
+    var removeGame by remember { mutableStateOf<TournamentFixture?>(null) }
+
+    // One path for every host action: send, redraw from the answer, or say why not.
+    fun act(done: () -> Unit = {}, call: suspend (String) -> Tournament) {
+        if (busy) return
+        val token = TokenStore.getSignedInToken(context)
+        if (token == null) {
+            Toast.makeText(context, "Sign in to run this tournament.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        busy = true
+        scope.launch {
+            try {
+                onUpdated(call(token))
+                done()
+            } catch (e: TournamentActionException) {
+                Toast.makeText(context, e.message, Toast.LENGTH_LONG).show()
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    val tabs = buildList {
+        if (board != null) {
+            add("Matches")
+            if (board.hasTable) add("Points Table")
+            add("Teams")
+        }
+        add("Info")
+    }
+    var tab by rememberSaveable {
+        mutableStateOf(
+            when {
+                board == null -> "Info"
+                board.fixtures.isNotEmpty() -> "Matches"
+                board.canManage -> "Teams"
+                else -> "Info"
+            }
+        )
+    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
         Box(Modifier.fillMaxWidth()) {
@@ -229,7 +323,80 @@ private fun TournamentContent(t: Tournament) {
                 listOfNotNull(t.venue, t.city, t.district?.takeIf { !it.equals(t.city, true) }).joinToString(" · "),
             )
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(18.dp))
+        }
+
+        // CREX-style text tabs with an underline, flush under the header.
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+            tabs.forEach { name ->
+                val on = tab == name
+                Column(
+                    Modifier.pressable(haptic = Feel.SELECT) { tab = name }.padding(horizontal = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        name, color = if (on) Text1 else Text2, fontSize = 15.sp,
+                        fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                    Box(Modifier.height(3.dp).width(if (on) 28.dp else 0.dp).clip(RoundedCornerShape(2.dp)).background(Blue))
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Stroke))
+
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            Spacer(Modifier.height(16.dp))
+            when {
+                board != null && tab == "Matches" -> MatchesTab(
+                    board, busy,
+                    onGenerate = { act { tok -> writer.generateFixtures(tok, t.id) } },
+                    onAddGame = { addingGame = true },
+                    onStart = onStart,
+                    onRemove = { removeGame = it },
+                    onOpen = { onOpenMatch(it.matchId) },
+                )
+                board != null && tab == "Points Table" -> PointsTableTab(board)
+                board != null && tab == "Teams" -> TeamsTab(board, onAddTeam = { addingTeam = true }, onRemove = { removeTeam = it })
+                else -> InfoTab(t)
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+
+    if (addingTeam) {
+        AddTeamSheet(busy = busy, onDismiss = { addingTeam = false }) { name, emblem, members ->
+            act(done = { addingTeam = false }) { tok -> writer.addTeam(tok, t.id, name, emblem, members) }
+        }
+    }
+    if (addingGame && board != null) {
+        AddGameSheet(board, busy, onDismiss = { addingGame = false }) { home, away, stage ->
+            act(done = { addingGame = false }) { tok -> writer.addFixture(tok, t.id, home, away, stage) }
+        }
+    }
+    removeTeam?.let { team ->
+        ConfirmRemove(
+            "Remove ${team.name}?",
+            "Their games that haven't started are removed too.",
+            onConfirm = { act { tok -> writer.removeTeam(tok, t.id, team.id) } },
+            onDismiss = { removeTeam = null },
+        )
+    }
+    removeGame?.let { f ->
+        ConfirmRemove(
+            "Remove ${f.label}?",
+            "${f.home.name} vs ${f.away.name} hasn't started. You can add it again later.",
+            onConfirm = { act { tok -> writer.removeFixture(tok, t.id, f.matchId) } },
+            onDismiss = { removeGame = null },
+        )
+    }
+}
+
+/** The announcement: format, draw, about, organiser, share. */
+@Composable
+private fun InfoTab(t: Tournament) {
+    val context = LocalContext.current
+    Column {
             // Worded per sport by the server — overs and ball for cricket, halves for
             // football, events and shuttle for badminton — so one card draws them all.
             SectionCard("Format") {
@@ -270,8 +437,6 @@ private fun TournamentContent(t: Tournament) {
                 Spacer(Modifier.width(8.dp))
                 Text("Share tournament", color = Text1, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
-            Spacer(Modifier.height(24.dp))
-        }
     }
 }
 

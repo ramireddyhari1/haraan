@@ -281,8 +281,13 @@ final class TournamentsController extends Controller
 
         $viewer = $request->attributes->get('auth_user');
 
+        $viewer = $viewer instanceof User ? $viewer : null;
+
         return response()->json([
-            'data' => self::payload($tournament, $viewer instanceof User ? $viewer : null),
+            // The board (teams, fixtures, points table) only here: the profile's list of
+            // tournaments doesn't need it.
+            'data' => self::payload($tournament, $viewer)
+                + ['board' => \App\Services\Tournaments\TournamentBoard::payload($tournament, $viewer)],
         ]);
     }
 

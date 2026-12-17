@@ -207,6 +207,7 @@ fun MainNavigation() {
           com.haraan.app.ui.tournaments.TournamentDetailScreen(
             tournamentId = t.id,
             onBack = { backStack.popEntry(t) },
+            onOpenMatch = { id -> backStack.add(MatchDetails(id = id)) },
           )
         }
         entry<Scoring> { s ->

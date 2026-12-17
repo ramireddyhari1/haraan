@@ -1480,6 +1480,12 @@ class LiveMatchController extends Controller
         return $cache[$key];
     }
 
+    /** The per-innings scorecards, for code outside this controller (tournament tables). */
+    public function inningsCardsFor(LiveMatch $match): array
+    {
+        return $this->buildInningsCards($match);
+    }
+
     /**
      * Replay the ball-by-ball action log into complete per-innings scorecards.
      * The live match row only keeps the current crease + bowler, so the full card

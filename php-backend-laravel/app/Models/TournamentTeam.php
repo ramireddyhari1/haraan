@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $name
  * @property string $name_key
  * @property ?string $logo_path
+ * @property ?string $emblem
  * @property array<int, array<string, mixed>> $members
  * @property int $sort
  * @property ?int $created_by
@@ -28,7 +29,7 @@ class TournamentTeam extends Model
 {
     use AuditsAdminChanges;
 
-    protected $fillable = ['tournament_id', 'name', 'logo_path', 'members', 'sort', 'created_by'];
+    protected $fillable = ['tournament_id', 'name', 'logo_path', 'emblem', 'members', 'sort', 'created_by'];
 
     protected $casts = [
         'members' => 'array',
@@ -73,7 +74,7 @@ class TournamentTeam extends Model
         return [
             'id' => (string) $this->id,
             'name' => $this->name,
-            'logo' => $this->logo_path ? MediaUrl::to($this->logo_path) : null,
+            'logo' => $this->logo_path ? MediaUrl::resolve($this->logo_path) : null,
             'members' => array_values((array) $this->members),
             'playing_count' => count($playing),
             'bench_count' => count($this->bench()),

@@ -59,6 +59,8 @@ data class Tournament(
   val hostName: String?,
   val hostUsername: String?,
   val mine: Boolean,
+  /** Teams, fixtures and table — only on the single-tournament read. */
+  val board: TournamentBoard? = null,
 )
 
 /** Everything the create wizard collects. Images are picked Uris; the repository encodes them. */
@@ -229,6 +231,9 @@ class TournamentRepository(private val baseUrl: String = ApiConfig.BASE_URL) {
     }
   }
 
+  /** For [TournamentBoardRepository], whose writes answer with the same shape. */
+  internal fun parsePublic(o: JSONObject): Tournament = parse(o)
+
   private fun parse(o: JSONObject): Tournament {
     fun str(key: String): String? = o.optString(key).takeIf { !o.isNull(key) && it.isNotBlank() }
     fun int(key: String): Int? = if (o.isNull(key) || !o.has(key)) null else o.optInt(key)
@@ -275,6 +280,7 @@ class TournamentRepository(private val baseUrl: String = ApiConfig.BASE_URL) {
       hostName = host?.optString("name")?.takeIf { it.isNotBlank() && it != "null" },
       hostUsername = host?.optString("username")?.takeIf { it.isNotBlank() && it != "null" },
       mine = o.optBoolean("mine"),
+      board = TournamentBoardParser.parse(o.optJSONObject("board")),
     )
   }
 

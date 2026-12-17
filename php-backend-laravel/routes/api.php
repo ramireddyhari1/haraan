@@ -537,6 +537,14 @@ Route::middleware(['auth.jwt', 'actionboard.profile'])
 Route::middleware('auth.jwt.optional')
     ->get('tournaments/{id}', [TournamentsController::class, 'show'])
     ->whereNumber('id');
+// Running a tournament (host only, checked in the controller): teams, fixtures.
+Route::middleware(['auth.jwt', 'throttle:60,1'])->prefix('tournaments/{id}')->whereNumber('id')->group(function () {
+    Route::post('teams', [\App\Http\Controllers\Api\TournamentBoardController::class, 'addTeam']);
+    Route::delete('teams/{team}', [\App\Http\Controllers\Api\TournamentBoardController::class, 'removeTeam'])->whereNumber('team');
+    Route::post('fixtures/generate', [\App\Http\Controllers\Api\TournamentBoardController::class, 'generate']);
+    Route::post('fixtures', [\App\Http\Controllers\Api\TournamentBoardController::class, 'addFixture']);
+    Route::delete('fixtures/{match}', [\App\Http\Controllers\Api\TournamentBoardController::class, 'removeFixture'])->whereNumber('match');
+});
 
 // The Instagram-style Home feed: recent posts from public accounts + a stories strip.
 // OPTIONAL auth so a guest can browse; a signed-in viewer gets `liked`/`mine` populated.
