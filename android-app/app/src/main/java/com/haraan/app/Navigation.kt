@@ -201,6 +201,7 @@ fun MainNavigation() {
             onBack = { backStack.popEntry(match) },
             onOpenMatch = { id -> backStack.add(MatchDetails(id = id)) },
             onReport = { backStack.add(SupportChat) },
+            onOpenTournament = { id -> backStack.add(TournamentDetails(id)) },
           )
         }
         entry<TournamentDetails> { t ->

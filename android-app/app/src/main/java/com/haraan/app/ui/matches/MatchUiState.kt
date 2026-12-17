@@ -283,6 +283,8 @@ data class MatchUiState(
     /** The server's line for where the match stands, e.g. "Seethapuram won by 5 wickets". */
     val resultLabel: String = "",
     val isLive: Boolean = true,
+    /** The tournament this match is a fixture of: (id, name), for the ⋮ menu's Go to tournament. */
+    val tournament: Pair<String, String>? = null,
     /** Which side won: 1 = team1, 2 = team2, 0 = live, tied or unknown. */
     val winnerTeam: Int = 0,
     /**

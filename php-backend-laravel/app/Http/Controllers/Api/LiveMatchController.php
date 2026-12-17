@@ -757,6 +757,10 @@ class LiveMatchController extends Controller
             // sport_state.paused = {reason, at}; viewers show it in place of the live feel.
             'paused' => $this->pausedState($match),
             'isPrivate' => (bool) $match->is_private,
+            // A tournament fixture links back to its tournament (the ⋮ menu's Go to tournament).
+            'tournament' => $match->tournament_id
+                ? (($tn = \App\Models\Tournament::query()->find($match->tournament_id)) ? ['id' => (string) $tn->id, 'name' => (string) $tn->name] : null)
+                : null,
             'joinCode' => (string) ($match->join_code ?? ''),
             // Squads carry each member's photo where the entry is linked to an account, so
             // the scorer's batter/bowler pickers can show a face instead of the same generic

@@ -239,6 +239,7 @@ private fun TournamentContent(
         if (board != null) {
             add("Matches")
             if (board.hasTable) add("Points Table")
+            if (board.supportsFixtures) add("Stats")
             add("Teams")
         }
         add("Info")
@@ -351,12 +352,14 @@ private fun TournamentContent(
                 board != null && tab == "Matches" -> MatchesTab(
                     board, busy,
                     onGenerate = { act { tok -> writer.generateFixtures(tok, t.id) } },
+                    onNextRound = { act { tok -> writer.drawNextRound(tok, t.id) } },
                     onAddGame = { addingGame = true },
                     onStart = onStart,
                     onRemove = { removeGame = it },
                     onOpen = { onOpenMatch(it.matchId) },
                 )
                 board != null && tab == "Points Table" -> PointsTableTab(board)
+                board != null && tab == "Stats" -> StatsTab(board)
                 board != null && tab == "Teams" -> TeamsTab(board, onAddTeam = { addingTeam = true }, onRemove = { removeTeam = it })
                 else -> InfoTab(t)
             }

@@ -542,6 +542,7 @@ Route::middleware(['auth.jwt', 'throttle:60,1'])->prefix('tournaments/{id}')->wh
     Route::post('teams', [\App\Http\Controllers\Api\TournamentBoardController::class, 'addTeam']);
     Route::delete('teams/{team}', [\App\Http\Controllers\Api\TournamentBoardController::class, 'removeTeam'])->whereNumber('team');
     Route::post('fixtures/generate', [\App\Http\Controllers\Api\TournamentBoardController::class, 'generate']);
+    Route::post('fixtures/next-round', [\App\Http\Controllers\Api\TournamentBoardController::class, 'nextRound']);
     Route::post('fixtures', [\App\Http\Controllers\Api\TournamentBoardController::class, 'addFixture']);
     Route::delete('fixtures/{match}', [\App\Http\Controllers\Api\TournamentBoardController::class, 'removeFixture'])->whereNumber('match');
 });

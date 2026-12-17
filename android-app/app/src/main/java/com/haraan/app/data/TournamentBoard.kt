@@ -23,7 +23,42 @@ data class TournamentBoard(
   val teams: List<TournamentTeamEntry>,
   val fixtures: List<TournamentFixture>,
   val table: List<PointsRow>,
+  /** The winner, once the final (or a whole league) is played. */
+  val champion: BoardTeam? = null,
+  /** Host only: the knockout round ready to draw. */
+  val nextRound: NextRound? = null,
+  /** Host only: why the next round can't be drawn yet. */
+  val nextRoundNote: String? = null,
+  val stats: TournamentStats = TournamentStats(),
 )
+
+data class BoardTeam(val teamId: String, val name: String, val short: String, val emblem: String?)
+
+data class NextRound(
+  /** "Draw the semi-finals". */
+  val title: String,
+  val pairs: List<Pair<BoardTeam, BoardTeam>>,
+  /** The team that goes straight through when the count is odd. */
+  val bye: BoardTeam?,
+)
+
+/** One row of a leaders list; [value] is the number the list is ranked by. */
+data class StatLeader(
+  val name: String,
+  val team: String,
+  val emblem: String?,
+  val value: Int,
+  /** The figures beside it: "12 inn · SR 142.3 · HS 54*". */
+  val detail: String,
+)
+
+data class TournamentStats(
+  val runs: List<StatLeader> = emptyList(),
+  val wickets: List<StatLeader> = emptyList(),
+  val sixes: List<StatLeader> = emptyList(),
+) {
+  val isEmpty get() = runs.isEmpty() && wickets.isEmpty() && sixes.isEmpty()
+}
 
 data class TournamentTeamEntry(
   val id: String,
@@ -112,6 +147,27 @@ internal object TournamentBoardParser {
     score = o?.str("score"),
   )
 
+  private fun team(o: JSONObject?): BoardTeam? = o?.let {
+    BoardTeam(teamId = it.optString("team_id"), name = it.optString("name"), short = it.optString("short"), emblem = it.str("emblem"))
+  }
+
+  private fun leaders(arr: JSONArray?, value: String, detail: (JSONObject) -> String): List<StatLeader> = buildList {
+    for (i in 0 until (arr?.length() ?: 0)) {
+      val r = arr!!.optJSONObject(i) ?: continue
+      add(StatLeader(name = r.optString("name"), team = r.optString("team"), emblem = r.str("emblem"), value = r.optInt(value), detail = detail(r)))
+    }
+  }
+
+  private fun stats(o: JSONObject?): TournamentStats {
+    if (o == null) return TournamentStats()
+    val inn = { r: JSONObject -> r.optInt("innings").let { if (it == 1) "1 inn" else "$it inn" } }
+    return TournamentStats(
+      runs = leaders(o.optJSONArray("runs"), "runs") { "${inn(it)} · SR ${it.optString("strike_rate")} · HS ${it.optString("best")}" },
+      wickets = leaders(o.optJSONArray("wickets"), "wickets") { "${inn(it)} · Econ ${it.optString("economy")} · Best ${it.optString("best")}" },
+      sixes = leaders(o.optJSONArray("sixes"), "sixes") { "${it.optInt("runs")} runs · ${it.optInt("fours")} fours" },
+    )
+  }
+
   fun parse(o: JSONObject?): TournamentBoard? {
     if (o == null) return null
     val stages = o.optJSONArray("stages")
@@ -186,6 +242,24 @@ internal object TournamentBoardParser {
           )
         }
       },
+      champion = team(o.optJSONObject("champion")),
+      nextRound = o.optJSONObject("next_round")?.let { n ->
+        val pairs = n.optJSONArray("pairs")
+        NextRound(
+          title = n.optString("title"),
+          pairs = buildList {
+            for (i in 0 until (pairs?.length() ?: 0)) {
+              val p = pairs!!.optJSONObject(i) ?: continue
+              val h = team(p.optJSONObject("home")) ?: continue
+              val a = team(p.optJSONObject("away")) ?: continue
+              add(h to a)
+            }
+          },
+          bye = team(n.optJSONObject("bye")),
+        )
+      },
+      nextRoundNote = o.str("next_round_note"),
+      stats = stats(o.optJSONObject("stats")),
     )
   }
 }
@@ -215,6 +289,9 @@ class TournamentBoardRepository(private val baseUrl: String = ApiConfig.BASE_URL
 
   suspend fun generateFixtures(token: String, tournamentId: String): Tournament =
     send(token, "POST", "/api/tournaments/${enc(tournamentId)}/fixtures/generate", JSONObject())
+
+  suspend fun drawNextRound(token: String, tournamentId: String): Tournament =
+    send(token, "POST", "/api/tournaments/${enc(tournamentId)}/fixtures/next-round", JSONObject())
 
   suspend fun addFixture(token: String, tournamentId: String, homeTeamId: String, awayTeamId: String, stage: String): Tournament =
     send(

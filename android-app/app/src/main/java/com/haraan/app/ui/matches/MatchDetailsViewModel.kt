@@ -200,6 +200,7 @@ class MatchDetailsViewModel : ViewModel() {
             status = o.optString("status"),
             resultLabel = o.optString("inningsLabel").takeUnless { it == "null" }.orEmpty(),
             isLive = o.optBoolean("isLive", false),
+            tournament = o.optJSONObject("tournament")?.let { t -> t.optString("id").takeIf { it.isNotBlank() }?.let { it to t.optString("name") } },
             winnerTeam = o.optInt("winnerTeam", -1).takeIf { it >= 0 } ?: winnerFromStatus(o),
             badgesUnlocked = o.optJSONArray("badgesUnlocked")?.let { arr ->
                 fun JSONObject.s(k: String) = optString(k).takeUnless { it == "null" }.orEmpty()

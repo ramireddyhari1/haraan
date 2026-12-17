@@ -273,8 +273,7 @@ final class TournamentBoard
     }
 
     /**
-     * Each side's runs, wickets and legal balls, from the ball-log scorecard. Cached against
-     * the match's last change, so a busy tournament page doesn't replay every match each time.
+     * Each side's runs, wickets and legal balls, from the ball-log scorecard.
      *
      * @return array{home: ?array{runs:int,wickets:int,balls:int,allOut:bool}, away: ?array{runs:int,wickets:int,balls:int,allOut:bool}}
      */
@@ -283,28 +282,231 @@ final class TournamentBoard
         if (strtolower((string) $m->status) === 'scheduled') {
             return ['home' => null, 'away' => null];
         }
-        $key = 'tournament-sides:'.$m->id.':'.($m->updated_at?->timestamp ?? 0);
+        $cards = self::cards($m);
+        $out = ['home' => null, 'away' => null];
+        foreach ($cards as $card) {
+            $side = ((int) ($card['battingTeam'] ?? 1)) === 2 ? 'away' : 'home';
+            $squad = $side === 'home' ? (array) $m->home_squad : (array) $m->away_squad;
+            $allOutAt = count($squad) >= 2 ? max(1, min(10, count($squad) - 1)) : 10;
+            [$o, $b] = array_pad(explode('.', (string) ($card['overs'] ?? '0.0')), 2, '0');
+            $prev = $out[$side] ?? ['runs' => 0, 'wickets' => 0, 'balls' => 0, 'allOut' => false];
+            $wickets = (int) ($card['wickets'] ?? 0);
+            $out[$side] = [
+                'runs' => $prev['runs'] + (int) ($card['runs'] ?? 0),
+                'wickets' => $prev['wickets'] + $wickets,
+                'balls' => $prev['balls'] + ((int) $o) * 6 + (int) $b,
+                'allOut' => $prev['allOut'] || $wickets >= $allOutAt,
+            ];
+        }
 
-        return Cache::remember($key, now()->addDay(), static function () use ($m): array {
-            $cards = app(LiveMatchController::class)->inningsCardsFor($m);
-            $out = ['home' => null, 'away' => null];
-            foreach ($cards as $card) {
-                $side = ((int) ($card['battingTeam'] ?? 1)) === 2 ? 'away' : 'home';
-                $squad = $side === 'home' ? (array) $m->home_squad : (array) $m->away_squad;
-                $allOutAt = count($squad) >= 2 ? max(1, min(10, count($squad) - 1)) : 10;
-                [$o, $b] = array_pad(explode('.', (string) ($card['overs'] ?? '0.0')), 2, '0');
-                $prev = $out[$side] ?? ['runs' => 0, 'wickets' => 0, 'balls' => 0, 'allOut' => false];
-                $wickets = (int) ($card['wickets'] ?? 0);
-                $out[$side] = [
-                    'runs' => $prev['runs'] + (int) ($card['runs'] ?? 0),
-                    'wickets' => $prev['wickets'] + $wickets,
-                    'balls' => $prev['balls'] + ((int) $o) * 6 + (int) $b,
-                    'allOut' => $prev['allOut'] || $wickets >= $allOutAt,
-                ];
+        return $out;
+    }
+
+    /** The ball-log scorecards, cached against the match's last change. */
+    private static function cards(LiveMatch $m): array
+    {
+        if (strtolower((string) $m->status) === 'scheduled') {
+            return [];
+        }
+        $key = 'tournament-cards:'.$m->id.':'.($m->updated_at?->timestamp ?? 0);
+
+        return Cache::remember($key, now()->addDay(), static fn (): array => app(LiveMatchController::class)->inningsCardsFor($m));
+    }
+
+    /**
+     * Leaders across every game played so far: runs, wickets, sixes. Players are told apart
+     * by team and name, the only identity a scorecard keeps.
+     *
+     * @param  \Illuminate\Support\Collection<int, LiveMatch>  $fixtures
+     * @return array{runs: array<int, array<string, mixed>>, wickets: array<int, array<string, mixed>>, sixes: array<int, array<string, mixed>>}
+     */
+    public static function stats($fixtures, $teamsById): array
+    {
+        $bat = [];
+        $bowl = [];
+        foreach ($fixtures as $m) {
+            $sides = [1 => (int) $m->tournament_home_team_id, 2 => (int) $m->tournament_away_team_id];
+            $seenBat = [];
+            $seenBowl = [];
+            foreach (self::cards($m) as $card) {
+                $battingNo = ((int) ($card['battingTeam'] ?? 1)) === 2 ? 2 : 1;
+                $batTeam = $sides[$battingNo];
+                $bowlTeam = $sides[3 - $battingNo];
+                foreach ((array) ($card['batters'] ?? []) as $b) {
+                    $name = trim((string) ($b['name'] ?? ''));
+                    if ($name === '') {
+                        continue;
+                    }
+                    $k = $batTeam.'|'.mb_strtolower($name);
+                    $row = $bat[$k] ?? ['name' => $name, 'team_id' => $batTeam, 'innings' => 0, 'runs' => 0, 'balls' => 0, 'fours' => 0, 'sixes' => 0, 'outs' => 0, 'best' => -1, 'best_out' => true];
+                    if (! isset($seenBat[$k])) {
+                        $row['innings']++;
+                        $seenBat[$k] = true;
+                    }
+                    $r = (int) ($b['runs'] ?? 0);
+                    $row['runs'] += $r;
+                    $row['balls'] += (int) ($b['balls'] ?? 0);
+                    $row['fours'] += (int) ($b['fours'] ?? 0);
+                    $row['sixes'] += (int) ($b['sixes'] ?? 0);
+                    $row['outs'] += ! empty($b['out']) ? 1 : 0;
+                    if ($r > $row['best']) {
+                        $row['best'] = $r;
+                        $row['best_out'] = ! empty($b['out']);
+                    }
+                    $bat[$k] = $row;
+                }
+                foreach ((array) ($card['bowlers'] ?? []) as $b) {
+                    $name = trim((string) ($b['name'] ?? ''));
+                    if ($name === '') {
+                        continue;
+                    }
+                    $k = $bowlTeam.'|'.mb_strtolower($name);
+                    $row = $bowl[$k] ?? ['name' => $name, 'team_id' => $bowlTeam, 'innings' => 0, 'wickets' => 0, 'runs' => 0, 'balls' => 0, 'best_w' => -1, 'best_r' => 0];
+                    if (! isset($seenBowl[$k])) {
+                        $row['innings']++;
+                        $seenBowl[$k] = true;
+                    }
+                    $w = (int) ($b['wickets'] ?? 0);
+                    $r = (int) ($b['runs'] ?? 0);
+                    $row['wickets'] += $w;
+                    $row['runs'] += $r;
+                    $row['balls'] += (int) ($b['balls'] ?? 0);
+                    if ($w > $row['best_w'] || ($w === $row['best_w'] && $r < $row['best_r'])) {
+                        $row['best_w'] = $w;
+                        $row['best_r'] = $r;
+                    }
+                    $bowl[$k] = $row;
+                }
             }
+        }
 
-            return $out;
-        });
+        $team = static function (int $id) use ($teamsById): array {
+            $tt = $teamsById->get($id);
+
+            return ['team_id' => (string) $id, 'team' => $tt ? self::shortName($tt->name) : '', 'emblem' => $tt?->emblem];
+        };
+        $batRow = static fn (array $r): array => ['name' => $r['name']] + $team($r['team_id']) + [
+            'innings' => $r['innings'], 'runs' => $r['runs'], 'balls' => $r['balls'], 'fours' => $r['fours'], 'sixes' => $r['sixes'],
+            'strike_rate' => $r['balls'] > 0 ? sprintf('%.1f', $r['runs'] * 100 / $r['balls']) : '-',
+            'best' => $r['best'] < 0 ? '-' : $r['best'].($r['best_out'] ? '' : '*'),
+        ];
+        $runs = array_values(array_filter($bat, static fn ($r) => $r['runs'] > 0));
+        usort($runs, static fn ($a, $b) => [$b['runs'], $a['balls'], $a['name']] <=> [$a['runs'], $b['balls'], $b['name']]);
+        $sixes = array_values(array_filter($bat, static fn ($r) => $r['sixes'] > 0));
+        usort($sixes, static fn ($a, $b) => [$b['sixes'], $b['runs'], $a['name']] <=> [$a['sixes'], $a['runs'], $b['name']]);
+        $wkts = array_values(array_filter($bowl, static fn ($r) => $r['wickets'] > 0));
+        usort($wkts, static fn ($a, $b) => [$b['wickets'], $a['runs'], $a['name']] <=> [$a['wickets'], $b['runs'], $b['name']]);
+
+        return [
+            'runs' => array_map($batRow, array_slice($runs, 0, 10)),
+            'sixes' => array_map($batRow, array_slice($sixes, 0, 5)),
+            'wickets' => array_map(static fn (array $r): array => ['name' => $r['name']] + $team($r['team_id']) + [
+                'innings' => $r['innings'], 'wickets' => $r['wickets'], 'runs' => $r['runs'],
+                'overs' => intdiv($r['balls'], 6).'.'.($r['balls'] % 6),
+                'economy' => $r['balls'] > 0 ? sprintf('%.2f', $r['runs'] * 6 / $r['balls']) : '-',
+                'best' => $r['best_w'].'/'.$r['best_r'],
+            ], array_slice($wkts, 0, 10)),
+        ];
+    }
+
+    /**
+     * What comes after the games played so far: the knockout round to draw, or why it can't
+     * be drawn yet, and the champion once there is one.
+     *
+     * Knockouts are followed by who is still in, not by round: a team is out once it loses a
+     * knockout game. So byes (an odd number of teams) simply carry a team into the next round.
+     *
+     * @param  \Illuminate\Support\Collection<int, TournamentTeam>  $teams
+     * @param  \Illuminate\Support\Collection<int, LiveMatch>  $fixtures
+     * @param  array<int, array<string, mixed>>  $table  the points table, ranked
+     * @return array{champion: ?TournamentTeam, next: ?array{stage: string, pairs: array<int, array{0: TournamentTeam, 1: TournamentTeam}>, bye: ?TournamentTeam}, note: ?string}
+     */
+    public static function progress(Tournament $t, $teams, $fixtures, array $table): array
+    {
+        $none = ['champion' => null, 'next' => null, 'note' => null];
+        $byId = $teams->keyBy('id');
+        if ($fixtures->isEmpty() || $teams->count() < 2) {
+            return $none;
+        }
+        $structure = (string) $t->structure;
+        $league = $fixtures->filter(fn (LiveMatch $m) => $m->tournament_stage === 'league');
+        $knockout = $fixtures->filter(fn (LiveMatch $m) => $m->tournament_stage !== 'league');
+        $done = static fn (LiveMatch $m): bool => in_array(self::outcome($m)['state'], ['won', 'tied', 'no_result'], true);
+
+        if ($knockout->isEmpty()) {
+            if (! self::hasTable($t) || $league->isEmpty()) {
+                return $none;
+            }
+            $left = $league->reject($done)->count();
+            if ($structure === 'league') {
+                if ($left > 0) {
+                    return $none;
+                }
+
+                return ['champion' => $byId->get((int) ($table[0]['team_id'] ?? 0)), 'next' => null, 'note' => null];
+            }
+            $size = $teams->count() >= 4 ? 4 : 2;
+            $stage = self::firstKnockoutStage($size);
+            if ($left > 0) {
+                return ['note' => 'Finish the '.$left.' league '.($left === 1 ? 'game' : 'games').' left, then draw the '.self::roundName($stage).' from the table.'] + $none;
+            }
+            $top = array_values(array_filter(array_map(fn ($r) => $byId->get((int) $r['team_id']), array_slice($table, 0, $size))));
+            if (count($top) < $size) {
+                return $none;
+            }
+            $pairs = $size === 4 ? [[$top[0], $top[3]], [$top[1], $top[2]]] : [[$top[0], $top[1]]];
+
+            return ['champion' => null, 'next' => ['stage' => $stage, 'pairs' => $pairs, 'bye' => null], 'note' => null];
+        }
+
+        // Knockouts under way.
+        $entrants = $structure === 'knockout'
+            ? $teams->pluck('id')->map(fn ($id) => (int) $id)->all()
+            : $knockout->flatMap(fn (LiveMatch $m) => [(int) $m->tournament_home_team_id, (int) $m->tournament_away_team_id])->unique()->values()->all();
+        $out = [];
+        $lastWin = [];
+        foreach ($knockout as $m) {
+            $o = self::outcome($m);
+            if (in_array($o['state'], ['scheduled', 'live'], true)) {
+                return $none;
+            }
+            if ($o['state'] !== 'won') {
+                return ['note' => 'A knockout game ended without a winner. Add the next game yourself with Add a game.'] + $none;
+            }
+            $h = (int) $m->tournament_home_team_id;
+            $a = (int) $m->tournament_away_team_id;
+            $out[$o['winner'] === $h ? $a : $h] = true;
+            $lastWin[$o['winner']] = (int) $m->tournament_match_no;
+        }
+        $alive = array_values(array_filter($entrants, fn ($id) => ! isset($out[$id]) && $byId->has($id)));
+        // Winners in the order their games were played, so game 1's winner meets game 2's;
+        // a team that hasn't played a knockout yet (a bye) goes last.
+        usort($alive, fn ($x, $y) => [$lastWin[$x] ?? PHP_INT_MAX, $x] <=> [$lastWin[$y] ?? PHP_INT_MAX, $y]);
+        if (count($alive) === 1) {
+            return ['champion' => $byId->get($alive[0]), 'next' => null, 'note' => null];
+        }
+        if (count($alive) < 1) {
+            return $none;
+        }
+        $teamsAlive = array_map(fn ($id) => $byId->get($id), $alive);
+        $bye = count($teamsAlive) % 2 === 1 ? array_pop($teamsAlive) : null;
+        $pairs = [];
+        for ($i = 0; $i + 1 < count($teamsAlive); $i += 2) {
+            $pairs[] = [$teamsAlive[$i], $teamsAlive[$i + 1]];
+        }
+
+        return ['champion' => null, 'next' => ['stage' => self::firstKnockoutStage(count($alive)), 'pairs' => $pairs, 'bye' => $bye], 'note' => null];
+    }
+
+    /** "semi-finals", "final", "quarter-finals", "next round". */
+    public static function roundName(string $stage): string
+    {
+        return match ($stage) {
+            'final' => 'final',
+            'semi_final' => 'semi-finals',
+            'quarter_final' => 'quarter-finals',
+            default => 'next round',
+        };
     }
 
     /**
@@ -477,6 +679,13 @@ final class TournamentBoard
         }
 
         $supports = self::supportsFixtures($t);
+        $table = self::hasTable($t) ? self::pointsTable($t, $teams->all(), $fixtures) : [];
+        $progress = self::progress($t, $teams, $fixtures, $table);
+        $brief = static fn (TournamentTeam $tt): array => [
+            'team_id' => (string) $tt->id, 'name' => $tt->name, 'short' => self::shortName($tt->name),
+            'emblem' => $tt->emblem, 'logo' => $tt->logo_path ? MediaUrl::resolve($tt->logo_path) : null,
+        ];
+        $next = $progress['next'];
 
         return [
             'can_manage' => $mine,
@@ -492,7 +701,17 @@ final class TournamentBoard
                 'short' => self::shortName($tt->name),
             ])->values()->all(),
             'fixtures' => $rows,
-            'points_table' => self::hasTable($t) ? self::pointsTable($t, $teams->all(), $fixtures) : [],
+            'points_table' => $table,
+            'champion' => $progress['champion'] ? $brief($progress['champion']) : null,
+            // Only the host draws the next round; viewers just see the champion.
+            'next_round' => ($mine && $next !== null) ? [
+                'stage' => $next['stage'],
+                'title' => 'Draw the '.self::roundName($next['stage']),
+                'pairs' => array_map(fn ($p) => ['home' => $brief($p[0]), 'away' => $brief($p[1])], $next['pairs']),
+                'bye' => $next['bye'] ? $brief($next['bye']) : null,
+            ] : null,
+            'next_round_note' => $mine ? $progress['note'] : null,
+            'stats' => self::stats($fixtures->reject(fn (LiveMatch $m) => strtolower((string) $m->status) === 'scheduled'), $byId),
         ];
     }
 }

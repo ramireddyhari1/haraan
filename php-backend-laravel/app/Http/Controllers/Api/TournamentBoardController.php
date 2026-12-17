@@ -143,6 +143,34 @@ class TournamentBoardController extends Controller
     }
 
     /** POST /api/tournaments/{id}/fixtures  {home_team_id, away_team_id, stage} — one game. */
+    /** Draws the next knockout round: from the table after the league, or from the winners. */
+    public function nextRound(Request $request, string $id): JsonResponse
+    {
+        [$t, $user, $error] = $this->hostOnly($request, $id);
+        if ($error) {
+            return $error;
+        }
+        if ($e = $this->fixturesUnsupported($t)) {
+            return $e;
+        }
+
+        return DB::transaction(function () use ($t, $user): JsonResponse {
+            $teams = TournamentTeam::query()->where('tournament_id', $t->id)->orderBy('sort')->orderBy('id')->lockForUpdate()->get();
+            $fixtures = TournamentBoard::fixtures($t);
+            $table = TournamentBoard::hasTable($t) ? TournamentBoard::pointsTable($t, $teams->all(), $fixtures) : [];
+            $next = TournamentBoard::progress($t, $teams, $fixtures, $table)['next'];
+            if ($next === null || $next['pairs'] === []) {
+                return response()->json(['error' => 'The next round can\'t be drawn yet.'], 422);
+            }
+            $no = TournamentBoard::nextMatchNo($t);
+            foreach ($next['pairs'] as [$home, $away]) {
+                TournamentBoard::createFixture($t, $home, $away, $next['stage'], $no++);
+            }
+
+            return $this->board($t, $user, 201);
+        });
+    }
+
     public function addFixture(Request $request, string $id): JsonResponse
     {
         [$t, $user, $error] = $this->hostOnly($request, $id);

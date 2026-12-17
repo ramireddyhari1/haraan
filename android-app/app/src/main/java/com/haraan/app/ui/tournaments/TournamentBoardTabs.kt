@@ -54,7 +54,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.haraan.app.data.BoardTeam
+import com.haraan.app.data.NextRound
 import com.haraan.app.data.PlayerLite
+import com.haraan.app.data.StatLeader
 import com.haraan.app.data.PlayerRepository
 import com.haraan.app.data.PointsRow
 import com.haraan.app.data.SavedTeam
@@ -79,6 +82,7 @@ private val Text3 = HaraanColors.TextMuted
 private val Stroke = HaraanColors.BorderLight
 private val Hair = Color(0xFFEEF1F5)
 private val Red = Color(0xFFDC2626)
+private val Gold = Color(0xFFB7791F)
 
 // ── Pieces shared by the tabs ───────────────────────────────────────────────────
 
@@ -147,6 +151,7 @@ internal fun MatchesTab(
     board: TournamentBoard,
     busy: Boolean,
     onGenerate: () -> Unit,
+    onNextRound: () -> Unit,
     onAddGame: () -> Unit,
     onStart: (TournamentFixture) -> Unit,
     onRemove: (TournamentFixture) -> Unit,
@@ -174,6 +179,12 @@ internal fun MatchesTab(
         return
     }
 
+    board.champion?.let { ChampionCard(it) ; Spacer(Modifier.height(12.dp)) }
+    board.nextRound?.let { NextRoundCard(it, busy, onNextRound); Spacer(Modifier.height(12.dp)) }
+    board.nextRoundNote?.let {
+        Text(it, color = Text2, fontSize = 13.5.sp, lineHeight = 19.sp, modifier = Modifier.padding(horizontal = 4.dp))
+        Spacer(Modifier.height(12.dp))
+    }
     if (board.canManage) {
         OutlineButton("Add a game", Modifier.fillMaxWidth(), onAddGame)
         Spacer(Modifier.height(12.dp))
@@ -242,6 +253,88 @@ private fun FixtureCard(f: TournamentFixture, host: Boolean, onStart: () -> Unit
             else -> Text(f.status, color = Blue, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
         }
     }
+}
+
+/** The winner, said plainly: crest, name, one line under it. */
+@Composable
+private fun ChampionCard(team: BoardTeam) {
+    CardBox {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            TeamCrest(team.emblem, team.short, 44.dp)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("CHAMPIONS", color = Gold, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp)
+                Spacer(Modifier.height(2.dp))
+                Text(team.name, color = Text1, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** Host only: the knockout round that can be drawn now, its pairings shown before the tap. */
+@Composable
+private fun NextRoundCard(next: NextRound, busy: Boolean, onDraw: () -> Unit) {
+    CardBox {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Text(next.title, color = Text1, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            next.pairs.forEach { (a, b) ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TeamCrest(a.emblem, a.short, 22.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text(a.name, color = Text1, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text("v", color = Text3, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 8.dp))
+                    Text(b.name, color = Text1, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    TeamCrest(b.emblem, b.short, 22.dp)
+                }
+            }
+            next.bye?.let {
+                Spacer(Modifier.height(4.dp))
+                Text("${it.name} goes straight through.", color = Text2, fontSize = 13.sp)
+            }
+            Spacer(Modifier.height(12.dp))
+            PrimaryButton(if (busy) "Drawing…" else next.title, enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = onDraw)
+        }
+    }
+}
+
+// ── Stats ───────────────────────────────────────────────────────────────────────
+
+@Composable
+internal fun StatsTab(board: TournamentBoard) {
+    val st = board.stats
+    if (st.isEmpty) {
+        EmptyNote("No stats yet", "The leaders show here once games are scored ball by ball.")
+        return
+    }
+    LeaderList("Most runs", "R", st.runs)
+    LeaderList("Most wickets", "W", st.wickets)
+    LeaderList("Most sixes", "6s", st.sixes)
+}
+
+@Composable
+private fun LeaderList(title: String, unit: String, rows: List<StatLeader>) {
+    if (rows.isEmpty()) return
+    Text(title, color = Text1, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+    CardBox {
+        rows.forEachIndexed { i, r ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${i + 1}", color = Text2, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(20.dp))
+                TeamCrest(r.emblem, r.team, 26.dp)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(r.name, color = Text1, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${r.team} · ${r.detail}", color = Text3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.width(8.dp))
+                Text("${r.value}", color = Text1, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(" $unit", color = Text3, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+            if (i < rows.lastIndex) Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(1.dp).background(Hair))
+        }
+    }
+    Spacer(Modifier.height(18.dp))
 }
 
 // ── Points table ────────────────────────────────────────────────────────────────

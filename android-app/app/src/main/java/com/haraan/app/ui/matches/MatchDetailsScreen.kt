@@ -43,6 +43,8 @@ fun MatchDetailsScreen(
     onOpenMatch: (matchId: String) -> Unit = {},
     /** "Report match" in the ⋮ menu: opens Support chat. */
     onReport: () -> Unit = {},
+    /** "Go to tournament" in the ⋮ menu, for a tournament fixture. */
+    onOpenTournament: (String) -> Unit = {},
     viewModel: MatchDetailsViewModel = viewModel(),
     modifier: Modifier = Modifier
 ) {
@@ -314,6 +316,7 @@ fun MatchDetailsScreen(
                                     android.widget.Toast.makeText(loadContext, "Refreshing…", android.widget.Toast.LENGTH_SHORT).show()
                                 })
                                 if (matchId.isNotBlank()) add("Gallery" to { showClips = true })
+                                d.tournament?.let { (tid, _) -> add("Go to tournament" to { onOpenTournament(tid) }) }
                                 // A private match (opened by code) has no public page to send.
                                 if (matchId.isNotBlank() && joinCode.isBlank()) add("Share match" to {
                                     val url = "https://haraan.app/gamehub/actionboard/match/$matchId"

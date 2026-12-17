@@ -160,4 +160,68 @@ class TournamentBoardTest extends TestCase
         $this->assertFalse($seen['can_manage']);
         $this->assertArrayNotHasKey('squad_a', $seen['fixtures'][0]);
     }
+
+    public function test_league_then_semis_then_final_crowns_a_champion(): void
+    {
+        $host = $this->player('reddy');
+        $tid = $this->tournament($host);
+        foreach (['A Team', 'B Team', 'C Team', 'D Team'] as $name) {
+            $this->addTeam($host, $tid, $name)->assertCreated();
+        }
+        $board = $this->postJson("/api/tournaments/$tid/fixtures/generate", [], $this->auth($host))->assertCreated()->json('data.board');
+        $this->assertNull($board['next_round']);
+        $this->assertSame('Finish the 6 league games left, then draw the semi-finals from the table.', $board['next_round_note']);
+        $this->postJson("/api/tournaments/$tid/fixtures/next-round", [], $this->auth($host))->assertStatus(422);
+
+        // A beats everyone, B beats C and D, C beats D: table A, B, C, D.
+        $rank = ['A Team' => 4, 'B Team' => 3, 'C Team' => 2, 'D Team' => 1];
+        foreach ($board['fixtures'] as $f) {
+            $win = $rank[$f['home']['name']] > $rank[$f['away']['name']] ? $f['home']['name'] : $f['away']['name'];
+            $this->finish($f['match_id'], $win.' won by 5 runs', 0, 0);
+        }
+        $board = $this->getJson("/api/tournaments/$tid", $this->auth($host))->json('data.board');
+        $this->assertSame(['A Team', 'B Team', 'C Team', 'D Team'], collect($board['points_table'])->pluck('name')->all());
+        $this->assertSame('Draw the semi-finals', $board['next_round']['title']);
+        $this->assertSame(['A Team', 'D Team'], [$board['next_round']['pairs'][0]['home']['name'], $board['next_round']['pairs'][0]['away']['name']]);
+        $this->assertSame(['B Team', 'C Team'], [$board['next_round']['pairs'][1]['home']['name'], $board['next_round']['pairs'][1]['away']['name']]);
+        // Viewers don't get the host's button.
+        $this->assertNull($this->getJson("/api/tournaments/$tid")->json('data.board.next_round'));
+
+        $board = $this->postJson("/api/tournaments/$tid/fixtures/next-round", [], $this->auth($host))->assertCreated()->json('data.board');
+        $semis = collect($board['fixtures'])->where('stage', 'semi_final')->values();
+        $this->assertSame(['Semi-final 1', 'Semi-final 2'], $semis->pluck('label')->all());
+        $this->assertNull($board['next_round']);
+
+        // D upsets A; B wins the other: the final is D v B.
+        $this->finish($semis[0]['match_id'], 'D Team won by 2 wickets', 0, 0);
+        $this->finish($semis[1]['match_id'], 'B Team won by 9 runs', 0, 0);
+        $board = $this->postJson("/api/tournaments/$tid/fixtures/next-round", [], $this->auth($host))->assertCreated()->json('data.board');
+        $final = collect($board['fixtures'])->firstWhere('stage', 'final');
+        $this->assertSame(['D Team', 'B Team'], [$final['home']['name'], $final['away']['name']]);
+        $this->assertNull($board['champion']);
+
+        $this->finish($final['match_id'], 'B Team won by 1 run', 0, 0);
+        $board = $this->getJson("/api/tournaments/$tid")->json('data.board');
+        $this->assertSame('B Team', $board['champion']['name']);
+        $this->postJson("/api/tournaments/$tid/fixtures/next-round", [], $this->auth($host))->assertStatus(422);
+
+        // The match page links back to its tournament.
+        $this->getJson('/api/live-matches/'.$final['match_id'])->assertOk()->assertJsonPath('tournament.id', $tid);
+    }
+
+    public function test_a_knockout_with_an_odd_team_gives_a_bye(): void
+    {
+        $host = $this->player('reddy');
+        $tid = $this->tournament($host, 'knockout');
+        foreach (['A Team', 'B Team', 'C Team'] as $name) {
+            $this->addTeam($host, $tid, $name)->assertCreated();
+        }
+        $board = $this->postJson("/api/tournaments/$tid/fixtures/generate", [], $this->auth($host))->assertCreated()->json('data.board');
+        $this->assertCount(1, $board['fixtures']);
+        $this->finish($board['fixtures'][0]['match_id'], 'A Team won by 3 runs', 0, 0);
+
+        $board = $this->postJson("/api/tournaments/$tid/fixtures/next-round", [], $this->auth($host))->assertCreated()->json('data.board');
+        $final = collect($board['fixtures'])->firstWhere('stage', 'final');
+        $this->assertSame(['A Team', 'C Team'], [$final['home']['name'], $final['away']['name']]);
+    }
 }
