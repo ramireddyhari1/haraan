@@ -326,14 +326,14 @@ internal fun WagonWheel(inn: InningsInsight, only: Int = 0) {
             BallGlyph(CrexColors.FourBall, 13.dp)
             Spacer(Modifier.width(7.dp))
             Text(
-                "${shots.count { it.runs == 4 }} fours",
+                shots.count { it.runs == 4 }.let { "$it four${if (it == 1) "" else "s"}" },
                 color = CrexColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.width(16.dp))
             BallGlyph(CrexColors.SixBall, 13.dp)
             Spacer(Modifier.width(7.dp))
             Text(
-                "${shots.count { it.runs >= 6 }} sixes",
+                shots.count { it.runs >= 6 }.let { "$it six${if (it == 1) "" else "es"}" },
                 color = CrexColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
             )
         }

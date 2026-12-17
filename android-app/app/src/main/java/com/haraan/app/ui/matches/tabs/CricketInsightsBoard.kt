@@ -1037,11 +1037,8 @@ internal fun ScoringSection(matchId: String, innings: List<InningsInsight>, stat
 // ── Shots ───────────────────────────────────────────────────────────────────
 
 /**
- * Every stroke the scorer named, drawn as the batter playing it.
- *
- * The biggest stroke leads at full width; the rest sit two to a row. Each figure opens in
- * stance and swings into its shot as it arrives, and plays it again under your thumb with
- * the knock that stroke's best ball made — twice for a six, once for a four.
+ * Every stroke the scorer named, most runs first, as one ruled list: a small ground with
+ * the stroke's region shaded, its name and boundaries, and the runs it made.
  */
 @Composable
 internal fun ShotsSection(matchId: String, innings: List<InningsInsight>, state: MatchUiState) {
@@ -1055,9 +1052,7 @@ internal fun ShotsSection(matchId: String, innings: List<InningsInsight>, state:
     if (strokes.isEmpty()) {
         BoardCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                com.haraan.app.ui.matches.ShotFigure(
-                    com.haraan.app.ui.matches.ShotKind.COVER_DRIVE, Color(0xFFB8C2CF), Modifier.size(64.dp),
-                )
+                StrokeDirection(null, Color(0xFFB8C2CF), Modifier.size(48.dp))
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text("No shots named yet", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -1072,100 +1067,101 @@ internal fun ShotsSection(matchId: String, innings: List<InningsInsight>, state:
         return
     }
     val totalRuns = inn.runs.coerceAtLeast(1)
-    val (topKind, top) = strokes.first()
-    StrokeCard(topKind, top, colour, featured = true, share = top.runs * 100 / totalRuns)
-    val rest = strokes.drop(1)
-    rest.chunked(2).forEach { pair ->
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            pair.forEach { (kind, stat) ->
-                StrokeCard(kind, stat, colour, featured = false, share = 0, modifier = Modifier.weight(1f))
-            }
-            if (pair.size == 1) Spacer(Modifier.weight(1f))
+    // One ruled list, like a scorebook: where the stroke goes, its name, what it made.
+    BoardCard(padding = 0.dp) {
+        strokes.forEachIndexed { i, (kind, stat) ->
+            if (i > 0) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp).background(Hair))
+            StrokeRow(kind, stat, if (i == 0) colour else Color(0xFF94A3B8), top = i == 0, share = stat.runs * 100 / totalRuns)
         }
     }
 }
 
+/** Where a right-hander plays each stroke, as a wagon-wheel zone (0 = straight, clockwise). */
+private fun strokeZone(kind: com.haraan.app.ui.matches.ShotKind): Int = when (kind) {
+    com.haraan.app.ui.matches.ShotKind.STRAIGHT_DRIVE, com.haraan.app.ui.matches.ShotKind.LOFTED -> 0
+    com.haraan.app.ui.matches.ShotKind.COVER_DRIVE -> 1
+    com.haraan.app.ui.matches.ShotKind.SQUARE_DRIVE, com.haraan.app.ui.matches.ShotKind.CUT -> 2
+    com.haraan.app.ui.matches.ShotKind.REVERSE_SWEEP, com.haraan.app.ui.matches.ShotKind.EDGE -> 3
+    com.haraan.app.ui.matches.ShotKind.LEG_GLANCE, com.haraan.app.ui.matches.ShotKind.SCOOP -> 4
+    com.haraan.app.ui.matches.ShotKind.PULL, com.haraan.app.ui.matches.ShotKind.HOOK,
+    com.haraan.app.ui.matches.ShotKind.SWEEP -> 5
+    com.haraan.app.ui.matches.ShotKind.FLICK, com.haraan.app.ui.matches.ShotKind.SLOG_SWEEP,
+    com.haraan.app.ui.matches.ShotKind.SLOG -> 6
+    com.haraan.app.ui.matches.ShotKind.ON_DRIVE -> 7
+}
+
+/**
+ * A ground seen from above with the stroke's region shaded: the batter's end at the
+ * centre, straight down the ground at the top. Reads like the wagon wheel above it.
+ */
 @Composable
-private fun StrokeCard(
+private fun StrokeDirection(zone: Int?, colour: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val r = size.minDimension / 2f
+        val c = Offset(size.width / 2f, size.height / 2f)
+        drawCircle(Color(0xFFF1F4F7), r, c)
+        drawCircle(Color(0xFFDDE3EA), r, c, style = Stroke(1.dp.toPx()))
+        drawCircle(Color(0xFFE4E9EF), r * 0.55f, c, style = Stroke(1.dp.toPx()))
+        if (zone != null) {
+            val centre = zone * 45f - 90f
+            drawArc(
+                colour.copy(alpha = 0.9f),
+                startAngle = centre - 22.5f,
+                sweepAngle = 45f,
+                useCenter = true,
+                topLeft = Offset(c.x - r, c.y - r),
+                size = Size(r * 2, r * 2),
+            )
+        }
+        // The pitch, running up from the batter's end.
+        val pw = r * 0.14f
+        drawRect(Color(0xFFCBD3DC), Offset(c.x - pw / 2f, c.y - r * 0.42f), Size(pw, r * 0.42f))
+        drawCircle(Ink, r * 0.09f, c)
+    }
+}
+
+@Composable
+private fun StrokeRow(
     kind: com.haraan.app.ui.matches.ShotKind,
     stat: com.haraan.app.data.ShotTypeStat,
     colour: Color,
-    featured: Boolean,
+    top: Boolean,
     share: Int,
-    modifier: Modifier = Modifier,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val source = remember { MutableInteractionSource() }
-    var replay by remember { mutableIntStateOf(0) }
-    val ink = if (featured) colour else Color(0xFF64748B)
-    Box(
-        modifier
+    Row(
+        Modifier
             .fillMaxWidth()
-            .pressScale(source)
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color.White)
-            .border(1.dp, Hair, RoundedCornerShape(18.dp))
-            .clickable(interactionSource = source, indication = null) {
-                replay++
+            .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {
                 scope.launch { cricketThud(ctx, if (stat.sixes > 0) Thud.SIX else Thud.FOUR) }
-            },
+            }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (featured) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(112.dp).clip(RoundedCornerShape(16.dp)).background(colour.copy(alpha = 0.07f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    com.haraan.app.ui.matches.ShotFigure(kind, ink, Modifier.size(100.dp), replay)
-                }
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Best stroke", color = Muted, fontSize = 12.sp)
-                    Text(kind.label, color = Ink, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                    Spacer(Modifier.height(6.dp))
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            "${stat.runs}",
-                            color = Ink,
-                            fontSize = 30.sp,
-                            fontFamily = com.haraan.app.theme.ArchivoDisplay,
-                            style = TextStyle(fontFeatureSettings = "tnum"),
-                        )
-                        Text(" runs", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 5.dp))
-                    }
-                    Text(
-                        strokeLine(stat) + if (share > 0) " · $share% of the innings" else "",
-                        color = Muted,
-                        fontSize = 12.sp,
-                        maxLines = 2,
-                    )
-                }
-            }
-        } else {
-            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                com.haraan.app.ui.matches.ShotFigure(kind, ink, Modifier.size(60.dp), replay)
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        kind.label,
-                        color = Ink,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        "${stat.runs} runs",
-                        color = Ink,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        style = TextStyle(fontFeatureSettings = "tnum"),
-                    )
-                    Text(strokeLine(stat), color = Muted, fontSize = 11.sp, maxLines = 1)
-                }
-            }
+        StrokeDirection(strokeZone(kind), colour, Modifier.size(if (top) 46.dp else 38.dp))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                kind.label,
+                color = Ink,
+                fontSize = if (top) 15.sp else 14.sp,
+                fontWeight = if (top) FontWeight.Bold else FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(strokeLine(stat), color = Muted, fontSize = 12.sp, maxLines = 1)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                "${stat.runs}",
+                color = Ink,
+                fontSize = if (top) 22.sp else 18.sp,
+                fontFamily = com.haraan.app.theme.ArchivoDisplay,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+            )
+            Text("$share% of runs", color = Muted, fontSize = 11.sp)
         }
     }
 }
