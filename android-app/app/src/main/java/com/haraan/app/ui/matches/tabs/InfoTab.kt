@@ -1,6 +1,5 @@
 package com.haraan.app.ui.matches.tabs
 
-import com.haraan.app.ui.matches.opensPlayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -14,8 +13,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.shape.CircleShape
-import com.haraan.app.data.SquadMember
 import com.haraan.app.ui.matches.CrexColors
 import com.haraan.app.ui.matches.InningsCard
 import com.haraan.app.ui.matches.MatchUiState
@@ -42,14 +39,7 @@ fun InfoTab(state: MatchUiState, modifier: Modifier = Modifier) {
             item { InningsSummaryCard(card) }
         }
 
-        // Squads
-        val squads = listOf(
-            (state.team1FullName.ifBlank { state.team1 }) to state.homeSquad,
-            (state.team2FullName.ifBlank { state.team2 }) to state.awaySquad,
-        )
-        squads.forEach { (name, squad) ->
-            if (squad.isNotEmpty()) item { SquadCard(name, squad) }
-        }
+        // Squads live on their own tab; Info stays the match facts and the two innings.
     }
 }
 
@@ -99,57 +89,6 @@ private fun HighlightRow(label: String, value: String) {
     }
 }
 
-@Composable
-private fun SquadCard(teamName: String, squad: List<SquadMember>) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(CrexColors.Surface)
-            .border(1.dp, CrexColors.Border, RoundedCornerShape(16.dp))
-            .padding(18.dp)
-    ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(teamName.uppercase(), color = CrexColors.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-            Text("${squad.size} players", color = CrexColors.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-        }
-        Spacer(Modifier.height(12.dp))
-        // Two players per row (side by side) instead of a long single column.
-        squad.chunked(2).forEachIndexed { rowIndex, pair ->
-            if (rowIndex > 0) Spacer(Modifier.height(12.dp))
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                SquadMemberCell(pair[0], Modifier.weight(1f))
-                Spacer(Modifier.width(10.dp))
-                if (pair.size > 1) {
-                    SquadMemberCell(pair[1], Modifier.weight(1f))
-                } else {
-                    Spacer(Modifier.weight(1f))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SquadMemberCell(m: SquadMember, modifier: Modifier = Modifier) {
-    Row(modifier = modifier.opensPlayer(m.name), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier = Modifier.size(26.dp).clip(CircleShape).background(CrexColors.Background).border(1.dp, CrexColors.Border, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(m.name.firstOrNull()?.uppercase() ?: "?", color = CrexColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        }
-        Spacer(Modifier.width(8.dp))
-        Text(m.name, color = CrexColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
-        if (m.isGuest || m.id.isBlank()) {
-            Spacer(Modifier.width(6.dp))
-            Box(Modifier.clip(RoundedCornerShape(5.dp)).background(CrexColors.Border).padding(horizontal = 5.dp, vertical = 1.dp)) {
-                Text("G", color = CrexColors.TextSecondary, fontSize = 8.sp, fontWeight = FontWeight.Bold)
-            }
-        }
-    }
-}
-
 /**
  * Single header card: the matchup (teams + logos) and the match facts in one surface,
  * so the tab opens with one clean card instead of two near-duplicate ones. "Format" is
@@ -163,7 +102,15 @@ private fun MatchOverviewCard(state: MatchUiState) {
     // Only rows we actually have values for — an empty field is omitted, not faked.
     // Competition is the eyebrow above, so it's excluded here to avoid the duplicate.
     val rows = buildList {
-        if (state.status.isNotBlank()) add("Status" to state.status)
+        // The flat status field can carry a bare score ("70/4"), which says nothing here:
+        // a finished match shows its result, a live one says so, and a score is dropped.
+        val result = state.resultLabel.trim()
+        when {
+            !state.isLive && result.isNotBlank() -> add("Result" to result)
+            state.isLive -> add("Status" to "Live")
+            state.status.isNotBlank() && !Regex("""^\d+(/\d+)?(\s*\(.*\))?$""").matches(state.status.trim()) ->
+                add("Status" to state.status)
+        }
         if (state.venue.isNotBlank()) add("Venue" to state.venue)
         // "Starts" when the creator set a time, "Started" when this is simply when they
         // began scoring - the two are not the same claim.
