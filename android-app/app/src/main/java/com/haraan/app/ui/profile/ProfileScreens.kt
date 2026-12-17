@@ -17,6 +17,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -2594,6 +2595,24 @@ private fun ProfileBand(
                         if (tier.isMember) {
                             Spacer(Modifier.width(8.dp))
                             com.haraan.app.ui.membership.MemberTierChip(tier, compact = true)
+                        }
+                    }
+                    // Likes their award cards collected across all their matches.
+                    val likes = p.social?.likesCount ?: 0
+                    if (likes > 0) {
+                        Spacer(Modifier.width(8.dp))
+                        Row(
+                            Modifier.clip(RoundedCornerShape(999.dp))
+                                .border(1.dp, onBand.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
+                                .padding(horizontal = 9.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Default.Favorite, "Likes", tint = Color(0xFFFF5A6E), modifier = Modifier.size(12.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                java.text.NumberFormat.getIntegerInstance(java.util.Locale("en", "IN")).format(likes),
+                                color = onBand, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            )
                         }
                     }
                 }

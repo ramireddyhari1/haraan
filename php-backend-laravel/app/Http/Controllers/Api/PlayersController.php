@@ -308,6 +308,10 @@ final class PlayersController extends Controller
         return [
             'followers_count' => $user->followers()->count(),
             'following_count' => $user->following()->count(),
+            // Hearts on this player's MVP-tab award cards, summed over every match.
+            'likes_count' => filled($user->player_id)
+                ? DB::table('match_award_likes')->where('player_id', (string) $user->player_id)->count()
+                : 0,
             // Never true for your own profile: you cannot follow yourself, and the
             // button slot becomes Share there instead.
             'is_following' => $viewer instanceof User && ! $isSelf && $viewer->isFollowing($user),

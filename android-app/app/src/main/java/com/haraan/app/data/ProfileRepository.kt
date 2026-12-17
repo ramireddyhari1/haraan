@@ -274,6 +274,8 @@ data class SocialState(
   val followsMe: Boolean,
   val isSelf: Boolean,
   val canFollow: Boolean,
+  /** Hearts on their MVP-tab award cards, summed over every match. */
+  val likesCount: Int = 0,
   /**
    * Have I blocked them. Only ever MY block — the server never reports being blocked
    * BY someone, because telling you a block exists hands you the thing it withholds.
@@ -753,6 +755,7 @@ class ProfileRepository(
           followsMe = s.optBoolean("follows_me", false),
           isSelf = s.optBoolean("is_self", false),
           canFollow = s.optBoolean("can_follow", false),
+          likesCount = s.optInt("likes_count", 0),
           isBlocked = s.optBoolean("is_blocked", false),
           feedMuted = if (s.has("feed_muted") && !s.isNull("feed_muted")) s.optBoolean("feed_muted") else null,
         )

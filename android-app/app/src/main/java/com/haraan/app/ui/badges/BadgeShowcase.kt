@@ -87,7 +87,8 @@ fun BadgeShowcaseCard(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top) {
                 showcase.forEach { b ->
                     Column(Modifier.width(104.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        BadgeMedal(b.tier, b.icon, size = 96.dp, count = b.count, contentDescription = b.label)
+                        val (figure, word) = medalFace(b.label.substringBefore(" ×"), b.count)
+                        com.haraan.app.ui.matches.tabs.MedalCoin(figure, word, normalTier(b.tier), career = false, size = 92.dp)
                         Spacer(Modifier.height(6.dp))
                         Text(b.label.substringBefore(" ×"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center, maxLines = 2, lineHeight = 16.sp)
@@ -97,6 +98,33 @@ fun BadgeShowcaseCard(
             }
         }
     }
+}
+
+/**
+ * What a badge's medal shows: the number it stands for and one word under it.
+ * "500 runs" → 500 RUNS, "Half Century" → 50 FIFTY, "MVP x5" → 5 MVP. A badge with no
+ * number of its own shows how many times it was earned.
+ */
+internal fun medalFace(label: String, count: Int): Pair<String, String> {
+    val l = label.trim()
+    fun fmt(n: Int) = java.text.NumberFormat.getIntegerInstance(java.util.Locale("en", "IN")).format(n)
+    Regex("^(\\d+)[\\s-]+(.+)$").find(l)?.let { m ->
+        return fmt(m.groupValues[1].toInt()) to m.groupValues[2].replace('-', ' ').uppercase().take(12)
+    }
+    when (l.lowercase()) {
+        "half century" -> return "50" to "FIFTY"
+        "first century", "century" -> return "100" to "CENTURY"
+        "man of the match" -> return (if (count > 0) fmt(count) else "1") to "POTM"
+        "first match" -> return "1" to "MATCH"
+        "first win" -> return "1" to "WIN"
+    }
+    Regex("^(.+?)\\s*x(\\d+)$", RegexOption.IGNORE_CASE).find(l)?.let { m ->
+        return m.groupValues[2] to m.groupValues[1].uppercase().take(12)
+    }
+    Regex("^(.+?)\\s+(\\d+)$").find(l)?.let { m ->
+        return fmt(m.groupValues[2].toInt()) to m.groupValues[1].substringAfterLast(' ').uppercase().take(12)
+    }
+    return (if (count > 0) fmt(count) else "1") to l.substringBefore(' ').uppercase().take(12)
 }
 
 /** A tier's colour on the dark stage. */

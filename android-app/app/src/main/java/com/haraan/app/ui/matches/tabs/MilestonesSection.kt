@@ -210,11 +210,17 @@ private fun metalFor(tier: String): Metal = when (tier) {
  */
 @Composable
 internal fun MedalCoin(look: MilestoneLook, size: Dp, modifier: Modifier = Modifier) {
-    val metal = metalFor(look.tier)
     // A career mark says so on the medal itself, so "50 SIXES" is never read as this match's.
     val career = look.kicker != "TODAY"
     val word = if (!career) look.title.uppercase()
         else look.unit.split(' ').firstOrNull { it in setOf("RUNS", "WICKETS", "MATCHES", "SIXES") } ?: look.unit
+    MedalCoin(look.figure, word, look.tier, career, size, modifier)
+}
+
+/** The same medal from its parts: [figure] on the face, [word] under it, CAREER over it when [career]. */
+@Composable
+fun MedalCoin(figure: String, word: String, tier: String, career: Boolean, size: Dp, modifier: Modifier = Modifier) {
+    val metal = metalFor(tier)
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
             val r = this.size.minDimension / 2f
@@ -260,7 +266,7 @@ internal fun MedalCoin(look: MilestoneLook, size: Dp, modifier: Modifier = Modif
             )
         }
         val density = androidx.compose.ui.platform.LocalDensity.current
-        val figSize = with(density) { (size * (if (look.figure.length <= 3) 0.32f else if (look.figure.length <= 5) 0.25f else 0.2f)).toSp() }
+        val figSize = with(density) { (size * (if (figure.length <= 3) 0.32f else if (figure.length <= 5) 0.25f else 0.2f)).toSp() }
         val wordSize = with(density) { (size * 0.085f).toSp() }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             if (career) Text(
@@ -268,12 +274,12 @@ internal fun MedalCoin(look: MilestoneLook, size: Dp, modifier: Modifier = Modif
                 letterSpacing = 1.sp, maxLines = 1, lineHeight = wordSize,
             )
             Text(
-                look.figure, lineHeight = figSize, color = Color.White, fontSize = figSize, fontWeight = FontWeight.Black, maxLines = 1,
+                figure, lineHeight = figSize, color = Color.White, fontSize = figSize, fontWeight = FontWeight.Black, maxLines = 1,
                 style = num.copy(shadow = androidx.compose.ui.graphics.Shadow(metal.ink.copy(alpha = 0.85f), androidx.compose.ui.geometry.Offset(0f, 3f), 4f)),
             )
             Text(
                 word, color = metal.ink, fontSize = wordSize, fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 1.sp, maxLines = 1,
+                letterSpacing = if (word.length > 8) 0.2.sp else 1.sp, maxLines = 1,
             )
         }
     }
