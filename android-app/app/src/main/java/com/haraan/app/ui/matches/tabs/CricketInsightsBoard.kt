@@ -265,17 +265,17 @@ internal fun MatchProgressSection(matchId: String, innings: List<InningsInsight>
         if (mode == 0 && innings.size > 1) {
             SideLegend(innings, state, colours, side) { side = it }
             Spacer(Modifier.height(12.dp))
-        } else if (mode != 0) {
+        } else if (mode == 2) {
             SideLegend(innings, state, colours, -1) {}
             Spacer(Modifier.height(12.dp))
         }
         when (mode) {
             0 -> innings.getOrNull(side)?.let { OverSkyline(it, colours[side]) }
-            1 -> OverLines(
-                innings.map { inn -> inn.progress.map { it.total.toFloat() } },
-                innings.map { inn -> inn.progress.map { it.wickets } },
+            1 -> WormChart(
+                innings,
                 colours,
-                decimals = false,
+                innings.map { if (it.battingTeam == 2) state.team2 else state.team1 },
+                Regex("(\\d+)").find(state.competition)?.value?.toIntOrNull() ?: 0,
             )
             else -> OverLines(
                 innings.map { inn -> inn.progress.map { it.total.toFloat() / it.over.coerceAtLeast(1) } },
