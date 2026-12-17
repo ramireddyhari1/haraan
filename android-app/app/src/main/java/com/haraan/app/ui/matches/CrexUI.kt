@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
@@ -280,14 +281,17 @@ private fun BattingScore(
     }
 }
 
-/** Both innings of a finished match, one row each, the winner first; then the result. */
+/**
+ * Both innings of a finished match side by side, the way CREX sets a result: the side that
+ * batted first on the left, the chasers mirrored on the right, a bolt between them. The
+ * winner keeps full ink and a WON tag; the other side is quieter. Then the result.
+ */
 @Composable
 private fun FinishedScores(state: MatchUiState) {
     val win = Color(0xFF2563EB) // brand blue
-    val rows = listOf(1, 2).mapNotNull { team ->
+    val rows = listOf(1, 2).map { team ->
         val inn = state.inningsCards.lastOrNull { it.battingTeam == team }
         val code = if (team == 1) state.team1 else state.team2
-        // The full team name ("Seethapuram"), falling back to the code when there is none.
         val full = (if (team == 1) state.team1FullName else state.team2FullName).ifBlank { code }
         val logo = if (team == 1) state.team1Logo else state.team2Logo
         FinishedRow(
@@ -295,50 +299,21 @@ private fun FinishedScores(state: MatchUiState) {
             score = inn?.let { "${it.runs}/${it.wickets}" }.orEmpty(),
             overs = inn?.overs.orEmpty(),
         )
-    }.sortedBy { if (it.team == state.winnerTeam) 0 else 1 }
+    }
+    // Batting order, not team number: whoever batted first sits on the left.
+    val firstBat = state.inningsCards.firstOrNull()?.battingTeam ?: 1
+    val (left, right) = rows.sortedBy { if (it.team == firstBat) 0 else 1 }.let { it[0] to it[1] }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        rows.forEach { (team, code, full, logo, score, overs) ->
-            val won = team == state.winnerTeam
-            val strong = won || state.winnerTeam == 0
-            val ink = if (strong) HeroInk else HeroInk.copy(alpha = 0.55f)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                HeroCrest(teamShortCode(code), Modifier.size(32.dp), iconRef = logo)
-                Spacer(Modifier.width(10.dp))
-                // Full name and the WON tag share the free width; a long name ellipsises
-                // rather than pushing the score.
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        full, color = ink, fontSize = 16.sp,
-                        fontWeight = if (won) FontWeight.ExtraBold else FontWeight.SemiBold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (won) {
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "WON", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp,
-                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(win).padding(horizontal = 7.dp, vertical = 3.dp),
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                }
-                if (score.isBlank()) {
-                    Text("Did not bat", color = ink, fontSize = 13.sp)
-                } else {
-                    Text(
-                        score, color = ink,
-                        fontSize = if (won) 34.sp else 28.sp,
-                        fontWeight = FontWeight.Black,
-                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
-                    )
-                    Text(
-                        "($overs)", color = HeroInk.copy(alpha = 0.6f), fontSize = 13.sp,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                        modifier = Modifier.width(48.dp),
-                    )
-                }
-            }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            FinishedSide(left, won = left.team == state.winnerTeam, tie = state.winnerTeam == 0, mirrored = false, win = win, modifier = Modifier.weight(1f))
+            Icon(
+                androidx.compose.material.icons.Icons.Filled.Bolt,
+                contentDescription = null,
+                tint = HeroInk.copy(alpha = 0.18f),
+                modifier = Modifier.padding(horizontal = 6.dp).size(26.dp),
+            )
+            FinishedSide(right, won = right.team == state.winnerTeam, tie = state.winnerTeam == 0, mirrored = true, win = win, modifier = Modifier.weight(1f))
         }
         val result = state.resultLabel.trim()
         // The day it was played, from "11 Dec 2026, 2:50 PM".
@@ -352,7 +327,7 @@ private fun FinishedScores(state: MatchUiState) {
                 )
                 if (date.isNotBlank()) {
                     Spacer(Modifier.width(10.dp))
-                    Text(date, color = HeroInk.copy(alpha = 0.65f), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(date, color = HeroInk, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
             }
         }
@@ -362,6 +337,64 @@ private fun FinishedScores(state: MatchUiState) {
 private data class FinishedRow(
     val team: Int, val code: String, val full: String, val logo: String, val score: String, val overs: String,
 )
+
+/** One side of a finished result: crest, short code (+ WON), and the score with its overs. */
+@Composable
+private fun FinishedSide(r: FinishedRow, won: Boolean, tie: Boolean, mirrored: Boolean, win: Color, modifier: Modifier = Modifier) {
+    // Both sides in full ink: the losing score is still a fact to read, not a footnote.
+    val ink = HeroInk
+    val code = teamShortCode(r.code)
+    val tnum = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+    val crest: @Composable () -> Unit = { HeroCrest(code, Modifier.size(40.dp), iconRef = r.logo) }
+    val text: @Composable () -> Unit = {
+        Column(horizontalAlignment = if (mirrored) Alignment.End else Alignment.Start) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (mirrored && won) { WonTag(win); Spacer(Modifier.width(6.dp)) }
+                Text(
+                    code, color = HeroInk, fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1,
+                )
+                if (!mirrored && won) { Spacer(Modifier.width(6.dp)); WonTag(win) }
+            }
+            Spacer(Modifier.height(1.dp))
+            if (r.score.isBlank()) {
+                Text("Did not bat", color = ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            } else {
+                val overs: @Composable () -> Unit = {
+                    if (r.overs.isNotBlank()) Text(
+                        "(${r.overs})", color = HeroInk, fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium, style = tnum,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
+                }
+                Row(verticalAlignment = Alignment.Bottom) {
+                    if (mirrored) { overs(); Spacer(Modifier.width(4.dp)) }
+                    Text(
+                        r.score, color = ink, fontSize = 26.sp, fontWeight = FontWeight.Black,
+                        maxLines = 1, style = tnum,
+                    )
+                    if (!mirrored) { Spacer(Modifier.width(4.dp)); overs() }
+                }
+            }
+        }
+    }
+    Row(
+        modifier,
+        horizontalArrangement = if (mirrored) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (mirrored) { text(); Spacer(Modifier.width(10.dp)); crest() }
+        else { crest(); Spacer(Modifier.width(10.dp)); text() }
+    }
+}
+
+@Composable
+private fun WonTag(win: Color) {
+    Text(
+        "WON", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp,
+        modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(win).padding(horizontal = 5.dp, vertical = 2.dp),
+    )
+}
 
 /** The fielding side on one quiet line: crest, code, and its score or "Yet to bat". */
 @Composable
@@ -792,7 +825,7 @@ fun LiveScoreCard(state: MatchUiState, modifier: Modifier = Modifier) {
                     )
                     if (state.toss.isNotBlank()) {
                         Text(
-                            "Toss: " + state.toss, color = HeroInk.copy(alpha = 0.72f),
+                            "Toss: " + state.toss, color = HeroInk,
                             fontSize = 10.5.sp, fontWeight = FontWeight.Medium,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
