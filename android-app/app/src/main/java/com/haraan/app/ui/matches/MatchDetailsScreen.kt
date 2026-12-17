@@ -97,7 +97,9 @@ fun MatchDetailsScreen(
     // refreshes once on resume for the final score, then stops hitting the network.
     AutoRefresh(12_000L, true, matchId, joinCode) {
         val s = viewModel.uiState.value
-        if (s is MatchScreenState.Success && !s.data.isLive) return@AutoRefresh
+        // Stops only once the match is over: one that hasn't started yet isn't live either,
+        // and its viewers stayed on "starts at…" after the first ball was bowled.
+        if (s is MatchScreenState.Success && s.data.isFinished) return@AutoRefresh
         val token = com.haraan.app.data.TokenStore.getToken(loadContext)
         viewModel.refresh(id = matchId, code = joinCode, token = token)
     }

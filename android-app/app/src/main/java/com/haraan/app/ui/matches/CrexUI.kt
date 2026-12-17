@@ -150,6 +150,8 @@ fun teamShortCode(raw: String): String {
     if (name.length <= 4 && name == name.uppercase()) return name
 
     val words = name.split(Regex("[\\s\\-_]+")).filter { it.isNotBlank() }
+    // Only separators ("--"): nothing to shorten, and first() below would throw.
+    if (words.isEmpty()) return "?"
     if (words.size >= 2) {
         return words.take(4).joinToString("") { it.first().uppercaseChar().toString() }
     }

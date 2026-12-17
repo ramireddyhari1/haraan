@@ -285,6 +285,8 @@ data class MatchUiState(
     val isLive: Boolean = true,
     /** The tournament this match is a fixture of: (id, name), for the ⋮ menu's Go to tournament. */
     val tournament: Pair<String, String>? = null,
+    /** Over for good (result or abandoned). A match that hasn't started is neither live nor finished. */
+    val isFinished: Boolean = false,
     /** Which side won: 1 = team1, 2 = team2, 0 = live, tied or unknown. */
     val winnerTeam: Int = 0,
     /**

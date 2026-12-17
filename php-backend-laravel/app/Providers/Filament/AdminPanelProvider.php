@@ -133,6 +133,9 @@ class AdminPanelProvider extends PanelProvider
                 // Platform → App updates: the in-app update sheet of the Haraan and Partner apps.
                 \App\Filament\Pages\AppUpdatesPage::class,
                 \App\Filament\Pages\ServerStatus::class,
+                // Platform → Scoring health: the hourly replay of recent cricket matches that
+                // lists scoring faults (7-ball overs, a wicket logged twice, board ≠ ball log).
+                \App\Filament\Pages\ScoringHealthPage::class,
                 \App\Filament\Pages\WhatsAppConnection::class,
                 // ActionBoard Home → Feed rules: the `home_feed` rules beside the posts they govern.
                 \App\Filament\Pages\HomeFeedRulesPage::class,

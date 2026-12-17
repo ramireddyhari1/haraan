@@ -27,9 +27,11 @@ use App\Support\BallInPlay;
 use App\Support\CricketRules;
 use App\Support\Operations;
 use App\Support\SportRules;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -911,6 +913,27 @@ final class MatchesController extends Controller
             return response()->json(['error' => 'Unauthorized: Only the creator can score this match.'], 403);
         }
 
+        // One action at a time per match. Each action reads the match row, applies itself
+        // and saves the whole row back, so two landing together (a second phone on the same
+        // account, a resend racing a slow first send) would both log a row while the board
+        // kept only one of them — the scorer and the viewers then disagree on the score.
+        try {
+            return Cache::lock('score-action:'.$match->id, 20)
+                ->block(10, fn () => $this->scoreActionLocked($request, (string) $match->id, $authUser));
+        } catch (LockTimeoutException) {
+            // A 5xx: the phone's queue keeps the action and sends it again.
+            return response()->json(['error' => 'Still saving the previous ball — trying again.'], 503);
+        }
+    }
+
+    private function scoreActionLocked(Request $request, string $id, User $authUser): JsonResponse
+    {
+        // Read inside the lock: the row as the previous action left it.
+        $match = LiveMatch::query()->find($id);
+        if ($match === null) {
+            return response()->json(['error' => 'Match not found'], 404);
+        }
+
         // Offline scoring: the phone queues every action under its own id and resends until
         // one send is acknowledged. A resend of something already logged is answered as a
         // success and changes nothing — checked first, so the resent winning ball of a match
@@ -985,10 +1008,57 @@ final class MatchesController extends Controller
             $currentInnings = (int) $request->input('innings', $inningsCount + 1);
         }
 
+        $deliveryTypes = ['runs', 'wide', 'noball', 'bye', 'legbye', 'wicket'];
+        $payload = $request->all();
+
+        // The same innings started again before a ball was bowled (openers re-picked, a
+        // resend from an older app). Innings are counted by 'start' rows, so a second row
+        // made the first innings look like a chase: match 76 was "won by 10 wickets" after
+        // one run. It replaces the start it repeats; the chase always swaps the batting side.
+        if ($type === 'start' && $inningsCount > 0) {
+            $lastStart = DB::table('match_actions')->where('match_id', $match->id)
+                ->where('action_type', 'start')->orderByDesc('id')->first();
+            $lastPayload = json_decode((string) $lastStart->payload, true) ?: [];
+            $sameSide = (int) ($lastPayload['batting_team'] ?? 1) === (int) ($payload['batting_team'] ?? 1);
+            $bowledSince = DB::table('match_actions')->where('match_id', $match->id)
+                ->where('id', '>', $lastStart->id)->whereIn('action_type', $deliveryTypes)->exists();
+            if ($sameSide && ! $bowledSince) {
+                // The toss line rides on the first start only; keep it.
+                $payload += array_intersect_key($lastPayload, ['decision' => true, 'innings' => true]);
+                DB::table('match_actions')->where('id', $lastStart->id)->update([
+                    'payload' => json_encode($payload),
+                    'client_id' => $clientId ?? $lastStart->client_id,
+                    'updated_at' => now(),
+                ]);
+                $this->rebuildMatchState($match);
+                self::stampScoreLine($match);
+                $match->save();
+                MatchUpdated::dispatch($match->id);
+
+                return response()->json(['message' => 'Score updated successfully', 'data' => $match->fresh()]);
+            }
+        }
+
+        // A guest side (no squad) has no one to name when a wicket falls, so the phone sends
+        // an empty incoming batter. Every replay then dropped that batter: their runs were on
+        // the total but on nobody's line, and the live header called them "Guest Player".
+        // They get the next number after the openers ("Batter 1", "Batter 2") instead —
+        // unless this wicket ends the innings and no one walks in.
+        if ($type === 'wicket' && trim((string) ($payload['new_batsman_id'] ?? '')) === '' && ! CricketRules::lastMan($payload)) {
+            $summary = is_array($match->over_summary) ? $match->over_summary : [];
+            $batting = $summary === [] ? 'home' : ((array) end($summary))['batting'] ?? 'home';
+            $squad = $batting === 'away' ? ($match->away_squad ?? []) : ($match->home_squad ?? []);
+            $falls = self::countInningsWickets($match, $currentInnings) + (CricketRules::countsAsWicket($payload) ? 1 : 0);
+            if (empty($squad) && $falls < self::allOutWicketsFor($squad)) {
+                $wicketRows = DB::table('match_actions')->where('match_id', $match->id)
+                    ->where('innings', $currentInnings)->where('action_type', 'wicket')->count();
+                $payload['new_batsman_id'] = 'Batter '.($wicketRows + 3);
+            }
+        }
+
         // Enforce the match over-limit: once the innings has bowled its full quota of
         // legal balls, no further deliveries are accepted (this is what stopped a
         // "20 over" innings running on to 22.1). `overs` resets to 0.0 each innings.
-        $deliveryTypes = ['runs', 'wide', 'noball', 'bye', 'legbye', 'wicket'];
         if (in_array($type, $deliveryTypes, true)) {
             $maxOvers = self::maxOversFor($match);
             if ($maxOvers > 0 && self::oversToBalls((string) ($match->overs ?? '0.0')) >= $maxOvers * 6) {
@@ -1040,7 +1110,7 @@ final class MatchesController extends Controller
                     'ball_number' => $ballNum,
                     'action_type' => $type,
                     'client_id' => $clientId,
-                    'payload' => json_encode($request->all()),
+                    'payload' => json_encode($payload),
                     'version' => 1,
                     'created_by' => $authUser->id,
                     'created_at' => now(),
@@ -1051,7 +1121,7 @@ final class MatchesController extends Controller
                 return self::alreadyRecorded($match);
             }
 
-            self::applyAction($match, $type, $request->all());
+            self::applyAction($match, $type, $payload);
             // End the match the moment the chase is won / the 2nd innings is over.
             self::maybeCompleteMatch($match, $currentInnings);
             self::stampScoreLine($match);
@@ -1387,6 +1457,18 @@ final class MatchesController extends Controller
         if (! empty($overSummary)) {
             $lastOver = end($overSummary);
             $battingTeam = ($lastOver['batting'] ?? 'home') === 'away' ? 2 : 1;
+            // The last over already has its six legal balls and no bowler change opened the
+            // next one (the bowler picker never sent, an older app's undo took back the
+            // change instead of the ball). The ball belongs to a new over, never a seventh
+            // ball in this one — the viewers' over log already counts it that way.
+            if (self::countLegalBalls($lastOver['balls'] ?? []) >= 6) {
+                $overSummary[] = [
+                    'over' => count($overSummary) + 1,
+                    'runs' => 0,
+                    'balls' => [],
+                    'batting' => $lastOver['batting'] ?? 'home',
+                ];
+            }
         }
 
         $totalRuns = $runsOffBat + $extras;

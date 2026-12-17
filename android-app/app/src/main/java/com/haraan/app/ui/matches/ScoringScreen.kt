@@ -364,7 +364,8 @@ fun ScoringScreen(
             .put("striker_id", playerRef(openStriker) ?: after.striker.name.ifBlank { "Batter 1" })
             .put("non_striker_id", playerRef(openNonStriker) ?: after.nonStriker.name.ifBlank { "Batter 2" })
             .put("bowler_id", playerRef(openingBowler) ?: after.bowler.name.ifBlank { "Bowler" })
-        ScoreQueue.enqueue(matchId, start)
+        // Rides on the first ball: undoing that ball leaves the innings started.
+        ScoreQueue.enqueue(matchId, start, undoStep = false)
         started.value = true
         return true
     }
@@ -471,10 +472,13 @@ fun ScoringScreen(
                      * first couple of seconds, while the bowler is still running in: a
                      * BALL landing after the result would start a ball nobody is bowling.
                      */
-                    var sent = repo.sendScoreAction(token, matchId, action).ok
-                    while (!sent && android.os.SystemClock.uptimeMillis() - tappedAt < DELIVERY_RETRY_WINDOW_MS) {
+                    var outcome = repo.sendScoreAction(token, matchId, action)
+                    // A refusal (the match finished, not live) is the same on every try:
+                    // only a lost request or a server hiccup is worth sending again.
+                    fun retryable() = !outcome.ok && (outcome.status !in 400..499 || outcome.status == 408 || outcome.status == 429)
+                    while (retryable() && android.os.SystemClock.uptimeMillis() - tappedAt < DELIVERY_RETRY_WINDOW_MS) {
                         kotlinx.coroutines.delay(DELIVERY_RETRY_GAP_MS)
-                        sent = repo.sendScoreAction(token, matchId, action).ok
+                        outcome = repo.sendScoreAction(token, matchId, action)
                     }
                 }
             }
@@ -499,7 +503,8 @@ fun ScoringScreen(
                         .put("striker_id", playerRef(secondBattingSquad.firstOrNull { it.name == strikerName }) ?: strikerName.ifBlank { "Batter 1" })
                         .put("non_striker_id", playerRef(secondBattingSquad.firstOrNull { it.name == nonStrikerName }) ?: nonStrikerName.ifBlank { "Batter 2" })
                         .put("bowler_id", playerRef(secondBowlingSquad.firstOrNull { it.name == bowlerName }) ?: bowlerName.ifBlank { "Bowler" })
-                    ScoreQueue.enqueue(matchId, payload)
+                    // The chase opens with an empty undo history on the phone: not a step.
+                    ScoreQueue.enqueue(matchId, payload, undoStep = false)
                 }
             }
         },
@@ -514,7 +519,7 @@ fun ScoringScreen(
                 }
             }
         },
-        onBowlerChange = { member, bowlerType, reason ->
+        onBowlerChange = { member, bowlerType, reason, undoStep ->
             // End of over → a new bowler must come on; this also rolls the over server-side.
             // Mid-over (injury etc.) the server only swaps the bowler: it rolls the over
             // solely when the last one already has six legal balls.
@@ -536,18 +541,20 @@ fun ScoringScreen(
                         // Why a bowler left mid-over ("injury", "suspended", ...). Null for a
                         // change at an over boundary, which needs no reason.
                         .also { if (reason != null) it.put("reason", reason) }
-                    ScoreQueue.enqueue(matchId, payload)
+                    // The over-end change rides on the over's last ball: UNDO takes both back,
+                    // as the phone does, and the picker comes up again after the corrected ball.
+                    ScoreQueue.enqueue(matchId, payload, undoStep)
                 }
             }
         },
-        onSwapStrike = {
+        onSwapStrike = { undoStep ->
             // Before the first ball the swap rides in the lazily-sent 'start' (it reads
             // whoever is on strike by then), so there is nothing to send yet.
             if (started.value) {
                 scope.launch {
                     val token = scoringToken() ?: return@launch
                     persistLock.withLock {
-                        ScoreQueue.enqueue(matchId, JSONObject().put("type", "swap_strike"))
+                        ScoreQueue.enqueue(matchId, JSONObject().put("type", "swap_strike"), undoStep)
                     }
                 }
             }
@@ -563,7 +570,8 @@ fun ScoringScreen(
                             .put("type", "change_batsman")
                             .put("role", role)
                             .put("id", playerRef(member) ?: member.name)
-                        ScoreQueue.enqueue(matchId, payload)
+                        // Not an undo step on the phone: it rides on the ball before it.
+                        ScoreQueue.enqueue(matchId, payload, undoStep = false)
                     }
                 }
             }
@@ -771,13 +779,14 @@ private fun ScorerLoaded(
     secondBowlingSquad: List<SquadMember> = emptyList(),
     onEvent: (event: String, after: ScorerState, shot: ShotPlot?) -> Unit = { _, _, _ -> },
     /** The bowler coming on, and whether they bowl pace or spin ("pace"/"spin"/null). */
-    onBowlerChange: (SquadMember?, String?, reason: String?) -> Unit = { _, _, _ -> },
+    /** [undoStep]: the phone pushed an undo step for this change (a voluntary one mid-innings). */
+    onBowlerChange: (SquadMember?, String?, reason: String?, undoStep: Boolean) -> Unit = { _, _, _, _ -> },
     /** [lastMan]: the side's last batter bats on alone; [newBatsman] is then that survivor. */
     onWicket: (newBatsman: SquadMember?, dismissal: String, fielder: SquadMember?, outRole: String, runs: Int, lastMan: Boolean) -> Unit = { _, _, _, _, _, _ -> },
     onStartSecondInnings: (striker: String, nonStriker: String, bowler: String) -> Unit = { _, _, _ -> },
     onChangeBatsman: (role: String, member: SquadMember) -> Unit = { _, _ -> },
     /** The scorer swapped ends by hand; one undo step, like the server's swap_strike. */
-    onSwapStrike: () -> Unit = {},
+    onSwapStrike: (undoStep: Boolean) -> Unit = {},
     /** BALL tapped (cancel = false) or the ball in play called off (cancel = true). */
     onDelivery: (after: ScorerState, cancel: Boolean) -> Unit = { _, _ -> },
     /** A moment on the ball in play for viewers: "air", "dropped", "misfield"… */
@@ -832,7 +841,9 @@ private fun ScorerLoaded(
     var confirmChangeRole by remember { mutableStateOf<String?>(null) }
     // A bowler must be on before any ball: at the over-end the next bowler is forced, and
     // for a fresh innings the opening bowler is forced before the first delivery.
-    var pickBowler by remember { mutableStateOf(false) }
+    // Reopened after a restart when the app was closed with the over-end picker up: with no
+    // bowler change sent, the next ball landed on the server as a seventh ball of that over.
+    var pickBowler by remember { mutableStateOf(restore?.awaitingBowler ?: false) }
     // The over's last ball is scored: the scorer confirms it (or undoes it) before the
     // next-bowler picker comes up, so a mis-tapped sixth ball can't roll the over silently.
     var confirmOverEnd by remember { mutableStateOf(restore?.confirmOverEnd ?: false) }
@@ -875,7 +886,9 @@ private fun ScorerLoaded(
     var openingBowlerSet by remember { mutableStateOf(restore?.openingBowlerSet ?: (alreadyStarted || bowlingSquad.isEmpty())) }
 
     // Every change to the board is saved on the phone, so a killed app reopens on it.
-    LaunchedEffect(state, history, currentInnings, firstInningsTotal, transitioned, openingBowlerSet, confirmOverEnd, finishedOver, pendingSecondStart) {
+    // The over-end picker is up (not a voluntary change, not the opening bowler's).
+    val awaitingBowler = pickBowler && !voluntaryChange && !pickingOpening
+    LaunchedEffect(state, history, currentInnings, firstInningsTotal, transitioned, openingBowlerSet, confirmOverEnd, finishedOver, pendingSecondStart, awaitingBowler) {
         onSnapshot(
             ScorerSnapshot(
                 state = state, history = history.takeLast(60), innings = currentInnings,
@@ -883,6 +896,7 @@ private fun ScorerLoaded(
                 dataBattingTeam = dataBattingTeam, openingBowlerSet = openingBowlerSet,
                 pendingSecondStart = pendingSecondStart, confirmOverEnd = confirmOverEnd,
                 finishedOver = finishedOver, started = false,
+                awaitingBowler = awaitingBowler,
             )
         )
     }
@@ -1014,13 +1028,23 @@ private fun ScorerLoaded(
         confirmOverEnd = false
         // The innings' last over: confirming it closes the innings, no next bowler.
         if (inningsDone) return
-        if (activeBowlingSquad.isNotEmpty()) pickBowler = true else onBowlerChange(null, null, null)
+        if (activeBowlingSquad.isNotEmpty()) pickBowler = true else onBowlerChange(null, null, null, false)
     }
 
     fun apply(ev: String, shot: ShotPlot? = null, asked: Boolean = false) {
         if (ev == "UNDO") {
+            // Nothing left to take back on the phone: send nothing. An undo sent anyway took
+            // back something on the server (a chase's 'start', a ball beyond the saved history)
+            // that the scorer's board still showed.
+            val previous = history.lastOrNull() ?: run {
+                // A BALL already signalled still gets called off for the viewers.
+                if (ballInPlay) { ballInPlay = false; onDelivery(state, true) }
+                awaitingBall = false
+                return
+            }
             confirmOverEnd = false
-            history.lastOrNull()?.let { state = it; history = history.dropLast(1) }
+            state = previous
+            history = history.dropLast(1)
             onEvent("UNDO", state, null)
             // Straight to the keypad to re-enter the corrected ball. No BALL first: a
             // correction must not show viewers a delivery that never happened. The undo
@@ -1305,7 +1329,8 @@ private fun ScorerLoaded(
             onPick = { member, bowlerType ->
                 // A change the scorer made after the innings got going is one undo step,
                 // matching the server, whose undo pops the change_bowler action.
-                if (voluntary && (state.balls > 0 || state.thisOver.isNotEmpty())) history = history + state
+                val undoStep = voluntary && (state.balls > 0 || state.thisOver.isNotEmpty())
+                if (undoStep) history = history + state
                 // Bank the outgoing bowler's spell, and bring the new one on with theirs -
                 // a bowler back for a second over carries on from their figures.
                 val banked = if (state.bowler.name == "Bowler" && state.bowler.balls == 0) state.spells
@@ -1328,7 +1353,7 @@ private fun ScorerLoaded(
                     }
                     // Otherwise (1st innings) the 'start' is sent lazily on the first ball.
                 } else {
-                    onBowlerChange(member, bowlerType, if (voluntary) changeReason else null)
+                    onBowlerChange(member, bowlerType, if (voluntary) changeReason else null, undoStep)
                 }
                 pickBowler = false
                 voluntaryChange = false
@@ -1573,9 +1598,10 @@ private fun ScorerLoaded(
             onSwap = if (ballInPlay || inningsOver || state.lastMan) null else {
                 {
                     // An undo step only once the server has an action to pop for it.
-                    if (state.balls > 0 || state.thisOver.isNotEmpty()) history = history + state
+                    val undoStep = state.balls > 0 || state.thisOver.isNotEmpty()
+                    if (undoStep) history = history + state
                     state = state.copy(striker = state.nonStriker, nonStriker = state.striker)
-                    onSwapStrike()
+                    onSwapStrike(undoStep)
                 }
             },
         )
@@ -4300,6 +4326,7 @@ private data class ScorerSnapshot(
     val confirmOverEnd: Boolean,
     val finishedOver: List<String>,
     val started: Boolean,
+    val awaitingBowler: Boolean = false,
 )
 
 private fun JSONObject.strings(key: String): List<String> =
@@ -4349,7 +4376,7 @@ private fun writeSnapshot(file: java.io.File, s: ScorerSnapshot) {
             .put("transitioned", s.transitioned).put("dataBattingTeam", s.dataBattingTeam)
             .put("openingBowlerSet", s.openingBowlerSet).put("pendingSecondStart", s.pendingSecondStart)
             .put("confirmOverEnd", s.confirmOverEnd).put("finishedOver", org.json.JSONArray(s.finishedOver))
-            .put("started", s.started)
+            .put("started", s.started).put("awaitingBowler", s.awaitingBowler)
         file.parentFile?.mkdirs()
         val tmp = java.io.File(file.parentFile, file.name + ".tmp")
         tmp.writeText(o.toString())
@@ -4372,6 +4399,7 @@ private fun readSnapshot(file: java.io.File): ScorerSnapshot? = runCatching {
         confirmOverEnd = o.optBoolean("confirmOverEnd"),
         finishedOver = o.strings("finishedOver"),
         started = o.optBoolean("started"),
+        awaitingBowler = o.optBoolean("awaitingBowler"),
     )
 }.getOrNull()
 

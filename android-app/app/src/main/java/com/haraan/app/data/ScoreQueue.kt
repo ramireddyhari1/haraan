@@ -90,8 +90,16 @@ object ScoreQueue {
 
     fun pendingFor(matchId: String): Pending = _pending.value[matchId] ?: Pending(0, 0)
 
-    /** Record [action] for [matchId]. Saved before this returns; uploaded when possible. */
-    suspend fun enqueue(matchId: String, action: JSONObject) {
+    /**
+     * Record [action] for [matchId]. Saved before this returns; uploaded when possible.
+     *
+     * [undoStep] says whether the scorer's UNDO stops at this action. A ball is a step. The
+     * next bowler picked at the over's end, a replaced batter, or a 'start' is not: on the
+     * phone they ride on the step before them, so UNDO takes them back together with it.
+     * Undoing them on their own took back the bowler change on the server while the phone
+     * took back the ball, and the re-entered ball became a seventh ball of the over.
+     */
+    suspend fun enqueue(matchId: String, action: JSONObject, undoStep: Boolean = true) {
         val ctx = app ?: return
         lock.withLock {
             val book = read(ctx, matchId)
@@ -99,32 +107,50 @@ object ScoreQueue {
             action.put("client_id", cid)
             book.queue.put(JSONObject().put("cid", cid).put("payload", action).put("sent", false))
             book.log.put(cid)
+            if (!undoStep) book.riders.put(cid, true)
             write(ctx, matchId, book)
         }
         kick(matchId)
     }
 
     /**
-     * Take back the match's last action. One nobody has sent yet just leaves the queue; one
+     * Take back the scorer's last step: its action and every action riding on it. Nothing
+     * is taken back when no step is left. One nobody has sent yet just leaves the queue; one
      * the server may hold is undone by name, so a resent undo can never take a second ball.
      */
     suspend fun undo(matchId: String) {
         val ctx = app ?: return
         lock.withLock {
             val book = read(ctx, matchId)
-            val target = if (book.log.length() > 0) book.log.remove(book.log.length() - 1) as String else null
-            val idx = target?.let { t -> (0 until book.queue.length()).firstOrNull { book.queue.getJSONObject(it).optString("cid") == t } }
-            if (idx != null && !book.queue.getJSONObject(idx).optBoolean("sent")) {
-                book.queue.remove(idx)
-            } else {
-                val cid = UUID.randomUUID().toString()
-                val undo = JSONObject().put("type", "undo").put("client_id", cid)
-                if (target != null) undo.put("undo_of", target)
-                book.queue.put(JSONObject().put("cid", cid).put("payload", undo).put("sent", false))
+            val log = (0 until book.log.length()).map { book.log.getString(it) }
+            val riders = book.riders.keys().asSequence().toSet()
+            val targets = undoTargets(log, riders)
+            if (targets.isEmpty()) return@withLock
+            for (target in targets) {
+                book.log.remove(book.log.length() - 1)
+                book.riders.remove(target)
+                val idx = (0 until book.queue.length()).firstOrNull { book.queue.getJSONObject(it).optString("cid") == target }
+                if (idx != null && !book.queue.getJSONObject(idx).optBoolean("sent")) {
+                    book.queue.remove(idx)
+                } else {
+                    val cid = UUID.randomUUID().toString()
+                    val undo = JSONObject().put("type", "undo").put("client_id", cid).put("undo_of", target)
+                    book.queue.put(JSONObject().put("cid", cid).put("payload", undo).put("sent", false))
+                }
             }
             write(ctx, matchId, book)
         }
         kick(matchId)
+    }
+
+    /**
+     * The ids one UNDO takes back, latest first: back to and including the last undo step.
+     * Empty when no step is left (then nothing is sent at all).
+     */
+    internal fun undoTargets(log: List<String>, riders: Set<String>): List<String> {
+        val stepAt = log.indexOfLast { it !in riders }
+        if (stepAt < 0) return emptyList()
+        return log.subList(stepAt, log.size).reversed()
     }
 
     /** Try to upload now — the scorer opening the match, or a tap on the status line. */
@@ -179,7 +205,9 @@ object ScoreQueue {
 
     // ── storage ─────────────────────────────────────────────────────────────────────
 
-    private class Book(val queue: JSONArray, val log: JSONArray)
+    /** [riders]: ids in [log] that are not undo steps of their own (absent = a step, as
+     *  every action was before riders existed). */
+    private class Book(val queue: JSONArray, val log: JSONArray, val riders: JSONObject)
 
     private fun dir(ctx: Context) = File(ctx.filesDir, "score_queue").apply { mkdirs() }
     private fun file(ctx: Context, matchId: String) = File(dir(ctx), "${matchId.filter { it.isLetterOrDigit() || it == '-' }}.json")
@@ -187,15 +215,15 @@ object ScoreQueue {
     private fun read(ctx: Context, matchId: String): Book {
         val f = file(ctx, matchId)
         val o = runCatching { JSONObject(f.readText()) }.getOrNull() ?: JSONObject()
-        return Book(o.optJSONArray("queue") ?: JSONArray(), o.optJSONArray("log") ?: JSONArray())
+        return Book(o.optJSONArray("queue") ?: JSONArray(), o.optJSONArray("log") ?: JSONArray(), o.optJSONObject("riders") ?: JSONObject())
     }
 
     private fun write(ctx: Context, matchId: String, book: Book) {
         // Only the tail of the log can ever be undone; keep the file small.
-        while (book.log.length() > 400) book.log.remove(0)
+        while (book.log.length() > 400) book.riders.remove(book.log.remove(0) as String)
         val f = file(ctx, matchId)
         val tmp = File(f.parentFile, f.name + ".tmp")
-        tmp.writeText(JSONObject().put("queue", book.queue).put("log", book.log).toString())
+        tmp.writeText(JSONObject().put("queue", book.queue).put("log", book.log).put("riders", book.riders).toString())
         if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
         publish(matchId, book)
     }

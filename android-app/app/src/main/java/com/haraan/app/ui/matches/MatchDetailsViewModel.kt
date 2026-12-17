@@ -54,8 +54,12 @@ class MatchDetailsViewModel : ViewModel() {
      */
     fun load(id: String?, code: String?, token: String?) {
         _uiState.value = MatchScreenState.Loading
+        val seq = ++fetchSeq
         viewModelScope.launch {
             val parsed = fetchParsed(id, code, token)
+            // A refresh that started later already put newer data up.
+            if (seq < appliedSeq) return@launch
+            appliedSeq = seq
             _uiState.value = when {
                 parsed != null -> MatchScreenState.Success(parsed)
                 !code.isNullOrBlank() -> MatchScreenState.Error("That match code isn't valid.")
@@ -99,11 +103,20 @@ class MatchDetailsViewModel : ViewModel() {
      * last good data on screen rather than flashing an error.
      */
     fun refresh(id: String?, code: String?, token: String?) {
+        val seq = ++fetchSeq
         viewModelScope.launch {
-            val parsed = fetchParsed(id, code, token)
-            if (parsed != null) _uiState.value = MatchScreenState.Success(parsed)
+            val parsed = fetchParsed(id, code, token) ?: return@launch
+            // The 12 s poll and the realtime nudge overlap: an older answer that arrives
+            // after a newer one would put the score back a ball until the next tick.
+            if (seq < appliedSeq) return@launch
+            appliedSeq = seq
+            _uiState.value = MatchScreenState.Success(parsed)
         }
     }
+
+    /** Order of fetches started / the newest one whose answer is on screen (main thread only). */
+    private var fetchSeq = 0
+    private var appliedSeq = 0
 
     /**
      * Tell the server this viewer is on the match, and take back the current audience size.
@@ -201,6 +214,8 @@ class MatchDetailsViewModel : ViewModel() {
             resultLabel = o.optString("inningsLabel").takeUnless { it == "null" }.orEmpty(),
             isLive = o.optBoolean("isLive", false),
             tournament = o.optJSONObject("tournament")?.let { t -> t.optString("id").takeIf { it.isNotBlank() }?.let { it to t.optString("name") } },
+            // An older server doesn't send it: treat "not live" as finished, as before.
+            isFinished = if (o.has("isFinished")) o.optBoolean("isFinished") else !o.optBoolean("isLive", false),
             winnerTeam = o.optInt("winnerTeam", -1).takeIf { it >= 0 } ?: winnerFromStatus(o),
             badgesUnlocked = o.optJSONArray("badgesUnlocked")?.let { arr ->
                 fun JSONObject.s(k: String) = optString(k).takeUnless { it == "null" }.orEmpty()

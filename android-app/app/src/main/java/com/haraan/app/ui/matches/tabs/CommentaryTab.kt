@@ -212,9 +212,15 @@ fun CommentaryTab(state: MatchUiState, modifier: Modifier = Modifier) {
                     }
                 } else if (state.thisOver.isNotEmpty()) {
                     val currentOverNum = ((state.overs.toDoubleOrNull() ?: 0.0).toInt() + 1).toString()
+                    // Every run in the label counts: "WD+1" is 2, "NB+4" is 5, "2B" is 2.
                     val thisOverRuns = state.thisOver.sumOf { ball ->
-                        val r = ball.toIntOrNull()
-                        if (r != null) r else if (ball.startsWith("wd", ignoreCase = true) || ball.startsWith("nb", ignoreCase = true)) 1 else 0
+                        val b = ball.uppercase()
+                        val n = Regex("\\d+").find(b)?.value?.toIntOrNull() ?: 0
+                        when {
+                            b.startsWith("WD") || b.startsWith("NB") -> 1 + n
+                            b == "BYE" || b == "LB" -> 1
+                            else -> n
+                        }
                     }
                     OverChip(label = currentOverNum, balls = state.thisOver, runs = thisOverRuns, current = true)
                 }

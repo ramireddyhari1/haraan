@@ -38,6 +38,26 @@ Artisan::command('matches:close-stale {--dry-run : List what would close, change
 
 Schedule::command('matches:close-stale')->hourly()->withoutOverlapping();
 
+// Replays recent cricket matches and lists scoring faults (7-ball overs, a wicket logged
+// twice, board ≠ ball log, scorecards that don't add up) in /control → Scoring health.
+Artisan::command('scoring:health {--days= : Look back this many days instead of the /control setting}', function () {
+    if (! \App\Support\ScoringHealth::settings()['enabled'] && $this->option('days') === null) {
+        $this->info('Scoring health check is switched off in /control.');
+
+        return;
+    }
+    $issues = \App\Support\ScoringHealth::run($this->option('days') !== null ? (int) $this->option('days') : null);
+    foreach ($issues as $i) {
+        $this->line("match {$i['match_id']} [{$i['kind']}] {$i['detail']}");
+    }
+    $this->info(count($issues).' scoring issue(s).');
+    if ($issues !== []) {
+        \Illuminate\Support\Facades\Log::warning('scoring health: '.count($issues).' issue(s)', ['matches' => array_values(array_unique(array_column($issues, 'match_id')))]);
+    }
+})->purpose('Check recent cricket matches for scoring faults');
+
+Schedule::command('scoring:health')->hourly()->withoutOverlapping();
+
 // Release expired ticket locks (abandoned checkouts) so the seat returns to the
 // pool for the next buyer, without waiting for someone to next book that event.
 Artisan::command('bookings:release-expired', function (BookingService $bookings) {
