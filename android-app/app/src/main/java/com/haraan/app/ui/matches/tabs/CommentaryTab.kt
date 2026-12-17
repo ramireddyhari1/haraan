@@ -403,7 +403,8 @@ private fun CommentaryHeader(text: String) {
 @Composable
 private fun WicketBanner(line: CommentaryLine, state: MatchUiState) {
     val card = state.inningsCards.firstOrNull { it.number == line.innings }
-    val fow = card?.fallOfWickets?.firstOrNull { it.over == line.over }
+    // A last-ball wicket is "6.6" in the feed but may be "7.0" (or "7") in the fall of wickets.
+    val fow = card?.fallOfWickets?.firstOrNull { sameBall(it.over, line.over) }
     val batterName = fow?.batter?.takeIf { it.isNotBlank() }
     val bat = batterName?.let { name -> card?.batters?.firstOrNull { it.name == name } }
     val name = batterName ?: line.battingName.ifBlank { "Batter" }
@@ -420,9 +421,8 @@ private fun WicketBanner(line: CommentaryLine, state: MatchUiState) {
     Column(
         Modifier
             .fillMaxWidth()
-            .background(CrexColors.Surface)
-            .drawBehind { drawLine(CrexColors.Border, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
-            .padding(top = 12.dp, bottom = 14.dp)
+            .drawBehind { val i = 16.dp.toPx(); drawLine(CrexColors.Border, Offset(i, size.height), Offset(size.width - i, size.height), 1.dp.toPx()) }
+            .padding(top = 14.dp)
     ) {
         // The banner.
         Row(
@@ -503,39 +503,17 @@ private fun WicketBanner(line: CommentaryLine, state: MatchUiState) {
                 OutStat("SR", bat.strikeRate)
             }
         }
-        // The ball, as a plain feed entry under the banner.
-        Row(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                line.over, color = CrexColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                style = TextStyle(fontFeatureSettings = "tnum"),
-                modifier = Modifier.width(44.dp.fontScaled())
-            )
+        // The ball itself, in the same row as every other delivery.
+        Spacer(Modifier.height(4.dp))
+        FeedRow(over = line.over, ball = { FeedBall("W") }, divider = false) {
             if (ballLine.isNotBlank()) {
-                Text(ballLine, color = CrexColors.TextMuted, fontSize = 13.sp, maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            }
-        }
-        if (story.isNotBlank()) {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
-                Box(Modifier.width(44.dp.fontScaled())) {
-                    Box(
-                        Modifier.padding(top = 1.dp).size(24.dp.fontScaled()).clip(CircleShape).background(WicketRed),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            "W", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
-                        )
-                    }
-                }
                 Text(
-                    story, color = CrexColors.TextPrimary, fontSize = 15.sp, lineHeight = 22.sp,
-                    fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f)
+                    ballLine, color = CrexColors.TextMuted, fontSize = 14.sp, lineHeight = 20.sp,
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
+                Spacer(Modifier.height(4.dp))
             }
+            if (story.isNotBlank()) FeedText(story, lead = true)
         }
     }
 }
@@ -556,24 +534,6 @@ private val OutMaroon = Color(0xFF6E1111)
 private val OutRed = Color(0xFFA31A1A)
 private val OutMaroonDeep = Color(0xFF5A0E0E)
 private val OutYellow = Color(0xFFFACC15)
-
-/** A small leather ball with its stitched seam — the dot-ball mark. */
-private fun DrawScope.drawCricketBall(color: Color) {
-    val r = size.minDimension / 2
-    val c = center
-    drawCircle(color.copy(alpha = 0.55f), radius = r, center = c)
-    // The seam: two parallel arcs across the ball, slightly tilted, in the chip's light.
-    val seam = Stroke(width = r * 0.16f, cap = StrokeCap.Round)
-    rotate(-30f, pivot = c) {
-        for (dx in listOf(-r * 0.16f, r * 0.16f)) {
-            val path = Path().apply {
-                moveTo(c.x + dx - r * 0.12f, c.y - r * 0.92f)
-                quadraticBezierTo(c.x + dx + r * 0.32f, c.y, c.x + dx - r * 0.12f, c.y + r * 0.92f)
-            }
-            drawPath(path, Color.White.copy(alpha = 0.9f), style = seam)
-        }
-    }
-}
 
 /**
  * A batter walking in is a fact, not a moment — so it's a feed ROW, sharing the over
@@ -695,94 +655,138 @@ private fun NewBatterRow(line: CommentaryLine) {
         else -> "${c.runs} runs"
     }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .opensPlayer(name)
-            .background(CrexColors.Surface)
-            .drawBehind { drawLine(color = CrexColors.Border, start = Offset(0f, size.height), end = Offset(size.width, size.height), strokeWidth = 1.dp.toPx()) }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
+    FeedRow(
+        over = line.over,
+        ball = {
+            PlayerFace(
+                playerId = line.playerId,
+                photoUrl = line.photoUrl,
+                name = name,
+                size = 34.dp.fontScaled(),
+                ring = CrexColors.Border,
+                ringWidth = 1.dp,
+                faceBg = CrexColors.Background,
+                initialColor = CrexColors.TextSecondary
+            )
+        },
+        modifier = Modifier.opensPlayer(name),
     ) {
         Text(
-            line.over,
-            color = CrexColors.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-            style = TextStyle(fontFeatureSettings = "tnum"),
-            modifier = Modifier.width(38.dp.fontScaled())
+            name, color = CrexColors.TextPrimary, fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
         )
-        // A walk-in is about the person — the face is bigger than a ball chip on purpose.
-        PlayerFace(
-            playerId = line.playerId,
-            photoUrl = line.photoUrl,
-            name = name,
-            size = 44.dp.fontScaled(),
-            ring = CrexColors.AccentBlue.copy(alpha = 0.55f),
-            ringWidth = 1.5.dp,
-            faceBg = CrexColors.Background,
-            initialColor = CrexColors.TextSecondary
-        )
-        // A member's frame (and a Hero's laurels) hangs outside the face — give it room.
-        Spacer(Modifier.width(if (memberTierOf(name, line.playerId).isMember) 20.dp else 12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                name, color = CrexColors.TextPrimary, fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold, maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-            )
-            Text("walks in · $note", color = CrexColors.TextSecondary, fontSize = 13.sp)
-        }
+        Spacer(Modifier.height(2.dp))
+        Text("Walks in · $note", color = CrexColors.TextMuted, fontSize = 14.sp)
     }
+}
+
+/**
+ * Every delivery in the feed, laid out the way CREX does it: the over on top of the
+ * ball in a narrow left column, the words beside it at reading size, and a hairline
+ * between entries that stops short of the screen edges. One shape for every ball,
+ * so the eye only has to learn it once.
+ */
+@Composable
+private fun FeedRow(
+    over: String,
+    ball: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    divider: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (divider) Modifier.drawBehind {
+                    val i = 16.dp.toPx()
+                    drawLine(CrexColors.Border, Offset(i, size.height), Offset(size.width - i, size.height), 1.dp.toPx())
+                } else Modifier
+            )
+            .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 20.dp),
+    ) {
+        Column(Modifier.width(52.dp.fontScaled())) {
+            Text(
+                over, color = CrexColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                style = TextStyle(fontFeatureSettings = "tnum")
+            )
+            Spacer(Modifier.height(8.dp))
+            ball()
+        }
+        Column(Modifier.weight(1f).padding(start = 6.dp), content = content)
+    }
+}
+
+/** The ball's outcome in a circle: plain for runs and dots, filled for 4, 6 and W. */
+@Composable
+private fun FeedBall(label: String) {
+    val l = label.trim()
+    val up = l.uppercase()
+    val (bg, fg, ring) = when {
+        up.startsWith("W") && !up.startsWith("WD") -> Triple(WicketRed, Color.White, null)
+        l == "6" -> Triple(SixGreen, Color.White, null)
+        l == "4" -> Triple(FourBlue, Color.White, null)
+        else -> Triple(CrexColors.Surface, CrexColors.TextPrimary, CrexColors.Border)
+    }
+    val size = 34.dp.fontScaled()
+    Box(
+        Modifier
+            .defaultMinSize(minWidth = size)
+            .height(size)
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .then(if (ring != null) Modifier.border(1.dp, ring, RoundedCornerShape(50)) else Modifier)
+            .padding(horizontal = if (up.length > 2) 6.dp else 0.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            up.ifBlank { "0" }, color = fg,
+            fontSize = if (up.length > 2) 11.sp else 14.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, softWrap = false,
+            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+        )
+    }
+}
+
+/**
+ * The commentary at reading size. On a big ball the first sentence carries the weight
+ * ("Picked up and dispatched!") and the rest reads normally, as CREX sets it, rather
+ * than the whole paragraph shouting in bold.
+ */
+@Composable
+private fun FeedText(text: String, lead: Boolean) {
+    val cut = if (lead) Regex("""^(.+?[!.])(\s+)(.+)$""", RegexOption.DOT_MATCHES_ALL).find(text.trim()) else null
+    val styled = androidx.compose.ui.text.buildAnnotatedString {
+        if (cut != null && cut.groupValues[1].length <= 60) {
+            pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold))
+            append(cut.groupValues[1])
+            pop()
+            append(" ")
+            append(cut.groupValues[3])
+        } else append(text.trim())
+    }
+    Text(styled, color = CrexColors.TextPrimary, fontSize = 16.sp, lineHeight = 25.sp)
+}
+
+/** "6.6" and "7.0" are the same ball; so are "7" and "7.0". */
+private fun sameBall(a: String, b: String): Boolean {
+    fun balls(o: String): Int? {
+        val p = o.trim().split(".")
+        val ov = p.getOrNull(0)?.toIntOrNull() ?: return null
+        val bl = p.getOrNull(1)?.toIntOrNull() ?: 0
+        return ov * 6 + bl
+    }
+    if (a.trim() == b.trim()) return true
+    val x = balls(a) ?: return false
+    val y = balls(b) ?: return false
+    return x == y
 }
 
 @Composable
 private fun CommentaryRow(line: CommentaryLine) {
-    val (bg, fg) = when {
-        line.wicket -> CrexColors.AccentRed to Color.White
-        line.boundary -> CrexColors.SixBall.copy(alpha = 0.15f) to CrexColors.SixBall
-        line.label == "0" -> CrexColors.Background to CrexColors.TextMuted
-        line.label.lowercase() in setOf("wd", "nb", "b", "lb") -> ExtraAmber.copy(alpha = 0.12f) to ExtraAmber
-        else -> CrexColors.Background to CrexColors.TextSecondary
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(CrexColors.Surface)
-            .drawBehind { drawLine(color = CrexColors.Border, start = Offset(0f, size.height), end = Offset(size.width, size.height), strokeWidth = 1.dp.toPx()) }
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            line.over,
-            color = CrexColors.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-            style = TextStyle(fontFeatureSettings = "tnum"),
-            modifier = Modifier.width(38.dp.fontScaled())
-        )
-        val chip = 34.dp.fontScaled()
-        Box(
-            modifier = Modifier.size(chip).clip(CircleShape).background(bg),
-            contentAlignment = Alignment.Center
-        ) {
-            if (line.label == "0") {
-                // A dot ball IS the ball coming back untouched — so draw the ball.
-                Canvas(Modifier.size(chip * 0.5f)) { drawCricketBall(CrexColors.TextMuted) }
-            } else {
-                Text(
-                    line.label,
-                    color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
-                )
-            }
-        }
-        Spacer(Modifier.width(14.dp))
-        Text(
-            line.text,
-            color = if (line.wicket) CrexColors.AccentRed else CrexColors.TextPrimary,
-            fontSize = 15.sp,
-            lineHeight = 21.sp,
-            fontWeight = if (line.wicket || line.boundary) FontWeight.Bold else FontWeight.Normal,
-            modifier = Modifier.weight(1f)
-        )
+    FeedRow(over = line.over, ball = { FeedBall(line.label) }) {
+        FeedText(line.text, lead = line.boundary)
     }
 }
 
