@@ -341,6 +341,7 @@ Route::middleware('auth.jwt.optional')->group(function (): void {
 
 // Fan vote for Player of the match (MVP tab). Signed-in accounts only, one vote per match.
 Route::middleware(['auth.jwt', 'throttle:20,1'])->post('/live-matches/{id}/fan-vote', [LiveMatchController::class, 'fanVote'])->whereNumber('id');
+Route::middleware(['auth.jwt', 'throttle:60,1'])->post('/live-matches/{id}/award-like', [LiveMatchController::class, 'awardLike'])->whereNumber('id');
 
 // -------------------------------------------------------------------------
 //  ActionBoard Matches

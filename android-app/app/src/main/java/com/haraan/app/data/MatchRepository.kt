@@ -1044,6 +1044,22 @@ class MatchRepository(
       }
     }
 
+  /** POST /api/live-matches/{id}/award-like — like a player's award card, or take it back. */
+  suspend fun toggleAwardLike(matchId: String, player: String, token: String): FanVoteCast =
+    withContext(Dispatchers.IO) {
+      if (matchId.isBlank()) return@withContext FanVoteCast.Failed("Couldn't like on this match.")
+      try {
+        val result = postJson("/api/live-matches/$matchId/award-like", JSONObject().put("player", player), token)
+        if (result.code in 200..299) {
+          FanVoteCast.Ok(runCatching { JSONObject(result.body).optJSONObject("awardLikes") }.getOrNull())
+        } else {
+          FanVoteCast.Failed(parseErrorMessage(result.body, "Couldn't save your like — try again."))
+        }
+      } catch (_: Exception) {
+        FanVoteCast.Failed("Couldn't reach the server — try again.")
+      }
+    }
+
   /**
    * GET /api/live-matches/{id}/viewers — who is in the room right now.
    *

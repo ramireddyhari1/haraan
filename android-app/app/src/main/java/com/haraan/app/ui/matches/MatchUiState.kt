@@ -146,6 +146,29 @@ data class FanVote(
 
 data class FanVoteResult(val name: String, val playerId: String, val votes: Int)
 
+/**
+ * Likes on the MVP award cards: [counts] by player name (lower-cased), [mine] the players
+ * this viewer likes (lower-cased). Any viewer can like every card once.
+ */
+data class AwardLikes(val canLike: Boolean, val counts: Map<String, Int>, val mine: Set<String>) {
+    fun countFor(name: String): Int = counts[name.lowercase()] ?: 0
+    fun likes(name: String): Boolean = name.lowercase() in mine
+
+    companion object {
+        /** Read the server's `awardLikes` block; null when absent (live, switched off, old server). */
+        fun parse(o: org.json.JSONObject?): AwardLikes? {
+            if (o == null) return null
+            val c = o.optJSONObject("counts")
+            val counts = buildMap {
+                c?.keys()?.forEach { k -> put(k.lowercase(), (get(k.lowercase()) ?: 0) + c.optInt(k, 0)) }
+            }
+            val arr = o.optJSONArray("mine")
+            val mine = if (arr == null) emptySet() else (0 until arr.length()).map { arr.optString(it).lowercase() }.toSet()
+            return AwardLikes(o.optBoolean("canLike", false), counts, mine)
+        }
+    }
+}
+
 /** One badge a player unlocked with this match. [icon] and [tier] pick the medal artwork. */
 data class MatchBadge(
     val playerId: String,
@@ -253,6 +276,7 @@ data class MatchUiState(
     val badgesUnlocked: List<MatchBadge> = emptyList(),
     /** Fan vote for Player of the match (MVP tab). Null while live or when switched off. */
     val fanVote: FanVote? = null,
+    val awardLikes: AwardLikes? = null,
     /** Sport code, e.g. "cricket", "football", "badminton". Drives which scorer/view opens. */
     val sport: String = "cricket",
     /**

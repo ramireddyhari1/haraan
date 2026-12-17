@@ -214,6 +214,7 @@ class MatchDetailsViewModel : ViewModel() {
                 }
             }.orEmpty(),
             fanVote = FanVote.parse(o.optJSONObject("fanVote")),
+            awardLikes = AwardLikes.parse(o.optJSONObject("awardLikes")),
             milestones = o.optJSONArray("milestones")?.let { arr ->
                 (0 until arr.length()).mapNotNull { i ->
                     val m = arr.optJSONObject(i) ?: return@mapNotNull null

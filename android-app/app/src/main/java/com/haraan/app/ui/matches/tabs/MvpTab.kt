@@ -10,6 +10,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.res.painterResource
@@ -152,6 +154,38 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
             suggested = listOf("Congrats on ${b.label}, $first!", "${b.label} — well earned!", "Great game today, $first!"),
         )
     }
+    // Likes on the award cards: any signed-in viewer can like every card once, and tap
+    // again to take it back. Switched on and off in /control → Platform rules → Award likes.
+    // Null = not offered (live match, switched off, old server).
+    val likeCtx = androidx.compose.ui.platform.LocalContext.current
+    val likeView = androidx.compose.ui.platform.LocalView.current
+    val likeScope = androidx.compose.runtime.rememberCoroutineScope()
+    var likes by remember(state.awardLikes) { mutableStateOf(state.awardLikes) }
+    var liking by remember { mutableStateOf<String?>(null) }
+    fun like(p: MvpPlayer) {
+        val v = likes ?: return
+        if (liking != null) return
+        val token = if (v.canLike) com.haraan.app.data.TokenStore.getSignedInToken(likeCtx) else null
+        if (token == null) {
+            android.widget.Toast.makeText(likeCtx, "Sign in to like", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        liking = p.name
+        likeView.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+        likeScope.launch {
+            when (val r = com.haraan.app.data.MatchRepository().toggleAwardLike(matchId, p.name, token)) {
+                is com.haraan.app.data.FanVoteCast.Ok ->
+                    com.haraan.app.ui.matches.AwardLikes.parse(r.fanVote)?.let { likes = it }
+                is com.haraan.app.data.FanVoteCast.Failed ->
+                    android.widget.Toast.makeText(likeCtx, r.message, android.widget.Toast.LENGTH_SHORT).show()
+            }
+            liking = null
+        }
+    }
+    fun likeOf(p: MvpPlayer): AwardLike? = likes?.takeIf { !state.isLive }?.let { v ->
+        AwardLike(count = v.countFor(p.name), mine = v.likes(p.name), onClick = { like(p) })
+    }
+
     val topPoints = leader.points.coerceAtLeast(1)
     val chasing = players.drop(1)
 
@@ -161,7 +195,7 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
             .background(CrexColors.Background)
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
-        contentPadding = PaddingValues(top = 14.dp, bottom = 140.dp) // clears the floating "Your match rewards" pill
+        contentPadding = PaddingValues(top = 2.dp, bottom = 140.dp) // clears the floating "Your match rewards" pill
     ) {
         // ── The awards ──
         //
@@ -213,6 +247,7 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
                 caption = null,
                 congratsLabel = if (state.isLive) null else "Congratulate",
                 sent = potm.name in congratulated,
+                like = likeOf(potm),
                 onCongratulate = { congratulate(potmLabel, potm) },
                 onShare = { share(potmLabel, potm) },
             )
@@ -226,6 +261,7 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
                     caption = if (bestBat.runs > 0 && bestBat.runs == topRuns) "Top score of the match" else null,
                     congratsLabel = if (state.isLive) null else "Congratulate",
                     sent = bestBat.name in congratulated,
+                    like = likeOf(bestBat),
                     onCongratulate = { congratulate("Best batter", bestBat) },
                     onShare = { share("Best batter", bestBat) },
                 )
@@ -238,6 +274,7 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
                     caption = if (bestBowl.wickets > 0 && bestBowl.wickets == topWkts) "Best figures of the match" else null,
                     congratsLabel = if (state.isLive) null else "Congratulate",
                     sent = bestBowl.name in congratulated,
+                    like = likeOf(bestBowl),
                     onCongratulate = { congratulate("Best bowler", bestBowl) },
                     onShare = { share("Best bowler", bestBowl) },
                 )
@@ -250,16 +287,11 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
                     caption = "Top performer for ${warrior.teamName.ifBlank { "their side" }} in defeat",
                     congratsLabel = "Show respect",
                     sent = warrior.name in congratulated,
+                    like = likeOf(warrior),
                     onCongratulate = { congratulate("Lone Warrior", warrior) },
                     onShare = { share("Lone Warrior", warrior) },
                 )
             }
-        }
-
-        // ── Fan vote: the viewers' own Player of the match, next to the official pick ──
-        if (!state.isLive && state.fanVote != null) {
-            item(key = "fan-vote-label") { SectionLabel("Fan vote") }
-            item(key = "fan-vote") { FanVoteCard(state = state, matchId = matchId, officialPotm = potm) }
         }
 
         // ── Everyone else who did something ──
@@ -273,7 +305,7 @@ fun MvpTab(state: MatchUiState, matchId: String = "", modifier: Modifier = Modif
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     pair.forEach { player ->
-                        StarCard(state, player, Modifier.weight(1f), onShare = { share("Star performance", player) })
+                        StarCard(state, player, Modifier.weight(1f), onShare = { share("Star performance", player) }, like = likeOf(player))
                     }
                     // A lone odd player keeps its half-width rather than stretching across
                     // the row and pretending to be a different kind of card.
@@ -783,6 +815,8 @@ private fun AwardHeroCard(
     sent: Boolean,
     onCongratulate: () -> Unit,
     onShare: () -> Unit,
+    /** Null hides the heart. */
+    like: AwardLike? = null,
 ) {
     val accent = teamColor(state, p.team)
     val tier = memberTierOf(p.name, p.playerId)
@@ -866,6 +900,9 @@ private fun AwardHeroCard(
                     color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(bottom = 3.dp),
                 )
+                if (like != null) {
+                    LikePill(like, Modifier.padding(start = 8.dp, end = 12.dp, bottom = 2.dp))
+                }
                 Text(
                     "${p.points}", color = Color(0xFF2563EB), fontSize = 28.sp,
                     fontWeight = FontWeight.Bold, style = TextStyle(fontFeatureSettings = "tnum"),
@@ -881,6 +918,36 @@ private fun AwardHeroCard(
             }
             Spacer(Modifier.height(6.dp))
         }
+    }
+}
+
+/** A like on an award card: [count] likes so far, [mine] when this viewer's like is on it. */
+private class AwardLike(val count: Int, val mine: Boolean, val onClick: () -> Unit)
+
+@Composable
+private fun LikePill(like: AwardLike, modifier: Modifier = Modifier, compact: Boolean = false) {
+    val red = Color(0xFFE11D48)
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (like.mine) red.copy(alpha = 0.10f) else Color(0xFFF3F4F6))
+            .clickable(onClick = like.onClick)
+            .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 4.dp else 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        androidx.compose.material3.Icon(
+            if (like.mine) androidx.compose.material.icons.Icons.Filled.Favorite
+            else androidx.compose.material.icons.Icons.Outlined.FavoriteBorder,
+            contentDescription = if (like.mine) "Liked" else "Like",
+            tint = if (like.mine) red else Color(0xFF6B7280),
+            modifier = Modifier.size(if (compact) 15.dp else 18.dp),
+        )
+        Spacer(Modifier.width(if (compact) 4.dp else 5.dp))
+        Text(
+            "${like.count}", color = if (like.mine) red else Color(0xFF374151),
+            fontSize = if (compact) 12.5.sp else 14.sp, fontWeight = FontWeight.SemiBold,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+        )
     }
 }
 
@@ -1264,6 +1331,8 @@ private fun StarCard(
     p: MvpPlayer,
     modifier: Modifier = Modifier,
     onShare: (() -> Unit)? = null,
+    /** Null hides the heart. */
+    like: AwardLike? = null,
 ) {
     val accent = teamColor(state, p.team)
     val lines = listOfNotNull(
@@ -1326,10 +1395,17 @@ private fun StarCard(
             }
         }
         Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 9.dp, bottom = 6.dp)) {
-            Text(
-                p.name, color = CrexColors.TextPrimary, fontSize = 15.sp,
-                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    p.name, color = CrexColors.TextPrimary, fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (like != null) {
+                    Spacer(Modifier.width(6.dp))
+                    LikePill(like, compact = true)
+                }
+            }
             Spacer(Modifier.height(4.dp))
             lines.forEachIndexed { i, line ->
                 if (i > 0) Spacer(Modifier.height(2.dp))

@@ -367,6 +367,41 @@ class LiveMatchController extends Controller
         return response()->json(['fanVote' => \App\Services\Stats\MatchFanVote::summary($match, $viewer)]);
     }
 
+    /**
+     * Like a player's award card on the MVP tab, or take the like back.
+     * POST /api/live-matches/{id}/award-like  {player: "<name as on the MVP card>"}
+     */
+    public function awardLike(Request $request, string $id): JsonResponse
+    {
+        $match = LiveMatch::find($id);
+        $viewer = $request->attributes->get('auth_user');
+        if (! $viewer instanceof User || (bool) ($viewer->is_guest ?? false)) {
+            return response()->json(['error' => 'Sign in to like.'], 401);
+        }
+        if ($match === null || ! $match->isVisibleTo($viewer)) {
+            return response()->json(['error' => 'Match not found.'], 404);
+        }
+        if (! \App\Services\Stats\MatchAwardLikes::isOpen($match)) {
+            return response()->json(['error' => 'Likes are off for this match.'], 422);
+        }
+
+        $name = trim((string) $request->input('player', ''));
+        // Only someone who played in this match, as the MVP tab names them.
+        $pick = collect($this->matchDetail($match, $viewer)['mvp'] ?? [])
+            ->first(fn ($p): bool => mb_strtolower((string) ($p['name'] ?? '')) === mb_strtolower($name));
+        if ($name === '' || $pick === null) {
+            return response()->json(['error' => 'Pick a player from this match.'], 422);
+        }
+        $pid = (string) ($pick['playerId'] ?? '');
+        if ($pid !== '' && $pid === (string) ($viewer->player_id ?? '')) {
+            return response()->json(['error' => "You can't like your own card."], 422);
+        }
+
+        \App\Services\Stats\MatchAwardLikes::toggle($match, $viewer, (string) $pick['name'], $pid);
+
+        return response()->json(['awardLikes' => \App\Services\Stats\MatchAwardLikes::summary($match, $viewer)]);
+    }
+
     /** Upsert this viewer's presence row and answer with the live audience size. */
     private function recordWatcher(Request $request, LiveMatch $match, ?User $viewer): JsonResponse
     {
@@ -715,6 +750,9 @@ class LiveMatchController extends Controller
             'crr' => (string) ($match->crr ?? ''),
             'status' => $match->score_text ?: $this->resultStatus($match),
             'isLive' => strtolower((string) $match->status) === 'live',
+            // Over for good (a result, or abandoned). Not the same as "not live": a match
+            // that hasn't started isn't live either, and its viewers must keep refreshing.
+            'isFinished' => $match->scoringLocked(),
             // Which detail screen to open. MatchUiState.sport existed with the comment
             // "drives which scorer/view opens" but was never populated — so every match,
             // football included, rendered the cricket scorecard.
@@ -801,6 +839,8 @@ class LiveMatchController extends Controller
             // Fan vote: viewers pick their own Player of the match after the match ends.
             // Null while live, or when switched off in /control.
             'fanVote' => \App\Services\Stats\MatchFanVote::summary($match, $viewer),
+            // Likes on the award cards: any viewer can like every player once.
+            'awardLikes' => \App\Services\Stats\MatchAwardLikes::summary($match, $viewer),
             // Current partnership + last wicket, derived from the live innings — real
             // values (no "0(0)" / "N/A" placeholders) or null when there's nothing yet.
             'partnership' => $partnership,
