@@ -211,7 +211,9 @@ private fun metalFor(tier: String): Metal = when (tier) {
 @Composable
 internal fun MedalCoin(look: MilestoneLook, size: Dp, modifier: Modifier = Modifier) {
     val metal = metalFor(look.tier)
-    val word = if (look.kicker == "TODAY") look.title.uppercase()
+    // A career mark says so on the medal itself, so "50 SIXES" is never read as this match's.
+    val career = look.kicker != "TODAY"
+    val word = if (!career) look.title.uppercase()
         else look.unit.split(' ').firstOrNull { it in setOf("RUNS", "WICKETS", "MATCHES", "SIXES") } ?: look.unit
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
@@ -261,8 +263,12 @@ internal fun MedalCoin(look: MilestoneLook, size: Dp, modifier: Modifier = Modif
         val figSize = with(density) { (size * (if (look.figure.length <= 3) 0.32f else if (look.figure.length <= 5) 0.25f else 0.2f)).toSp() }
         val wordSize = with(density) { (size * 0.085f).toSp() }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (career) Text(
+                "CAREER", color = metal.ink, fontSize = wordSize, fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.sp, maxLines = 1, lineHeight = wordSize,
+            )
             Text(
-                look.figure, color = Color.White, fontSize = figSize, fontWeight = FontWeight.Black, maxLines = 1,
+                look.figure, lineHeight = figSize, color = Color.White, fontSize = figSize, fontWeight = FontWeight.Black, maxLines = 1,
                 style = num.copy(shadow = androidx.compose.ui.graphics.Shadow(metal.ink.copy(alpha = 0.85f), androidx.compose.ui.geometry.Offset(0f, 3f), 4f)),
             )
             Text(
