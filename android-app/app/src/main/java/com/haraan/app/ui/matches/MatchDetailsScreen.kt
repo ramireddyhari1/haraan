@@ -41,6 +41,8 @@ fun MatchDetailsScreen(
     onBack: () -> Unit = {},
     /** Opens another match — from the Matches tab of a player profile opened over this one. */
     onOpenMatch: (matchId: String) -> Unit = {},
+    /** "Report match" in the ⋮ menu: opens Support chat. */
+    onReport: () -> Unit = {},
     viewModel: MatchDetailsViewModel = viewModel(),
     modifier: Modifier = Modifier
 ) {
@@ -58,6 +60,8 @@ fun MatchDetailsScreen(
     // A player tapped on the Squads tab: their profile opens over the match, and back
     // returns to the match where it was.
     var openPlayer by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<com.haraan.app.data.SquadMember?>(null) }
+    // "Gallery" in the ⋮ menu: the camera clips recorded for this match.
+    var showClips by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
 
     // Fetch real match data: by share code (private) when present, else by id.
     LaunchedEffect(matchId, joinCode) {
@@ -303,6 +307,32 @@ fun MatchDetailsScreen(
                             onScoreClick = onOpenScorer,
                             onBack = onBack,
                             onWatchersClick = openViewers,
+                            menu = buildList {
+                                val d = state.data
+                                add("Refresh" to {
+                                    viewModel.refresh(id = matchId, code = joinCode, token = com.haraan.app.data.TokenStore.getToken(loadContext))
+                                    android.widget.Toast.makeText(loadContext, "Refreshing…", android.widget.Toast.LENGTH_SHORT).show()
+                                })
+                                if (matchId.isNotBlank()) add("Gallery" to { showClips = true })
+                                // A private match (opened by code) has no public page to send.
+                                if (matchId.isNotBlank() && joinCode.isBlank()) add("Share match" to {
+                                    val url = "https://haraan.app/gamehub/actionboard/match/$matchId"
+                                    loadContext.startActivity(
+                                        android.content.Intent.createChooser(
+                                            android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                                                .putExtra(android.content.Intent.EXTRA_TEXT, "${d.team1FullName.ifBlank { d.team1 }} vs ${d.team2FullName.ifBlank { d.team2 }} on Haraan\n$url"),
+                                            "Share match"
+                                        )
+                                    )
+                                })
+                                add("Report match" to onReport)
+                                if (d.inningsCards.isNotEmpty()) add("Download scorecard" to {
+                                    detailScope.launch {
+                                        val msg = runCatching { downloadScorecard(loadContext, d) }.getOrElse { "Couldn't save the scorecard" }
+                                        android.widget.Toast.makeText(loadContext, msg, android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                })
+                            },
                             speaker = {
                                 com.haraan.app.commentary.CommentarySpeakerButton(
                                     matchId = matchId,
@@ -425,6 +455,10 @@ fun MatchDetailsScreen(
             },
             modifier = Modifier.fillMaxSize(),
         )
+    }
+
+    if (showClips && matchId.isNotBlank()) {
+        MatchClipsSheet(matchId = matchId, onDismiss = { showClips = false })
     }
 
     // Football scorer overlay — the "Score" button on a football detail opens it here,

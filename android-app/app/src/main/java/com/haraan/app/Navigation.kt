@@ -200,6 +200,7 @@ fun MainNavigation() {
             onOpenScorer = { backStack.add(Scoring(match.id, match.code)) },
             onBack = { backStack.popEntry(match) },
             onOpenMatch = { id -> backStack.add(MatchDetails(id = id)) },
+            onReport = { backStack.add(SupportChat) },
           )
         }
         entry<TournamentDetails> { t ->

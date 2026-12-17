@@ -51,6 +51,8 @@ fun MatchHeader(
     onWatchersClick: (() -> Unit)? = null,
     /** The live-commentary speaker; draws nothing while nobody is on air. */
     speaker: (@Composable () -> Unit)? = null,
+    /** The ⋮ menu, top to bottom. Empty leaves the button inert. */
+    menu: List<Pair<String, () -> Unit>> = emptyList(),
 ) {
     Column(
         modifier = modifier
@@ -126,7 +128,14 @@ fun MatchHeader(
             var showLanguage by remember { mutableStateOf(false) }
             BarIconButton(Icons.Outlined.Translate, stringResource(R.string.language), onClick = { showLanguage = true })
             Spacer(Modifier.width(8.dp))
-            BarIconButton(Icons.Outlined.MoreVert, "More")
+            Box {
+                var menuOpen by remember { mutableStateOf(false) }
+                BarIconButton(
+                    Icons.Outlined.MoreVert, "More",
+                    onClick = if (menu.isNotEmpty()) ({ menuOpen = true }) else null,
+                )
+                MatchMoreMenu(expanded = menuOpen, items = menu, onDismiss = { menuOpen = false })
+            }
             if (showLanguage) {
                 LanguageDialog(onDismiss = { showLanguage = false })
             }
@@ -193,6 +202,33 @@ private fun PausedStrip(pause: MatchPause) {
                 color = Color(0xFFA16207), fontSize = 12.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+/** Plain text rows on a white card, like CREX's ⋮ menu: no icons, no dividers. */
+@Composable
+private fun MatchMoreMenu(expanded: Boolean, items: List<Pair<String, () -> Unit>>, onDismiss: () -> Unit) {
+    androidx.compose.material3.MaterialTheme(
+        shapes = androidx.compose.material3.MaterialTheme.shapes.copy(extraSmall = RoundedCornerShape(14.dp))
+    ) {
+        androidx.compose.material3.DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = onDismiss,
+            offset = androidx.compose.ui.unit.DpOffset(0.dp, 6.dp),
+            containerColor = Color.White,
+            tonalElevation = 0.dp,
+            shadowElevation = 10.dp,
+            modifier = Modifier.widthIn(min = 210.dp),
+        ) {
+            items.forEach { (label, action) ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(label, color = Color(0xFF1E293B), fontSize = 15.sp) },
+                    onClick = { onDismiss(); action() },
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    modifier = Modifier.height(48.dp),
+                )
+            }
         }
     }
 }
