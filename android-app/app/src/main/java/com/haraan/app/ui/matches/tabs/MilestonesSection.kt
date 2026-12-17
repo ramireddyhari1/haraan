@@ -1,5 +1,6 @@
 package com.haraan.app.ui.matches.tabs
 
+import com.haraan.app.ui.matches.CrexColors
 import android.annotation.SuppressLint
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -328,7 +329,7 @@ private fun MilestoneCard(
         Modifier
             .then(if (single) Modifier.fillMaxWidth() else Modifier.width(316.dp))
             .clip(shape)
-            .background(Color.White)
+            .background(CrexColors.Surface)
             .border(1.dp, Color(0xFFE7E9EE), shape)
     ) {
         Row(

@@ -27,9 +27,12 @@ import android.graphics.BitmapFactory
 //  DESIGN TOKENS
 // ─────────────────────────────────────────────
 object CrexColors {
-    val Background      = Color(0xFFF4F7FB) // Custom premium slate-tinted background (was 0xFF0A0E14)
-    val Surface         = Color(0xFFFFFFFF) // Pure white cards (was 0xFF1C2229)
-    val SurfaceElevated = Color(0xFFFFFFFF) 
+    // One neutral off-white for the page AND its cards, the way CREX does it: a match page
+    // reads as one calm sheet split by hairlines, not white boxes floating on a blue-grey
+    // tint. Cards keep their borders, so they still read as cards.
+    val Background      = Color(0xFFF7F7F7)
+    val Surface         = Color(0xFFF7F7F7)
+    val SurfaceElevated = Color(0xFFF7F7F7)
     val Border          = Color(0xFFE2E8F0) // Clean divider borders (was 0x1AFFFFFF)
     val AccentGreen     = Color(0xFF2563EB) // Haraan Green/Mint
     val AccentYellow    = Color(0xFFF59E0B) // Gold/Amber
@@ -722,7 +725,7 @@ fun LiveScoreCard(state: MatchUiState, modifier: Modifier = Modifier) {
             modifier = Modifier
                 .matchParentSize()
                 .clip(RoundedCornerShape(RibbonCardRadius))
-                .background(Color.White)
+                .background(CrexColors.Surface)
                 .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(RibbonCardRadius))
         )
         // Gradient hero card, inset by `band` so the white ring shows around it
@@ -734,11 +737,11 @@ fun LiveScoreCard(state: MatchUiState, modifier: Modifier = Modifier) {
                 .clip(RoundedCornerShape(RibbonCardRadius - band))
                 .background(
                     // Live: brand blue thinned with white, a soft wash that still reads as
-                    // Haraan. Finished: plain white, a result card rather than a live board.
+                    // Haraan. Finished: the page's own shade, a result card rather than a live board.
                     if (state.isLive) Brush.linearGradient(
                         0f to Color(0xFFF3F7FF),
                         1f to Color(0xFFE2ECFE),
-                    ) else androidx.compose.ui.graphics.SolidColor(Color.White)
+                    ) else androidx.compose.ui.graphics.SolidColor(CrexColors.Surface)
                 )
                 .drawWithContent {
                     drawContent()

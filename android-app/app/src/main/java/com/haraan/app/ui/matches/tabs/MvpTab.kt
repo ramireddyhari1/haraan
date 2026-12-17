@@ -827,7 +827,7 @@ private fun AwardHeroCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
-            .background(Color.White)
+            .background(CrexColors.Surface)
             .border(1.dp, Color(0xFFE6E8EB), RoundedCornerShape(22.dp))
             .padding(8.dp)
     ) {
@@ -1343,7 +1343,7 @@ private fun StarCard(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
-            .background(Color.White)
+            .background(CrexColors.Surface)
             .border(1.dp, Color(0xFFE6E8EB), RoundedCornerShape(18.dp))
             .padding(6.dp)
     ) {

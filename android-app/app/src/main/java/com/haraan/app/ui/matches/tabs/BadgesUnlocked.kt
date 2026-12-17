@@ -1,5 +1,6 @@
 package com.haraan.app.ui.matches.tabs
 
+import com.haraan.app.ui.matches.CrexColors
 import android.annotation.SuppressLint
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -163,7 +164,7 @@ internal fun BadgesUnlockedRow(badges: List<MatchBadge>, onOpen: (Int) -> Unit) 
                 Modifier
                     .width(160.dp)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color.White)
+                    .background(CrexColors.Surface)
                     .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(18.dp))
                     .clickable {
                         view.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
