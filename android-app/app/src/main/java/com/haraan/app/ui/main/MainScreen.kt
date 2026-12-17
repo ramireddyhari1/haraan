@@ -6583,8 +6583,13 @@ private fun CrexMatchesScreen(
   LaunchedEffect(selectedTab) {
     // District (3) / State (4) leaderboards share the same district summary.
     if ((selectedTab == 3 || selectedTab == 4) && districtSummary == null) {
-      val token = com.haraan.app.data.TokenStore.getToken(context)
-      districtSummary = districtRepository.fetchSummary(token)
+      // Signed in: the player's own district. Signed out (or no district on the profile):
+      // the district the phone is in, so the board still shows the viewer's state.
+      val token = com.haraan.app.data.TokenStore.getSignedInToken(context)
+      val here = (locationRepo.cached() as? com.haraan.app.data.LocationState.Resolved)
+        ?.let { it.district.ifBlank { it.city } }
+      districtSummary = (if (token != null) districtRepository.fetchSummary(token) else null)
+        ?: here?.let { districtRepository.fetchSummary(null, district = it) }
         // Debug builds only: a demo card so the tabs can be checked without a district.
         ?: com.haraan.app.data.DemoLeaderboard.summary().takeIf { com.haraan.app.data.DemoLeaderboard.enabled }
     }

@@ -34,8 +34,48 @@ final class DistrictsController extends Controller
             ], 422);
         }
 
+        // A signed-out phone sends only the district its GPS resolved to, and the
+        // geocoder's name can differ from the one players saved ("Kadapa" vs "YSR Kadapa").
+        // Read both off the players registered there, so the District board can still
+        // rank the right state.
+        if (empty($state)) {
+            [$district, $state] = $this->placeFromPlayers((string) $district);
+        }
+
         return response()->json([
             'data' => $service->summary((string) $district, $state !== null ? (string) $state : null),
         ]);
+    }
+
+    /**
+     * The district as players spell it and the state most of them give, matched exactly
+     * (any case) first, else where one name contains the other. Unchanged + null when
+     * no player names it.
+     *
+     * @return array{0: string, 1: string|null}
+     */
+    private function placeFromPlayers(string $district): array
+    {
+        $needle = mb_strtolower(trim($district));
+        if ($needle === '') {
+            return [$district, null];
+        }
+        $base = fn () => User::query()
+            ->where('is_guest', false)
+            ->whereNotNull('state')->where('state', '!=', '')
+            ->whereNotNull('district')->where('district', '!=', '');
+
+        $row = $base()->whereRaw('LOWER(district) = ?', [$needle])
+            ->selectRaw('district, state, COUNT(*) AS n')->groupBy('district', 'state')
+            ->orderByDesc('n')->first();
+        if ($row === null && mb_strlen($needle) >= 4) {
+            $row = $base()
+                ->where(fn ($q) => $q->whereRaw('LOWER(district) LIKE ?', ['%'.$needle.'%'])
+                    ->orWhereRaw('? LIKE \'%\' || LOWER(district) || \'%\'', [$needle]))
+                ->selectRaw('district, state, COUNT(*) AS n')->groupBy('district', 'state')
+                ->orderByDesc('n')->first();
+        }
+
+        return $row === null ? [$district, null] : [(string) $row->district, (string) $row->state];
     }
 }

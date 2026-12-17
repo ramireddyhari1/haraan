@@ -38,9 +38,14 @@ data class DistrictSummary(
 class DistrictRepository(
   private val baseUrl: String = ApiConfig.BASE_URL,
 ) {
-  suspend fun fetchSummary(token: String?): DistrictSummary? = withContext(Dispatchers.IO) {
+  /**
+   * [district]: the place to describe instead of the signed-in player's own — a signed-out
+   * viewer passes the district their phone is in, and the server works out its state.
+   */
+  suspend fun fetchSummary(token: String?, district: String? = null): DistrictSummary? = withContext(Dispatchers.IO) {
     try {
-      val connection = (URL("${baseUrl.trimEnd('/')}/api/districts/summary").openConnection() as HttpURLConnection).apply {
+      val q = district?.takeIf { it.isNotBlank() }?.let { "?district=" + java.net.URLEncoder.encode(it, "UTF-8") }.orEmpty()
+      val connection = (URL("${baseUrl.trimEnd('/')}/api/districts/summary$q").openConnection() as HttpURLConnection).apply {
         requestMethod = "GET"
         connectTimeout = 15000
         readTimeout = 15000
