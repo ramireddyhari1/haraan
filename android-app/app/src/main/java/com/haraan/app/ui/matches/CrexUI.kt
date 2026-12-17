@@ -365,8 +365,8 @@ fun FinishedResultCard(
             .clip(RoundedCornerShape(16.dp))
             .background(Color(0xFFF7F9FD))
             .border(1.dp, Color(0xFFD5E0F2), RoundedCornerShape(16.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         if (header.isNotBlank()) Text(
             header.uppercase(), color = HeroInk, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold,
@@ -409,7 +409,7 @@ private fun FinishedSide(r: FinishedRow, won: Boolean, tie: Boolean, mirrored: B
     val ink = HeroInk
     val code = teamShortCode(r.code)
     val tnum = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
-    val crest: @Composable () -> Unit = { HeroCrest(code, Modifier.size(40.dp), iconRef = r.logo) }
+    val crest: @Composable () -> Unit = { HeroCrest(code, Modifier.size(36.dp), iconRef = r.logo) }
     val text: @Composable () -> Unit = {
         Column(horizontalAlignment = if (mirrored) Alignment.End else Alignment.Start) {
             Row(verticalAlignment = Alignment.CenterVertically) {

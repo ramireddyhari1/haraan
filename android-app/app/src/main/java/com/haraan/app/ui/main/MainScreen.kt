@@ -2421,7 +2421,8 @@ private fun GameHubTabScreen(
         Column(
           modifier = Modifier
             .fillMaxWidth()
-            .padding(HaraanSpacing.Medium) // 16dp — unified standard-card inner padding
+            // 16dp sides as every card; 12dp top and bottom keeps the board card short.
+            .padding(horizontal = HaraanSpacing.Medium, vertical = 12.dp)
         ) {
           // Title + live/venue stat row.
           Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2522,7 +2523,7 @@ private fun GameHubTabScreen(
               java.time.Instant.ofEpochSecond(it).atZone(java.time.ZoneId.systemDefault())
                 .format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH))
             }.orEmpty()
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             com.haraan.app.ui.matches.FinishedResultCard(
               header = header,
               team1 = m.team1, team1Logo = m.team1Logo.ifBlank { m.team1Emblem },
@@ -4789,12 +4790,12 @@ private fun PulseWhatsAppSlide(ground: VenueItem?, onOpen: () -> Unit) {
   val d = androidx.compose.ui.platform.LocalDensity.current
   fun fixed(v: Float) = with(d) { v.dp.toSp() }
   Row(Modifier.fillMaxSize().background(Color.White).clickable(onClick = onOpen)) {
-    Column(Modifier.weight(1f).fillMaxHeight().padding(16.dp), verticalArrangement = Arrangement.Center) {
+    Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.Center) {
       Text("Playing with friends?", color = Color(0xFF111B21), fontSize = fixed(20f), fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.3).sp, lineHeight = fixed(23f))
       Text("Get them on Haraan — scores and stats for the whole team.", color = Color(0xFF54656F),
-        fontSize = fixed(12.5f), lineHeight = fixed(16f), maxLines = 3, modifier = Modifier.padding(top = 4.dp))
+        fontSize = fixed(12.5f), lineHeight = fixed(16f), maxLines = 2, modifier = Modifier.padding(top = 4.dp))
       Row(
-        Modifier.padding(top = 12.dp).background(Color(0xFF25D366), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
+        Modifier.padding(top = 10.dp).background(Color(0xFF25D366), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Image(painterResource(id = com.haraan.app.R.drawable.ic_whatsapp_mark), contentDescription = null, modifier = Modifier.size(16.dp))
@@ -4819,15 +4820,15 @@ private fun PulseStoreHeroSlide(product: PulseStorePick, onOpen: () -> Unit) {
   fun fixed(v: Float) = with(d) { v.dp.toSp() }
   Row(Modifier.fillMaxSize().background(Color.White).clickable(onClick = onOpen)) {
     Column(
-      Modifier.weight(1.1f).fillMaxHeight().background(Color(0xFF232F3E)).padding(horizontal = 14.dp, vertical = 16.dp),
+      Modifier.weight(1.1f).fillMaxHeight().background(Color(0xFF232F3E)).padding(horizontal = 14.dp, vertical = 12.dp),
       verticalArrangement = Arrangement.Center,
     ) {
       Text("${sportDisplayName(product.sport)} · Haraan Store", color = Color(0xFFFF9900), fontSize = fixed(11f), fontWeight = FontWeight.Bold,
         maxLines = 1, overflow = TextOverflow.Ellipsis)
       Text(product.title, color = Color.White, fontSize = fixed(18f), fontWeight = FontWeight.Bold, lineHeight = fixed(22f),
-        maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
+        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
       Row(
-        Modifier.padding(top = 12.dp).background(Color(0xFFFFD814), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
+        Modifier.padding(top = 10.dp).background(Color(0xFFFFD814), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text("See it on ", color = Color(0xFF0F1111), fontSize = fixed(12.5f), fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
@@ -4865,7 +4866,7 @@ private fun PulseSpotlight(spots: List<PulseSpot>) {
       state = pager,
       contentPadding = PaddingValues(start = 16.dp, end = if (n > 1) 36.dp else 16.dp),
       pageSpacing = 10.dp,
-      modifier = Modifier.fillMaxWidth().height(212.dp),
+      modifier = Modifier.fillMaxWidth().height(180.dp),
     ) { page ->
       val spot = spots[page % n]
       if (spot.custom != null) {
