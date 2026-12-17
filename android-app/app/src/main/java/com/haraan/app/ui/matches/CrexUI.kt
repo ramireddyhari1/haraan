@@ -334,6 +334,68 @@ private fun FinishedScores(state: MatchUiState) {
     }
 }
 
+/**
+ * A finished match as the match page sets its result — format line, both sides with crests
+ * and the bolt between, then the result and the day — for cards elsewhere (the Pulse
+ * ActionBoard). [firstBat] is the team (1/2) that batted first; [winner] 1/2, 0 for a tie,
+ * null when there was none.
+ */
+@Composable
+fun FinishedResultCard(
+    header: String,
+    team1: String, team1Logo: String, score1: String, overs1: String,
+    team2: String, team2Logo: String, score2: String, overs2: String,
+    firstBat: Int,
+    winner: Int?,
+    result: String,
+    date: String,
+    modifier: Modifier = Modifier,
+) {
+    val win = Color(0xFF2563EB)
+    val rows = listOf(
+        FinishedRow(1, team1, team1, team1Logo, score1, overs1),
+        FinishedRow(2, team2, team2, team2Logo, score2, overs2),
+    )
+    val (left, right) = rows.sortedBy { if (it.team == firstBat) 0 else 1 }.let { it[0] to it[1] }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFFF7F9FD))
+            .border(1.dp, Color(0xFFD5E0F2), RoundedCornerShape(16.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (header.isNotBlank()) Text(
+            header.uppercase(), color = HeroInk, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 1.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            FinishedSide(left, won = left.team == winner, tie = winner == 0, mirrored = false, win = win, modifier = Modifier.weight(1f))
+            Icon(
+                androidx.compose.material.icons.Icons.Filled.Bolt,
+                contentDescription = null,
+                tint = HeroInk.copy(alpha = 0.18f),
+                modifier = Modifier.padding(horizontal = 6.dp).size(22.dp),
+            )
+            FinishedSide(right, won = right.team == winner, tie = winner == 0, mirrored = true, win = win, modifier = Modifier.weight(1f))
+        }
+        if (result.isNotBlank() || date.isNotBlank()) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(HeroInk.copy(alpha = 0.12f)))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    result, color = win, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                )
+                if (date.isNotBlank()) {
+                    Spacer(Modifier.width(10.dp))
+                    Text(date, color = HeroInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
 private data class FinishedRow(
     val team: Int, val code: String, val full: String, val logo: String, val score: String, val overs: String,
 )
@@ -501,9 +563,10 @@ private fun HeroLastBall(state: MatchUiState) {
     ) {
         val inPlay = state.ballInPlay && state.isLive
         val moment = if (inPlay) BallMoment.of(state.ballMoment) else null
-        if (inPlay) {
+        // In the air the ball itself rises into this space, so no label sits over it.
+        if (inPlay && moment != BallMoment.AIR) {
             Text(
-                if (moment == BallMoment.AIR) "IN THE AIR" else if (moment != null) "LIVE" else "BOWLING",
+                if (moment != null) "LIVE" else "BOWLING",
                 color = moment?.color ?: HeroInk,
                 fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp
             )
@@ -531,7 +594,18 @@ private fun HeroLastBall(state: MatchUiState) {
                 when {
                     moment == null -> DeliveryInPlay(Modifier.size(width = 80.dp, height = 76.dp))
                     // Up in the air: the same ball, hanging high and slow — everyone waits.
-                    moment == BallMoment.AIR -> DeliveryInPlay(Modifier.size(width = 80.dp, height = 76.dp), high = true)
+                    // The words sit in the middle and the ball climbs out from behind them.
+                    moment == BallMoment.AIR -> Box(Modifier.size(width = 104.dp, height = 80.dp), contentAlignment = Alignment.Center) {
+                        BallInAir(Modifier.matchParentSize())
+                        // Said plainly, in the scoreboard's own ink — a caption, not a sticker.
+                        Text(
+                            "Ball in air",
+                            color = HeroInk,
+                            fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                            maxLines = 1, softWrap = false,
+                            modifier = Modifier.padding(top = 26.dp),
+                        )
+                    }
                     else -> MomentCaption(moment, Modifier.size(width = 92.dp, height = 76.dp))
                 }
             } else {
@@ -581,6 +655,85 @@ private fun HeroLastBall(state: MatchUiState) {
                 onFinished = { burst = null },
             )
         }
+    }
+}
+
+/**
+ * The ball is up in the air — a skier everyone is watching. One ball on a high, slow arc:
+ * it climbs, gets smaller as it goes up, hangs at the top and drops away, leaving a
+ * fading trail of where it has been, while its shadow slides along the ground under it,
+ * shrinking and fading the higher it is. Nothing else is drawn — no fielder, no pitch.
+ */
+@Composable
+private fun BallInAir(modifier: Modifier = Modifier) {
+    val loop = rememberInfiniteTransition(label = "air")
+    val t by loop.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Restart),
+        label = "t"
+    )
+    val spin by loop.animateFloat(
+        initialValue = 0f, targetValue = 720f,
+        animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Restart),
+        label = "spin"
+    )
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val groundY = h * 0.93f
+        val r0 = minOf(w, h) * 0.15f
+        // Across in a straight line, up and down on a parabola: the hang at the top is
+        // just physics, the ball moving slowest where it is highest.
+        fun at(u: Float): Triple<Float, Float, Float> {
+            val x = w * (0.30f + 0.40f * u)
+            val height = 4f * u * (1f - u)
+            val r = r0 * (1f - 0.32f * height)
+            // Starts and ends hidden behind the words, peaks at the top of the slot.
+            val y = h * 0.70f - (h * 0.62f) * height
+            return Triple(x, y, height)
+        }
+        // Fade in off the ground and out as it lands, so the loop never snaps.
+        val life = (minOf(t, 1f - t) / 0.1f).coerceIn(0f, 1f)
+        val (x, y, height) = at(t)
+        val r = r0 * (1f - 0.32f * height)
+
+        // Trail: where it was a moment ago, fading out.
+        for (k in 1..7) {
+            val u = t - k * 0.028f
+            if (u <= 0f) break
+            val (tx, ty, th) = at(u)
+            drawCircle(
+                Color(0xFF2563EB).copy(alpha = 0.22f * (1f - k / 8f) * life),
+                radius = r0 * (1f - 0.32f * th) * (0.42f - k * 0.03f),
+                center = Offset(tx, ty)
+            )
+        }
+        // The ball itself: lacquered leather, lit from the top left, seam turning.
+        val c = Offset(x, y)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xFFE5534B).copy(alpha = life), Color(0xFFB71C1C).copy(alpha = life), Color(0xFF6D0F0F).copy(alpha = life)),
+                center = Offset(c.x - r * 0.35f, c.y - r * 0.4f),
+                radius = r * 1.5f
+            ),
+            radius = r, center = c
+        )
+        rotate(spin, pivot = c) {
+            val band = r * 0.16f
+            for (side in listOf(-1f, 1f)) {
+                drawLine(
+                    Color(0xFFF5E9D6).copy(alpha = 0.95f * life),
+                    Offset(c.x + side * band, c.y - r * 0.93f),
+                    Offset(c.x + side * band, c.y + r * 0.93f),
+                    strokeWidth = r * 0.08f
+                )
+            }
+        }
+        drawCircle(
+            Color.White.copy(alpha = 0.35f * life),
+            radius = r * 0.22f,
+            center = Offset(c.x - r * 0.42f, c.y - r * 0.45f)
+        )
     }
 }
 

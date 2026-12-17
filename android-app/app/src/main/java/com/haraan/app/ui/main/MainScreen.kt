@@ -1989,6 +1989,8 @@ private fun GameHubTabScreen(
   // Finished matches from the same feed, nearest first (server order) — the ActionBoard card
   // shows the latest nearby result when nothing is live, instead of an empty card.
   var finishedMatches by remember { mutableStateOf<List<com.haraan.app.data.LiveMatchRow>>(emptyList()) }
+  // Made but not started yet, soonest first — the ActionBoard card's "next match".
+  var upcomingMatches by remember { mutableStateOf<List<com.haraan.app.data.LiveMatchRow>>(emptyList()) }
 
   // Live venues from the Filament admin (GET /api/venues). null = still loading (shows a
   // skeleton); an empty list after load means "none / unreachable" — an honest empty state.
@@ -2055,6 +2057,15 @@ private fun GameHubTabScreen(
       }.getOrDefault(emptyList())
       liveMatches = all.filter { it.isInPlay }
       finishedMatches = all.filter { it.hasFinished && it.status.isNotBlank() }
+      // Only fixtures that are really coming up: due from 3h ago to a week ahead, or — with
+      // no time picked — made in the last 12h. Old fixtures nobody started never count.
+      val now = System.currentTimeMillis() / 1000
+      upcomingMatches = all.filter { m ->
+        !m.isLive && !m.hasFinished && (
+          m.scheduledAt?.let { it in (now - 3 * 3600)..(now + 7 * 86400) }
+            ?: (m.createdAt?.let { it >= now - 12 * 3600 } ?: false)
+        )
+      }.sortedBy { it.scheduledAt ?: it.createdAt ?: Long.MAX_VALUE }
     }
   }
   val loadLayout: suspend () -> Unit = remember {
@@ -2445,25 +2456,26 @@ private fun GameHubTabScreen(
             }
           }
 
-          // Real live score; with nothing live, the latest result near the viewer (same
-          // district or within ~60 km); only with neither, the empty line.
+          // Real live score; with nothing live, the next match coming up near the viewer
+          // (same district or within ~60 km) — a finished result is old news once a new
+          // game is on the way; then the latest result; only with none, the empty line.
           val featuredLive = actionBoardMatches.firstOrNull()
-          val latestNearby = if (featuredLive != null) null else {
-            val pool = if (selectedSport == "All") finishedMatches
-              else finishedMatches.filter { it.sport.equals(selectedSport, ignoreCase = true) }
-            val myDistrict = (locationState as? com.haraan.app.data.LocationState.Resolved)?.district.orEmpty()
-            pool.firstOrNull { m ->
-              (m.distanceKm != null && m.distanceKm <= 60.0) ||
-                (myDistrict.isNotBlank() && m.district.equals(myDistrict, ignoreCase = true))
-            }
-          }
+          val myDistrict = (locationState as? com.haraan.app.data.LocationState.Resolved)?.district.orEmpty()
+          fun nearby(pool: List<com.haraan.app.data.LiveMatchRow>) =
+            (if (selectedSport == "All") pool else pool.filter { it.sport.equals(selectedSport, ignoreCase = true) })
+              .firstOrNull { m ->
+                (m.distanceKm != null && m.distanceKm <= 60.0) ||
+                  (myDistrict.isNotBlank() && m.district.equals(myDistrict, ignoreCase = true))
+              }
+          val nextNearby = if (featuredLive != null) null else nearby(upcomingMatches)
+          val latestNearby = if (featuredLive != null || nextNearby != null) null else nearby(finishedMatches)
           if (featuredLive != null) {
             Spacer(modifier = Modifier.height(10.dp))
             ActionboardLiveStrip(match = featuredLive, onClick = onActionBoardClick)
-          } else if (latestNearby != null) {
+          } else if (nextNearby != null) {
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-              text = listOfNotNull("LATEST RESULT", latestNearby.locality.ifBlank { latestNearby.district }.takeIf { it.isNotBlank() })
+              text = listOfNotNull("NEXT MATCH", nextNearby.locality.ifBlank { nextNearby.district }.takeIf { it.isNotBlank() })
                 .joinToString(" · ").uppercase(),
               color = HaraanColors.TextSecondary,
               fontSize = 11.sp,
@@ -2473,15 +2485,54 @@ private fun GameHubTabScreen(
               overflow = TextOverflow.Ellipsis,
             )
             Spacer(modifier = Modifier.height(6.dp))
-            ActionboardLiveStrip(match = latestNearby, onClick = onActionBoardClick)
+            ActionboardLiveStrip(match = nextNearby, onClick = onActionBoardClick, upcoming = true)
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-              text = latestNearby.status,
+              text = nextNearby.scheduledAt?.let { startsLabel(it) } ?: "Starting soon",
               color = Color(0xFF0B6B3C),
               fontSize = 13.sp,
               fontWeight = FontWeight.Bold,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
+            )
+          } else if (latestNearby != null) {
+            // The finished match set the way its own page sets a result.
+            val m = latestNearby
+            val batted1 = !hasNotBatted(m.score1, m.overs1)
+            val batted2 = !hasNotBatted(m.score2, m.overs2)
+            // battingTeam is whoever batted last: with both innings in, the other side went first.
+            val firstBat = when {
+              batted1 && batted2 -> if (m.battingTeam == 2) 1 else 2
+              batted2 -> 2
+              else -> 1
+            }
+            val status = m.status.trim()
+            val winner = when {
+              !status.contains(" won", ignoreCase = true) -> if (status.contains("tie", ignoreCase = true)) 0 else null
+              listOf(m.team1Full, m.team1).any { it.isNotBlank() && status.startsWith(it, ignoreCase = true) } -> 1
+              listOf(m.team2Full, m.team2).any { it.isNotBlank() && status.startsWith(it, ignoreCase = true) } -> 2
+              else -> null
+            }
+            val header = listOf(
+              m.competition.trim(),
+              m.groundLabel.trim(),
+              m.locality.ifBlank { m.district }.trim(),
+            ).filter { it.isNotBlank() }.joinToString("  ·  ")
+            val date = m.completedAt?.let {
+              java.time.Instant.ofEpochSecond(it).atZone(java.time.ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH))
+            }.orEmpty()
+            Spacer(modifier = Modifier.height(12.dp))
+            com.haraan.app.ui.matches.FinishedResultCard(
+              header = header,
+              team1 = m.team1, team1Logo = m.team1Logo.ifBlank { m.team1Emblem },
+              score1 = if (batted1) m.score1 else "", overs1 = if (batted1) m.overs1 else "",
+              team2 = m.team2, team2Logo = m.team2Logo.ifBlank { m.team2Emblem },
+              score2 = if (batted2) m.score2 else "", overs2 = if (batted2) m.overs2 else "",
+              firstBat = firstBat,
+              winner = winner,
+              result = status,
+              date = date,
             )
           } else {
             Text(
@@ -3719,7 +3770,12 @@ private fun AdStripCard(ad: com.haraan.app.data.AdItem) {
 }
 
 @Composable
-private fun ActionboardLiveStrip(match: com.haraan.app.data.LiveMatchRow, onClick: () -> Unit) {
+private fun ActionboardLiveStrip(
+  match: com.haraan.app.data.LiveMatchRow,
+  onClick: () -> Unit,
+  /** Not started yet: the two sides only, no scores. */
+  upcoming: Boolean = false,
+) {
   // Real live match. Batting side leads the card (top row), mirroring the live list.
   val battingSecond = match.battingTeam == 2
   val topCode = com.haraan.app.ui.matches.teamShortCode(if (battingSecond) match.team2 else match.team1)
@@ -3746,9 +3802,28 @@ private fun ActionboardLiveStrip(match: com.haraan.app.data.LiveMatchRow, onClic
       Text(meta, color = HaraanColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
       Spacer(modifier = Modifier.height(8.dp))
     }
+    if (upcoming) {
+      ActionboardLiveTeamRow(abbr = topCode, name = topName, score = "", overs = "", emphasize = true, iconRef = topIcon)
+      Spacer(modifier = Modifier.height(6.dp))
+      ActionboardLiveTeamRow(abbr = botCode, name = botName, score = "", overs = "", emphasize = true, iconRef = botIcon)
+    } else {
     ActionboardLiveTeamRow(abbr = topCode, name = topName, score = topScore, overs = topOvers.takeIf { it.isNotBlank() }?.let { "($it)" } ?: "", emphasize = true, iconRef = topIcon)
     Spacer(modifier = Modifier.height(6.dp))
     ActionboardLiveTeamRow(abbr = botCode, name = botName, score = if (botYetToBat) "Yet to bat" else botScore.ifBlank { "0" }, overs = if (botYetToBat) "" else botOvers.takeIf { it.isNotBlank() }?.let { "($it)" } ?: "", emphasize = false, iconRef = botIcon)
+    }
+  }
+}
+
+/** "Starts 4:30 PM" today, "Starts tomorrow, 4:30 PM", else "Starts Fri 19 Dec, 4:30 PM". */
+private fun startsLabel(epochSeconds: Long): String {
+  val zone = java.time.ZoneId.systemDefault()
+  val at = java.time.Instant.ofEpochSecond(epochSeconds).atZone(zone)
+  val today = java.time.LocalDate.now(zone)
+  val time = at.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.ENGLISH))
+  return when (at.toLocalDate()) {
+    today -> if (at.toInstant().isBefore(java.time.Instant.now())) "Starting soon" else "Starts $time"
+    today.plusDays(1) -> "Starts tomorrow, $time"
+    else -> "Starts " + at.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.ENGLISH)) + ", $time"
   }
 }
 

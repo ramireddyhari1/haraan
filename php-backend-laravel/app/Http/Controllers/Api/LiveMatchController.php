@@ -149,6 +149,11 @@ class LiveMatchController extends Controller
                 // When it ended (epoch seconds), so the Finished tab can list the latest
                 // result first — the feed itself is ranked by distance.
                 'completedAt' => $m->completed_at?->getTimestamp(),
+                // When a match not yet started is due (epoch seconds, null when no time was
+                // picked) and when it was made — the home card's "next match" skips
+                // fixtures nobody ever started.
+                'scheduledAt' => $m->scheduled_at?->getTimestamp(),
+                'createdAt'   => $m->created_at?->getTimestamp(),
                 'visibility'  => (string) ($m->visibility ?? LiveMatch::VIS_LOCAL),
                 'district'    => (string) ($m->district ?? ''),
                 'locality'    => (string) ($m->locality ?? ''),
