@@ -12,6 +12,7 @@ use App\Services\ReputationService;
 use App\Services\Stats\MatchPlayerStatsCalculator;
 use App\Support\Rewards\RewardContext;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Awards XP for a settled match.
@@ -47,8 +48,22 @@ final class PlayerXpLedgerService
 
         // Only registered players (id present) earn XP. Guests are ignored.
         $homeIds = self::registeredIds($match->home_squad ?? []);
-        $awayIds = self::registeredIds($match->away_squad ?? []);
+        // A player listed on both sides (a gully "common player") is credited once, for the
+        // home side, the same side RewardEngine::participants() gives them. Crediting both
+        // sides wrote a second (player, match) row and broke the unique index (matches 135,
+        // 139 on 2026-12-17).
+        $awayIds = array_values(array_diff(self::registeredIds($match->away_squad ?? []), $homeIds));
 
+        // One unit: a failure part-way must not leave half the match credited.
+        DB::transaction(fn () => self::writeLedger($match, $homeIds, $awayIds));
+    }
+
+    /**
+     * @param  list<string>  $homeIds
+     * @param  list<string>  $awayIds
+     */
+    private static function writeLedger(LiveMatch $match, array $homeIds, array $awayIds): void
+    {
         // Players whose totals we must recompute (include any previously credited).
         $previously = MatchXpLedger::where('match_id', $match->id)->pluck('player_id')->all();
         // A re-award (late confirmation, re-ranking) keeps the match in the month it was first
