@@ -1676,8 +1676,20 @@ private fun ScorerLoaded(
                 }
             }
 
+            // The over before the one on screen, read off this innings' undo history: the
+            // board at that over's first ball and at the next over's first ball. Wides at an
+            // over's start count to it, as on a scorecard. Unknown (history trimmed after a
+            // restart) shows nothing rather than a guess.
+            val shownOver = if (confirmOverEnd) state.balls / 6 else state.balls / 6 + 1
+            val lastOver = (shownOver - 1).takeIf { it >= 1 }?.let { k ->
+                val seq = history + state
+                val from = seq.firstOrNull { it.balls == 6 * (k - 1) }
+                val to = seq.firstOrNull { it.balls == 6 * k }
+                if (from != null && to != null) (to.runs - from.runs) to (to.wickets - from.wickets) else null
+            }
             ThisOver(
-                overNumber = if (confirmOverEnd) state.balls / 6 else state.balls / 6 + 1,
+                overNumber = shownOver,
+                lastOver = lastOver,
                 tokens = if (confirmOverEnd) finishedOver else state.thisOver,
                 // Only while the keypad is up — at the BALL gate there is nothing to drag.
                 combo = combo.takeIf { !(awaitingBall && !inningsOver && openingBowlerSet) && !canStartSecondInnings && !inningsOver },
@@ -2192,31 +2204,45 @@ private fun BallInPlayStrip(
     if (moments) {
         // What is happening to the ball, told to viewers as it happens — the result still
         // comes from the keypad below. One tap; a second moment replaces the first.
+        // One strip cut into equal cells, in the keypad's own ink and hairline: a row of
+        // differently coloured pills read as decoration, not as keys on a scoring pad.
+        val d = androidx.compose.ui.platform.LocalDensity.current
+        val cellText = with(d) { 11.5.dp.toSp() }
+        val shape = RoundedCornerShape(10.dp)
         Row(
             Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(start = 14.dp, end = 14.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(start = 10.dp, end = 10.dp, bottom = 8.dp)
+                .height(IntrinsicSize.Min)
+                .clip(shape)
+                .background(Color.White)
+                .border(1.dp, Color(0xFFCBD5E1), shape),
         ) {
-            BallMoment.entries.forEach { m ->
+            BallMoment.entries.forEachIndexed { i, m ->
+                if (i > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(Color(0xFFE2E8F0)))
                 val on = sent == m.key
-                Text(
-                    m.label,
-                    color = if (on) Color.White else m.color,
-                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(if (on) m.color else Color.White)
-                        .border(1.dp, m.color.copy(alpha = if (on) 1f else 0.45f), RoundedCornerShape(50))
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(if (on) ScInk else Color.Transparent)
                         .clickable {
                             if (sent == m.key) return@clickable
                             scope.launch { cricketThud(context, Thud.TICK) }
                             sent = m.key
                             onMoment(m.key)
                         }
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                )
+                        .padding(horizontal = 2.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        m.short,
+                        color = if (on) Color.White else ScInk,
+                        fontSize = cellText, lineHeight = cellText * 1.15f,
+                        fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold,
+                        maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                }
             }
         }
     }
@@ -2224,13 +2250,13 @@ private fun BallInPlayStrip(
 }
 
 /** A moment on the ball in play, as the scorer names it and viewers see it. */
-internal enum class BallMoment(val key: String, val label: String, val caption: String, val color: Color) {
-    AIR("air", "In the air", "BALL IN AIR", Color(0xFF2563EB)),
-    DROPPED("dropped", "Catch dropped", "CATCH DROPPED", Color(0xFFDC2626)),
-    MISFIELD("misfield", "Misfield", "MISFIELD", Color(0xFFD97706)),
-    OVERTHROW("overthrow", "Overthrow", "OVERTHROW", Color(0xFFD97706)),
-    BEATEN("beaten", "Beaten", "BEATEN", Color(0xFF475569)),
-    RUNOUT_MISSED("runout_missed", "Run-out missed", "RUN-OUT MISSED", Color(0xFFDC2626));
+internal enum class BallMoment(val key: String, val label: String, val caption: String, val color: Color, val short: String) {
+    AIR("air", "In the air", "BALL IN AIR", Color(0xFF2563EB), "In air"),
+    DROPPED("dropped", "Catch dropped", "CATCH DROPPED", Color(0xFFDC2626), "Dropped"),
+    MISFIELD("misfield", "Misfield", "MISFIELD", Color(0xFFD97706), "Misfield"),
+    OVERTHROW("overthrow", "Overthrow", "OVERTHROW", Color(0xFFD97706), "Overthrow"),
+    BEATEN("beaten", "Beaten", "BEATEN", Color(0xFF475569), "Beaten"),
+    RUNOUT_MISSED("runout_missed", "Run-out missed", "RUN-OUT MISSED", Color(0xFFDC2626), "Run-out missed");
 
     companion object {
         fun of(key: String?): BallMoment? = entries.firstOrNull { it.key == key }
@@ -2541,7 +2567,13 @@ private fun BatGlyph() {
  * come, so the scorer sees at a glance that this is ball four, not "some balls".
  */
 @Composable
-private fun ThisOver(overNumber: Int, tokens: List<String>, combo: ComboDrag? = null) {
+private fun ThisOver(
+    overNumber: Int,
+    tokens: List<String>,
+    combo: ComboDrag? = null,
+    /** The over before this one, as runs to wickets; null in the first over or when unknown. */
+    lastOver: Pair<Int, Int>? = null,
+) {
     val legal = tokens.count { !isIllegal(it) }
     val runs = tokens.sumOf { t ->
         val c = comboOf(t)
@@ -2560,6 +2592,22 @@ private fun ThisOver(overNumber: Int, tokens: List<String>, combo: ComboDrag? = 
                 "OVER $overNumber", color = ScInk2, fontSize = 10.sp,
                 fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp
             )
+            if (lastOver != null) {
+                val (r, w) = lastOver
+                Spacer(Modifier.width(10.dp))
+                Box(Modifier.size(3.dp).clip(CircleShape).background(Color(0xFFCBD5E1)))
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    "LAST OVER", color = ScInk2, fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "$r ${if (r == 1) "run" else "runs"}" + if (w > 0) " · $w ${if (w == 1) "wkt" else "wkts"}" else "",
+                    color = if (w > 0) ScRed else ScInk, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                )
+            }
             Spacer(Modifier.weight(1f))
             Text(
                 "$runs ${if (runs == 1) "run" else "runs"}",
