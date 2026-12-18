@@ -1155,6 +1155,8 @@ private fun CameraMode(
         mutableStateOf(practiceId != null || session.sessionToken == "debug_token")
     }
     var autoSegment by remember { mutableStateOf(false) }
+    /** When the shutter last stopped a clip by hand; see STOP_REARM_GUARD_MS. */
+    var stoppedByHandAtMs by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     /** Which way the phone pointed when this Auto segment started; see PHONE MOVED below. */
     var segmentTilt by remember { mutableStateOf<com.haraan.app.vision.DeviceTilt.Reading?>(null) }
     var armingAuto by remember { mutableStateOf(false) }
@@ -3530,6 +3532,11 @@ private fun CameraMode(
                     trackingLive = false
                     clipBallSeq = null
                     autoSegment = false
+                    // Stopped before the camera wrote any video: nothing to keep or send.
+                    if (!file.exists() || file.length() == 0L) {
+                        runCatching { file.delete() }
+                        return@startClip
+                    }
                     // An Auto segment nothing was bowled in: gone, without a buzz.
                     if (stillAuto && calledFlight == null) {
                         // Debug builds keep the last few, so a ball the tracker missed can be
@@ -3855,10 +3862,12 @@ private fun CameraMode(
         val status = when {
             // The point count is the only honest signal of whether vision is doing
             // anything, and it belongs where the person filming can see it.
-            recording && autoSegment && calledFlight == null -> "Auto · watching for a delivery"
+            // "tap to stop": the stop square alone did not say the button stops filming.
+            recording && autoSegment && calledFlight == null -> "Auto · watching for a delivery · tap to stop"
+            recording && calledFlight != null && practiceId != null -> "Ball done · tap to stop"
             recording && calledFlight != null -> "Ball done · clip still recording for the scorer"
             recording && trackedPoints > 0 -> "Ball seen in $trackedPoints frames$trackWord"
-            recording -> "Filming this ball"
+            recording -> "Filming this ball · tap to stop"
             uploadError != null -> uploadError!!
             setupNote != null -> setupNote!!
             // The shown flight was tracked again from the saved clip at its full rate.
@@ -3876,6 +3885,9 @@ private fun CameraMode(
             // about the ball while the operator can see it is filming invites the guess
             // that the whole thing has broken.
             thermalThrottled -> "Still filming · tracking paused to cool down"
+            // A bowling session has no scorer: "films on the scorer's BALL" was wrong there.
+            practiceId != null && !autoMode -> "Stopped · tap to film, or turn Auto on"
+            practiceId != null -> "Auto · starting the next clip"
             queueError != null && pendingCount > 0 -> "Upload paused · $pendingCount pending"
             isUploading && pendingCount > 1 -> "Sending clip to scorer · $pendingCount queued"
             isUploading -> "Sending to the scorer…"
@@ -3913,7 +3925,35 @@ private fun CameraMode(
                 (!recording || calledFlight != null) &&
                     session.role == com.haraan.app.data.MatchDeviceRole.LBW_REVIEW
             },
-            onArm = { armDelivery(latestCue?.takeIf { it.inPlay }?.seq) },
+            onArm = {
+                // A stop tapped twice must not film again: the clip finishes in a blink, and
+                // the second tap of a double tap landed on a free button (phone, 2026-12-19).
+                if (android.os.SystemClock.uptimeMillis() - stoppedByHandAtMs < STOP_REARM_GUARD_MS) {
+                    view.performHapticFeedback(Feel.REMOVE)
+                } else {
+                    armDelivery(latestCue?.takeIf { it.inPlay }?.seq)
+                }
+            },
+            /*
+             * STOP MEANS STOP. The button turned into the stop square while filming, but a tap
+             * on it was refused and the clip ran its full 9.5 s; with Auto on (every bowling
+             * session) the next segment then started 0.4 s later, so filming could not be
+             * stopped at all (user report, 2026-12-19). Now a tap ends this clip — kept and
+             * read like one that ran out — and switches Auto off, so nothing restarts.
+             */
+            onStop = {
+                val rec = activeRecording
+                if (rec == null) {
+                    // Already stopping (the clip is finishing): nothing more to do.
+                    view.performHapticFeedback(Feel.REMOVE)
+                } else {
+                    view.performHapticFeedback(Feel.SELECT)
+                    autoMode = false
+                    stoppedByHandAtMs = android.os.SystemClock.uptimeMillis()
+                    rec.stop()
+                    activeRecording = null
+                }
+            },
         )
 
         /*
@@ -4406,6 +4446,7 @@ private fun ShutterControl(
     readout: DeliveryReadout?,
     wickets: com.haraan.app.vision.LbwProjection?,
     onArm: () -> Unit,
+    onStop: () -> Unit,
 ) {
     val statusLine: @Composable () -> Unit = {
         Text(
@@ -4430,7 +4471,7 @@ private fun ShutterControl(
                 statusLine()
             }
             Spacer(Modifier.width(18.dp))
-            ShutterDisc(recording = recording, canFilm = canFilm, onArm = onArm)
+            ShutterDisc(recording = recording, canFilm = canFilm, onArm = onArm, onStop = onStop)
         }
     } else {
         Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -4438,7 +4479,7 @@ private fun ShutterControl(
             DeliveryReadoutView(readout, alignEnd = false)
             statusLine()
             Spacer(Modifier.height(16.dp))
-            ShutterDisc(recording = recording, canFilm = canFilm, onArm = onArm)
+            ShutterDisc(recording = recording, canFilm = canFilm, onArm = onArm, onStop = onStop)
         }
     }
 }
@@ -4455,11 +4496,11 @@ private fun ShutterControl(
  * makes a flat drawing read as a part that moved. It is driven by state, so a clip armed by
  * the scorer's BALL — with nobody touching the phone — animates exactly like a tap would.
  *
- * The whole disc takes the tap. A press while a clip is running is refused IN THE HAND with
- * the reject note, rather than landing on a disabled control in silence.
+ * The whole disc takes the tap. While a clip is running the tap stops it, as the square says;
+ * a press that cannot film is refused IN THE HAND with the reject note.
  */
 @Composable
-private fun ShutterDisc(recording: Boolean, canFilm: Boolean, onArm: () -> Unit) {
+private fun ShutterDisc(recording: Boolean, canFilm: Boolean, onArm: () -> Unit, onStop: () -> Unit) {
     val view = LocalView.current
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
@@ -4490,7 +4531,9 @@ private fun ShutterDisc(recording: Boolean, canFilm: Boolean, onArm: () -> Unit)
             .size(SHUTTER_SIZE)
             .clip(CircleShape)
             .clickable(interactionSource = press, indication = null) {
-                if (canFilm) {
+                if (recording) {
+                    onStop()
+                } else if (canFilm) {
                     // No haptic here: arming plays the "ball is on" swell itself, for a tap
                     // and for the scorer's cue alike. One event, one buzz.
                     onArm()
@@ -4498,7 +4541,7 @@ private fun ShutterDisc(recording: Boolean, canFilm: Boolean, onArm: () -> Unit)
                     view.performHapticFeedback(Feel.REMOVE)
                 }
             }
-            .semantics { contentDescription = if (recording) "Filming" else "Film this ball" },
+            .semantics { contentDescription = if (recording) "Stop filming" else "Film this ball" },
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val ringW = 4.dp.toPx()
@@ -6140,6 +6183,9 @@ private const val TRAIL_FADE_TO = 0.85f
 private const val MAX_MISSED_HEARTBEATS = 3
 
 private const val REVIEW_CLIP_MS = 9_500L
+
+/** After a hand stop, a tap this soon on the shutter is the double tap's second half, not "film". */
+private const val STOP_REARM_GUARD_MS = 900L
 
 /** After the cap's stop, how long a clip's Finalize may take before the clip is let go. */
 private const val FINALIZE_GRACE_MS = 5_000L
