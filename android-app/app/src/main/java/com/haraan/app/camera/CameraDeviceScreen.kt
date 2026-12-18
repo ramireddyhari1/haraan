@@ -2989,7 +2989,7 @@ private fun CameraMode(
                         ctx.getSharedPreferences("camera_ball", android.content.Context.MODE_PRIVATE)
                             .edit().putString("ball", next.serverValue).apply()
                         // The ball already on screen re-reads at once, replay included.
-                        liveResult?.let { r -> r.flight?.copy(ball = next)?.let { f -> liveResult = LiveReplay(r.frames, r.path, f.speedKmh, f, r.ballMs) } }
+                        liveResult?.let { r -> r.flight?.copy(ball = next)?.let { f -> liveResult = LiveReplay(r.frames, r.path, f.shownKmh, f, r.ballMs) } }
                     },
                     modifier = Modifier
                         .align(Alignment.TopStart)
@@ -3343,10 +3343,10 @@ private fun CameraMode(
                 // A refinement keeps the frames the first result had: they are the ball's.
                 ballResults[clipGeneration] = BallResult(path, metrics.flight3d, frames.takeIf { it.size >= 2 } ?: ballResults[clipGeneration]?.frames.orEmpty())
                 when {
-                    !replay -> liveResult?.let { old -> liveResult = LiveReplay(old.frames, path, metrics.flight3d?.speedKmh, metrics.flight3d, old.ballMs) }
+                    !replay -> liveResult?.let { old -> liveResult = LiveReplay(old.frames, path, metrics.flight3d?.shownKmh, metrics.flight3d, old.ballMs) }
                     // As a ball-tracking camera shows it: on the live picture, at once, and left
                     // there; the full replay is one tap away rather than forced on every ball.
-                    !path.isEmpty -> liveResult = LiveReplay(frames, path, metrics.flight3d?.speedKmh, metrics.flight3d, flight.firstOrNull()?.timestampMs ?: 0L)
+                    !path.isEmpty -> liveResult = LiveReplay(frames, path, metrics.flight3d?.shownKmh, metrics.flight3d, flight.firstOrNull()?.timestampMs ?: 0L)
                     metrics.flight3d != null -> showReplay = true
                 }
             }
@@ -4573,7 +4573,7 @@ private fun metricCards(
             // Measured from the stumps side-on, or estimated from the pitch corners behind
             // the arm; the note says which.
             // The fitted flight re-read for the ball chosen now, so changing the chip moves it.
-            value = metrics?.flight3d?.copy(ball = ball)?.speedKmh
+            value = metrics?.flight3d?.copy(ball = ball)?.shownKmh
                 ?: (speed as? com.haraan.app.vision.MetricValue.Measured)?.value
                 ?: (speed as? com.haraan.app.vision.MetricValue.Estimated)?.value,
             decimals = 0,

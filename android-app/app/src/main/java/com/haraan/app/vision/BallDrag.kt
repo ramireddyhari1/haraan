@@ -31,12 +31,19 @@ enum class BallDrag(
     val perMetre: Double,
     /** Its diameter, metres: the ruler [BallSizer] reads distance with. */
     val diameterM: Double,
+    /**
+     * The fastest anyone really bowls this ball, km/h, at release. A reading above it is the
+     * fit going wrong, not a fast bowler: a soft tennis ball is 57 g of felt and the quickest
+     * gully bowlers get it to ~110-120 km/h, yet users saw 130+ (2026-12-18). Leather allows
+     * the world record (161.3) with room.
+     */
+    val maxKmh: Double,
 ) {
-    LEATHER("leather", "Leather", 0.0068, 0.072),
-    TENNIS("tennis", "Tennis", 0.022, 0.067),
-    TAPE("tape", "Tape", 0.012, 0.068),
-    RUBBER("rubber", "Rubber", 0.0095, 0.070),
-    SYNTHETIC("synthetic", "Synthetic", 0.0082, 0.071),
+    LEATHER("leather", "Leather", 0.0068, 0.072, 165.0),
+    TENNIS("tennis", "Tennis", 0.022, 0.067, 120.0),
+    TAPE("tape", "Tape", 0.012, 0.068, 128.0),
+    RUBBER("rubber", "Rubber", 0.0095, 0.070, 125.0),
+    SYNTHETIC("synthetic", "Synthetic", 0.0082, 0.071, 140.0),
     ;
 
     /**

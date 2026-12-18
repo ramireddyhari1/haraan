@@ -374,7 +374,7 @@ internal class TrackingVideoSaver private constructor(private val context: Conte
         }
         val pitchedM = flight?.bounceY?.takeIf { it in 0.0..PITCHED_MAX_M }
         return Card(
-            speedKmh = flight?.speedKmh,
+            speedKmh = flight?.shownKmh,
             pitched = pitchedM?.let { "%.1f m · %s".format(it, BounceLength.of(it).spoken) },
             verdict = when (verdict) {
                 LbwVerdict.HITTING -> "HITTING" to 0xFFE11D2E.toInt()

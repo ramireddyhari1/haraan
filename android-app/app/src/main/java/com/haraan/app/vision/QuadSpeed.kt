@@ -552,12 +552,14 @@ object QuadSpeed {
         frameAspect: Float,
     ): MetricValue = when (val result = fit(run, quad, bounce, frameAspect)) {
         is FitResult.Refused -> MetricValue.Unavailable(result.reason)
-        is FitResult.Ok -> MetricValue.Estimated(
-            result.flight.speedKmh,
-            "km/h",
-            "release speed, from the pitch corners (camera %.1f m up) and the ball's drag"
-                .format(result.flight.cameraHeightM),
-        )
+        is FitResult.Ok -> result.flight.shownKmh?.let { kmh ->
+            MetricValue.Estimated(
+                kmh,
+                "km/h",
+                "release speed, from the pitch corners (camera %.1f m up) and the ball's drag"
+                    .format(result.flight.cameraHeightM),
+            )
+        } ?: MetricValue.Unavailable("the fit read faster than a ${result.flight.ball.label.lowercase()} ball can be bowled")
     }
 
     /** Search either side of the bounce finder's moment, and in what steps. */
@@ -988,6 +990,22 @@ data class Flight3d(
 
     /** Release speed — what a speed gun reads — for [ball]. Every readout shows this one. */
     val speedKmh: Double get() = releaseKmh(this)
+
+    /**
+     * The speed to SHOW: [speedKmh] when it is one [ball] can really be bowled at. Carrying a
+     * light ball's pace back to the hand multiplies any error in the fit (tennis drag adds
+     * ~17%+), so when the release reads impossibly fast the measured average over the ground
+     * is shown instead; when even that is beyond the ball, the speed is wrong and none is
+     * shown — line and length still stand. Every readout uses this, never [speedKmh].
+     */
+    val shownKmh: Double?
+        get() {
+            val max = ball.maxKmh
+            val release = speedKmh
+            if (release.isFinite() && release in QuadSpeed.MIN_KMH..max) return release
+            val ground = groundKmh
+            return if (ground.isFinite() && ground in QuadSpeed.MIN_KMH..max) ground else null
+        }
     /** Whether the leg after the bounce was SEEN and fitted (else it is projected). */
     val hasOutLeg: Boolean get() = outVx != null && outVy != null && outVzUp != null
 

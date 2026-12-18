@@ -465,7 +465,7 @@ object ClipDeliveryAnalyzer {
     private fun deliveryOf(called: CalledDelivery): ClipDelivery? {
         val f3 = called.flight ?: return null
         val path = called.path ?: return null
-        return ClipDelivery(called.calledMs.toDouble(), called.track.first().timestampMs.toDouble(), path, f3.speedKmh, f3).also { it.called = called }
+        return ClipDelivery(called.calledMs.toDouble(), called.track.first().timestampMs.toDouble(), path, f3.shownKmh, f3).also { it.called = called }
     }
 
     /**

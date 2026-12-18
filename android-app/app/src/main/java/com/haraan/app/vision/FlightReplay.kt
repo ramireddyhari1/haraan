@@ -578,7 +578,7 @@ private fun Readout(flight: Flight3d, progress: () -> Float, pitched: Boolean, a
                 MicroCaps("SPEED")
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        "%.0f".format(flight.speedKmh * speedIn.value),
+                        flight.shownKmh?.let { "%.0f".format(it * speedIn.value) } ?: "—",
                         color = Color.White,
                         fontSize = 24.sp,
                         lineHeight = 24.sp,

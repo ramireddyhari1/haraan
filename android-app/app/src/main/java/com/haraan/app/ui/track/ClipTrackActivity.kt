@@ -547,7 +547,7 @@ private fun PrimaryButton(label: String, modifier: Modifier, onClick: () -> Unit
 
 /** This delivery's release speed for [ball]; the analyser fitted it once, the ball is a reading. */
 private fun ClipDelivery.speedFor(ball: com.haraan.app.vision.BallDrag): Double? =
-    flight?.copy(ball = ball)?.speedKmh ?: speedKmh
+    if (flight != null) flight.copy(ball = ball).shownKmh else speedKmh
 
 /**
  * Which ball was bowled. A tennis ball loses pace three times as fast as a leather one, so the

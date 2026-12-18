@@ -550,8 +550,10 @@ data class FlightMetrics(
                 return MetricValue.Unavailable("$why; or calibrate the pitch from either end")
             }
             return when (fit) {
-                is QuadSpeed.FitResult.Ok -> MetricValue.Estimated(
-                    fit.flight.speedKmh,
+                is QuadSpeed.FitResult.Ok -> if (fit.flight.shownKmh == null) {
+                    MetricValue.Unavailable("the fit read faster than a ${fit.flight.ball.label.lowercase()} ball can be bowled")
+                } else MetricValue.Estimated(
+                    fit.flight.shownKmh!!,
                     "km/h",
                     if (fromGround && heightMeasured) {
                         "release speed (%s ball), from the stumps and the phone's tilt (camera %.2f m up)"
