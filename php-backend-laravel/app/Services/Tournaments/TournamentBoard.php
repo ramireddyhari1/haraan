@@ -170,6 +170,12 @@ final class TournamentBoard
         ]);
     }
 
+    /** The squad as a match stores it — public for TournamentManager's squad edits. */
+    public static function squadFor(TournamentTeam $team, bool $bench): array
+    {
+        return self::squadOf($team, $bench);
+    }
+
     /** The squad as a match stores it: players on the field, or the bench. */
     private static function squadOf(TournamentTeam $team, bool $bench): array
     {

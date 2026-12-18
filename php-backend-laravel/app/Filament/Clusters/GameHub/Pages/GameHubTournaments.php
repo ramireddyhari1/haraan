@@ -35,6 +35,14 @@ class GameHubTournaments extends Page
 
     protected string $view = 'filament.clusters.game-hub.summary-page';
 
+    /** The full manager replaced this summary (2026-12-18); the old address still works. */
+    protected static bool $shouldRegisterNavigation = false;
+
+    public function mount(): void
+    {
+        $this->redirect(\App\Filament\Resources\Tournaments\TournamentResource::getUrl());
+    }
+
     public static function canAccess(): bool
     {
         return ! static::inPartnerConsole() && (auth()->user()?->canManage('gamehub') ?? false);

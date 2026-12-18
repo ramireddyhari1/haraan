@@ -35,7 +35,24 @@ class Tournament extends Model
         'players_per_side' => 'integer',
         'teams_count' => 'integer',
         'entry_fee' => 'integer',
+        'hidden_at' => 'datetime',
     ];
+
+    /** Hidden by Haraan: only its host still sees it. */
+    public function isVisibleTo(?User $viewer): bool
+    {
+        return $this->hidden_at === null || ($viewer !== null && (int) $viewer->id === (int) $this->user_id);
+    }
+
+    public function teams(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(TournamentTeam::class)->orderBy('sort')->orderBy('id');
+    }
+
+    public function games(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(LiveMatch::class, 'tournament_id')->orderBy('tournament_match_no')->orderBy('id');
+    }
 
     public const CATEGORIES = [
         'open' => 'Open',
