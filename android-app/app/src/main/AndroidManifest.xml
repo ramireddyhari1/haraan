@@ -27,8 +27,11 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-    <!-- YouTube Live: the streaming phone keeps its camera running with the screen off. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <!-- YouTube Live's camera foreground service is OFF until Play has a camera declaration
+         and demo video (it blocked release 107, 2026-12-18): the stream keeps its mic in the
+         background, the camera only while the streaming screen is open. Stripped even if a
+         library adds it. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" tools:node="remove" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- LiveKit ships a screen-share service and its mediaProjection permission. Haraan never
          shares the screen, and Play asks every foreground-service type to be declared with a
@@ -428,7 +431,7 @@
         <service
             android:name=".stream.LiveStreamService"
             android:exported="false"
-            android:foregroundServiceType="camera|microphone" />
+            android:foregroundServiceType="microphone" />
         <service
             android:name=".commentary.CommentaryListenService"
             android:exported="false"

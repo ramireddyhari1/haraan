@@ -16,9 +16,10 @@ import androidx.core.content.ContextCompat
 import com.haraan.app.R
 
 /**
- * Keeps the camera and mic streaming while the phone is locked or another screen is open.
- * Android cuts a background app off from both unless a camera + microphone foreground service
- * is running, so this is what lets a phone on a tripod stream a whole match. The notification
+ * Keeps the stream's mic running while another screen is open. Android cuts a background app
+ * off from the camera and mic unless a foreground service of that type runs; for now this is a
+ * microphone service only (the camera type waits on a Play declaration), so keep the streaming
+ * screen open and the phone awake to send the picture. The notification
  * says the match is live on YouTube and carries End.
  */
 class LiveStreamService : Service() {
@@ -32,7 +33,9 @@ class LiveStreamService : Service() {
         }
         val title = intent?.getStringExtra(EXTRA_TITLE).orEmpty()
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            // Microphone only: the camera type needs a Play declaration Haraan has not made
+            // yet (see the manifest), so the picture runs while the streaming screen is open.
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         } else {
             0
         }
