@@ -29,50 +29,98 @@ class BallDetectorAi private constructor(
         output[0].copyInto(out, 0, 0, 3)
     }
 
-    /** An interpreter taking [BATCH] crops at once, on its own threads; null where the model refuses a batch. */
-    private class Batched(val interpreter: Interpreter) {
-        val input: ByteBuffer = ByteBuffer.allocateDirect(BATCH * SIZE).order(ByteOrder.nativeOrder())
-        val output = Array(BATCH) { FloatArray(3) }
+    /**
+     * One scoring lane: interpreters for batches of [SIZES] crops, on one thread each. A batch
+     * costs what its full size costs, however few crops are in it — the AI's second looks at a
+     * frame's few spots paid for 32 — so each call is cut into the largest batches that fit.
+     */
+    private class Lane(model: ByteBuffer) {
+        val byBatch: Map<Int, Interpreter> = SIZES.associateWith { n ->
+            Interpreter(model, Interpreter.Options().setNumThreads(1)).also {
+                if (n != 1) it.resizeInput(0, intArrayOf(n, BallCheck.CROP, BallCheck.CROP, 3))
+                it.allocateTensors()
+            }
+        }
+        // One input per size: the runtime takes a buffer whose whole capacity is the tensor.
+        val inputs: Map<Int, ByteBuffer> = SIZES.associateWith { n -> ByteBuffer.allocateDirect(n * SIZE).order(ByteOrder.nativeOrder()) }
+        val outputs: Map<Int, Array<FloatArray>> = SIZES.associateWith { n -> Array(n) { FloatArray(3) } }
+
+        /** Crops [from] until [to] of [crops] scored into [out]. */
+        fun score(crops: ByteArray, from: Int, to: Int, out: FloatArray) {
+            var done = from
+            while (done < to) {
+                val m = SIZES.first { it <= to - done }
+                val i = byBatch.getValue(m)
+                val o = outputs.getValue(m)
+                val input = inputs.getValue(m)
+                input.clear()
+                input.put(crops, done * SIZE, m * SIZE)
+                input.rewind()
+                i.run(input, o)
+                for (k in 0 until m) o[k].copyInto(out, (done + k) * 3)
+                done += m
+            }
+        }
+
+        fun close() = byBatch.values.forEach { it.close() }
     }
 
-    private val batched = HashMap<Int, Batched?>()
+    private var lanes: List<Lane>? = null
+    private var lanesFailed = false
+    private var pool: java.util.concurrent.ExecutorService? = null
 
+    /**
+     * Many crops, split across [threads] lanes run at once: one interpreter per thread (an
+     * interpreter's own threads gained nothing on this 59 KB model — 1.08 against 1.03 ms a crop).
+     */
     @Synchronized
     override fun scoreMany(crops: ByteArray, n: Int, out: FloatArray, threads: Int) {
-        val b = batched.getOrPut(threads) {
+        if (n <= 0) return
+        val want = threads.coerceIn(1, MAX_LANES)
+        if (!lanesFailed && (lanes?.size ?: 0) < want) {
             runCatching {
-                val i = Interpreter(model, Interpreter.Options().setNumThreads(threads))
-                i.resizeInput(0, intArrayOf(BATCH, BallCheck.CROP, BallCheck.CROP, 3))
-                i.allocateTensors()
-                Batched(i)
-            }.onFailure { android.util.Log.w("BallDetectorAi", "no batches: one crop at a time", it) }.getOrNull()
+                val more = (lanes?.size ?: 0) until want
+                lanes = lanes.orEmpty() + more.map { Lane(model) }
+            }.onFailure {
+                lanesFailed = true
+                android.util.Log.w("BallDetectorAi", "no batches: one crop at a time", it)
+            }
         }
-        if (b == null) {
+        val ls = lanes
+        if (ls.isNullOrEmpty()) {
             super.scoreMany(crops, n, out, threads)
             return
         }
-        var done = 0
-        while (done < n) {
-            val m = minOf(BATCH, n - done)
-            b.input.clear()
-            b.input.put(crops, done * SIZE, m * SIZE)
-            b.input.rewind() // a part batch: the rest of the buffer is stale and its answers unread
-            b.interpreter.run(b.input, b.output)
-            for (k in 0 until m) b.output[k].copyInto(out, (done + k) * 3)
-            done += m
+        // Enough crops for each lane to fill a batch of 8 before another lane is used.
+        val use = minOf(want, ls.size, maxOf(1, n / 8))
+        if (use == 1) {
+            ls[0].score(crops, 0, n, out)
+            return
         }
+        val p = pool ?: java.util.concurrent.Executors.newFixedThreadPool(MAX_LANES - 1) { r ->
+            Thread(r, "ball-ai").apply { isDaemon = true }
+        }.also { pool = it }
+        val per = (n + use - 1) / use
+        val jobs = (1 until use).map { k ->
+            p.submit { ls[k].score(crops, k * per, minOf(n, (k + 1) * per), out) }
+        }
+        ls[0].score(crops, 0, minOf(n, per), out)
+        jobs.forEach { it.get() }
     }
 
     @Synchronized
     override fun close() {
         interpreter.close()
-        batched.values.forEach { it?.interpreter?.close() }
+        pool?.shutdownNow()
+        lanes?.forEach { it.close() }
     }
 
     companion object {
         private const val MODEL = "ball-detector/v2.tflite"
         private const val SIZE = BallCheck.CROP * BallCheck.CROP * 3
-        private const val BATCH = 32
+        /** Batch sizes each lane can run, largest first. */
+        private val SIZES = listOf(32, 16, 8, 4, 2, 1)
+        private const val MAX_LANES = 4
 
         @JvmStatic
         fun load(context: Context): BallCheck {

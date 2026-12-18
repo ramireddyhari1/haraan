@@ -59,6 +59,38 @@ class AiPassScanTest {
     }
 
     @Test
+    fun `read on its own thread, it finds what it finds in line`() {
+        fun run(async: Boolean): AiPassScan {
+            val pass = AiPassScan(BrightestCheck(), { null }, async = async)
+            for (i in 0 until 400) {
+                val ts = i * frameMs
+                pass.frame(frame(ballAt(i)), ts)
+                val track = if (i in 48 until 70) 45 * frameMs to ts else null
+                pass.track(track?.first, track?.second, ts)
+            }
+            assertTrue(pass.finish())
+            return pass
+        }
+        val inline = run(false)
+        val threaded = run(true)
+        assertEquals(inline.spots, threaded.spots)
+        assertEquals(inline.framesRead, threaded.framesRead)
+        assertTrue(threaded.covers(45 * frameMs - AiPassScan.LEAD_MS, 45 * frameMs + 1500, 0, 399 * frameMs))
+    }
+
+    @Test
+    fun `a stale track after its stretch opens nothing`() {
+        val pass = AiPassScan(BrightestCheck(), { null })
+        for (i in 0 until 300) {
+            val ts = i * frameMs
+            pass.frame(frame(null), ts)
+            // The tracker keeps reporting a track that ended at frame 22, long after its stretch.
+            if (i >= 20) pass.track(20 * frameMs, 22 * frameMs, ts)
+        }
+        assertEquals(1, pass.opened)
+    }
+
+    @Test
     fun `a track starting further back than the kept frames is counted late`() {
         val pass = AiPassScan(BrightestCheck(), { null })
         for (i in 0 until 200) {

@@ -183,7 +183,8 @@ object ClipDeliveryAnalyzer {
         debugTrace?.let { trace -> chain.ballDebug = trace }
         val pictures = java.util.concurrent.Executors.newFixedThreadPool(PICTURE_THREADS)
         // The AI reads each track's stretch from the frames as this pass decodes them: see AiPassScan.
-        val pass = if (aiSecondLook && aiInPass) BallCheck.installed?.let { AiPassScan(it, { ClipFlightAnalyzer.scanArea(chain.currentCorridor) }) } else null
+        val pass = if (aiSecondLook && aiInPass) BallCheck.installed?.let { AiPassScan(it, { ClipFlightAnalyzer.scanArea(chain.currentCorridor) }, threads = AI_PASS_THREADS, log = debugTrace, async = true) } else null
+        var tCatchUp = 0L
         fun measureFar(stream: VideoFrameStream, index: Int, image: android.media.Image) {
             val at = chain.farStumpsAt ?: return
             if (farSpans.size >= FAR_SPAN_SAMPLES || index % FAR_SPAN_EVERY != 0) return
@@ -371,7 +372,7 @@ object ClipDeliveryAnalyzer {
                     if (debugTrace != null && analysed % 10 == 0) debugTrace?.invoke("t=$ts corridor=${chain.currentCorridor?.joinToString(",") { "%.3f".format(it) }} ${chain.stumpsLine()}")
                     pass?.frame(y, ts)
                     val calledNow = chain.frame(y, u, ts)
-                    pass?.let { p -> chain.ballTrack().let { t -> p.track(t.firstOrNull()?.timestampMs, t.lastOrNull()?.timestampMs, ts) } }
+                    pass?.let { p -> chain.ballTrack().let { t -> p.track(t.firstOrNull()?.timestampMs, t.lastOrNull()?.timestampMs, ts, t.size) } }
                     for (called in calledNow) {
                         deliveryOf(called)?.let { d ->
                             d.frames += recentFrames.filter { it.first >= d.startMs - REPLAY_LEAD_MS }
@@ -424,6 +425,12 @@ object ClipDeliveryAnalyzer {
             }
             tWarm = System.nanoTime() - warm0
             analyseRange(first, last, layered?.let { VideoFrameStream.Layers(fps, first, debugMaxLayer ?: LAYERED_MAX_LAYER) })
+            // The AI's reading runs beside the pass: let it catch up before its spots are used.
+            pass?.let { p ->
+                val c0 = System.nanoTime()
+                p.finish()
+                tCatchUp = System.nanoTime() - c0
+            }
             // A layered clip's frame indices are not the retriever's: there only what the pass read.
             if (aiSecondLook && (layered == null || pass != null) && deliveries.isNotEmpty()) {
                 BallCheck.installed?.let { check ->
@@ -433,6 +440,7 @@ object ClipDeliveryAnalyzer {
                 }
             }
         } finally {
+            pass?.abandon()
             chain.release()
             fast.release()
             farMeter.release()
@@ -444,7 +452,7 @@ object ClipDeliveryAnalyzer {
                 "timing total ${ms(System.nanoTime() - tStart)}ms frames=$analysed streaming=$streaming " +
                     "decodeWait=${stream?.let { ms(it.waitNs) }} sample=${stream?.let { ms(it.sampleNs) }} " +
                     "stumps=${ms(chain.stumpsNs)} ball=${ms(chain.ballNs)} warm=${ms(tWarm)}" +
-                    (pass?.let { " aiPass=${ms(it.readNs)}ms/${it.framesRead}fr late=${it.lateStarts}" } ?: ""),
+                    (pass?.let { " " + it.summary() + " catchUp=${ms(tCatchUp)}" } ?: ""),
             )
         }
         runCatching {
@@ -608,6 +616,12 @@ object ClipDeliveryAnalyzer {
 
     /** The AI reads at least this long from a delivery's first sighting: a whole flight and its end. */
     private const val WHOLE_FLIGHT_MS = 1_800L
+
+    /**
+     * Detector threads for the AI's reading beside the pass: with the decoder, the tracker and
+     * two picture threads, seven of the Motorola's eight cores.
+     */
+    private const val AI_PASS_THREADS = 3
 
     /** Threads for the AI's second look: the clip's own analysis is over, the CPU is free. */
     private const val SECOND_LOOK_THREADS = 4

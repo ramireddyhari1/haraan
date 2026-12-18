@@ -34,6 +34,13 @@ internal class FlightScan(
         private set
     var cropsScored = 0
         private set
+    /** Where the time went, for the timing log: the in-and-out motion, cutting crops, the detector. */
+    var motionNs = 0L
+        private set
+    var cutNs = 0L
+        private set
+    var scoreNs = 0L
+        private set
 
     private val w = ClipFrames.UPRIGHT_W
     private val h = ClipFrames.UPRIGHT_H
@@ -120,13 +127,17 @@ internal class FlightScan(
         val size = K * K * 3
         if (batch.size < at.size * size) batch = ByteArray(at.size * size)
         val used = ArrayList<Pair<Float, Float>>(at.size)
+        val t0 = System.nanoTime()
         for ((x, y) in at) {
             val u = BallCheckRunner.cut(a, b, c, x / w, y / h, crop) ?: continue
             crop.copyInto(batch, used.size * size)
             used += u.first to u.second
         }
         if (scores.size < used.size * 3) scores = FloatArray(used.size * 3)
+        val t1 = System.nanoTime()
         check.scoreMany(batch, used.size, scores, threads)
+        scoreNs += System.nanoTime() - t1
+        cutNs += t1 - t0
         cropsScored += used.size
         val found = ArrayList<Triple<Float, Float, Float>>()
         for ((i, u) in used.withIndex()) {
@@ -137,7 +148,9 @@ internal class FlightScan(
     }
 
     private fun scan(a: View, b: View, c: View, ts: Long) {
+        val t0 = System.nanoTime()
         motion(a, b, c)
+        motionNs += System.nanoTime() - t0
         tilesSeen += xs.size * ys.size
         val tiles = wanted().map { key -> (key and 0xffffffffL).toFloat() to (key shr 32).toFloat() }
         var found = merged(look(a, b, c, tiles))
