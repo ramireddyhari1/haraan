@@ -96,6 +96,8 @@ class NetReplayActivity : ComponentActivity() {
         ClipDeliveryAnalyzer.aiSecondLook = intent?.getBooleanExtra("ai", true) ?: true
         // --ez inpass false: the AI decodes each delivery again, as before 2026-12-18 (to compare).
         ClipDeliveryAnalyzer.aiInPass = intent?.getBooleanExtra("inpass", true) ?: true
+        // --ez aicalls false: the AI only checks what the tracker called, as before 2026-12-19.
+        ClipDeliveryAnalyzer.aiCalls = intent?.getBooleanExtra("aicalls", true) ?: true
         // As Track a clip does: the trained detector, if switched on (it is by default in debug).
         BallCheck.sync(applicationContext)
         // --ez trace true: the tracker's per-frame lines into files/trace.txt.

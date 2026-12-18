@@ -185,6 +185,16 @@ object ClipDeliveryAnalyzer {
         // The AI reads each track's stretch from the frames as this pass decodes them: see AiPassScan.
         val pass = if (aiSecondLook && aiInPass) BallCheck.installed?.let { AiPassScan(it, { ClipFlightAnalyzer.scanArea(chain.currentCorridor) }, threads = AI_PASS_THREADS, log = debugTrace, async = true) } else null
         var tCatchUp = 0L
+        var passOk = false
+        /*
+         * Replay pictures for each stretch the AI reads, in case the AI finds a delivery there
+         * the tracker never called ([aiCalls]): after the pass they are gone. Shared with the
+         * deliveries' own lists, so a stretch the tracker did call costs nothing more.
+         */
+        class Held(val fromMs: Double, var untilMs: Double) {
+            val frames = ArrayList<Pair<Double, ByteArray>>()
+        }
+        val held = ArrayList<Held>()
         fun measureFar(stream: VideoFrameStream, index: Int, image: android.media.Image) {
             val at = chain.farStumpsAt ?: return
             if (farSpans.size >= FAR_SPAN_SAMPLES || index % FAR_SPAN_EVERY != 0) return
@@ -367,12 +377,27 @@ object ClipDeliveryAnalyzer {
                         recentFrames.addLast(ts.toDouble() to thumb)
                         while (recentFrames.isNotEmpty() && recentFrames.first().first < ts - RECENT_FRAMES_MS) recentFrames.removeFirst()
                         for (d in deliveries) if (ts > d.calledMs && ts <= d.tailUntilMs) d.frames += ts.toDouble() to thumb
+                        held.lastOrNull()?.let { h -> if (ts > (h.frames.lastOrNull()?.first ?: Double.MIN_VALUE) && ts <= h.untilMs) h.frames += ts.toDouble() to thumb }
                     }
 
                     if (debugTrace != null && analysed % 10 == 0) debugTrace?.invoke("t=$ts corridor=${chain.currentCorridor?.joinToString(",") { "%.3f".format(it) }} ${chain.stumpsLine()}")
                     pass?.frame(y, ts)
                     val calledNow = chain.frame(y, u, ts)
-                    pass?.let { p -> chain.ballTrack().let { t -> p.track(t.firstOrNull()?.timestampMs, t.lastOrNull()?.timestampMs, ts, t.size) } }
+                    pass?.let { p ->
+                        val opened = p.opened
+                        val t = chain.ballTrack()
+                        if (t.isNotEmpty()) p.track(t.first().timestampMs, t.last().timestampMs, ts, t.size)
+                        // Not confirmed, but coming down the picture: read it too, for the AI to call.
+                        // (The confirmed track the tracker reports can be one long gone.)
+                        if (aiCalls) chain.ballTentative()?.let { (f, l, n) -> p.track(f, l, ts, n) }
+                        if (aiCalls) {
+                            if (p.opened != opened) {
+                                val from = p.stretchSpans().last()[0] - REPLAY_LEAD_MS
+                                held += Held(from, 0.0).also { h -> h.frames += recentFrames.filter { it.first >= from } }
+                            }
+                            held.lastOrNull()?.let { h -> h.untilMs = maxOf(h.untilMs, p.readingUntil + REPLAY_TAIL_MS) }
+                        }
+                    }
                     for (called in calledNow) {
                         deliveryOf(called)?.let { d ->
                             d.frames += recentFrames.filter { it.first >= d.startMs - REPLAY_LEAD_MS }
@@ -428,7 +453,7 @@ object ClipDeliveryAnalyzer {
             // The AI's reading runs beside the pass: let it catch up before its spots are used.
             pass?.let { p ->
                 val c0 = System.nanoTime()
-                p.finish()
+                passOk = p.finish()
                 tCatchUp = System.nanoTime() - c0
             }
             // A layered clip's frame indices are not the retriever's: there only what the pass read.
@@ -438,6 +463,11 @@ object ClipDeliveryAnalyzer {
                     runCatching { secondLook(check, retriever, ::upright, frames, fps, params, batch, chain, deliveries, read) }
                         .onFailure { android.util.Log.w(TAG, "AI second look failed", it) }
                 }
+            }
+            // Deliveries the tracker never called, found by the AI in the stretches it read.
+            if (aiCalls && pass != null && passOk) {
+                runCatching { aiFound(pass, held.map { it.fromMs to it.frames }, stride, fps, chain, deliveries) }
+                    .onFailure { android.util.Log.w(TAG, "AI deliveries failed", it) }
             }
         } finally {
             pass?.abandon()
@@ -561,7 +591,7 @@ object ClipDeliveryAnalyzer {
             val ms = (System.nanoTime() - t0) / 1_000_000
             runCatching {
                 tell(
-                    "ai second look %.0f ms: tracker ${called.track.size} pts %s km/h -> AI ${ai.size} pts %s km/h (${spotCount} spots, ${if (inPass != null) "read in the pass" else "${scan.cropsScored} crops, ${to - from + 1} frames decoded again"}, ${ms} ms)%s".format(
+                    "ai second look %.0f ms: first seen ${better?.flight?.let { f -> "%.1f m".format(f.at(f.firstSeenMs).y) }} tracker ${called.track.size} pts %s km/h -> AI ${ai.size} pts %s km/h (${spotCount} spots, ${if (inPass != null) "read in the pass" else "${scan.cropsScored} crops, ${to - from + 1} frames decoded again"}, ${ms} ms)%s".format(
                         d.calledMs, d.speedKmh?.let { "%.1f".format(it) }, better?.speedKmh?.let { "%.1f".format(it) },
                         if (better == null) " NO DELIVERY: dropped" else "",
                     ),
@@ -602,10 +632,93 @@ object ClipDeliveryAnalyzer {
         for (k in drop.sortedDescending()) deliveries.removeAt(k)
     }
 
+    /**
+     * THE AI CALLS A DELIVERY ITSELF (2026-12-19). The tracker asks the AI only about the balls
+     * it called; one it lost before calling — the 12-03 night clip's 38.3 s ball, and on some
+     * runs its 28.5 s ball, whose stretch the AI had read in full — was never asked about.
+     *
+     * Each stretch the AI read is solved again ([FlightSolver]) with the time of every delivery
+     * already kept taken out; a path the solver calls a delivery and the 3D fit accepts
+     * becomes one, with the replay pictures kept for that stretch ([held]: start of the
+     * pictures, the pictures). The solver's own test is strict (it invented no delivery in
+     * 8 stretches with none) and the fit's is the tracker's.
+     */
+    private fun aiFound(
+        pass: AiPassScan,
+        held: List<Pair<Double, List<Pair<Double, ByteArray>>>>,
+        stride: Int,
+        fps: Double,
+        chain: DeliveryChain,
+        deliveries: MutableList<ClipDelivery>,
+    ) {
+        val lock = chain.measuringLock ?: return
+        val corridor = chain.currentCorridor
+        val frameMs = stride * 1000.0 / fps
+        fun taken(t: Double) = deliveries.any { d ->
+            val end = d.called?.track?.lastOrNull()?.timestampMs?.toDouble() ?: d.calledMs
+            t >= d.startMs - SAME_BALL_MS && t <= end + SAME_BALL_MS
+        }
+        val found = ArrayList<ClipDelivery>()
+        for (span in pass.stretchSpans()) {
+            var spots = pass.spotsIn(span[0], span[1]).filter { !taken(it.tMs) }
+            repeat(MAX_AI_CALLS_PER_STRETCH) {
+                if (spots.size < FlightEnd.MIN_FLIGHT_POINTS) return@repeat
+                val path = ClipFlightAnalyzer.solved(spots, lock, corridor, frameMs)
+                if (path.size < FlightEnd.MIN_FLIGHT_POINTS) return@repeat
+                val start = path.first().timestampMs.toDouble()
+                val end = path.last().timestampMs.toDouble()
+                val fitted = chain.callTrack(path)?.let(::deliveryOf)
+                // Where it was first seen, in the batter's stump heights up the picture from their foot.
+                val up = stumpHeightsUp(path.first(), lock)
+                val fromBowler = up != null && up >= AI_CALL_MIN_STUMP_HEIGHTS_UP
+                val d = fitted?.takeIf { fromBowler }
+                tell("ai call %.0f..%.0f ms: %d pts, first seen %s stump heights up: %s".format(start, end, path.size, up?.let { "%.1f".format(it) }, when {
+                    fitted == null -> "the fit refused it"
+                    d == null -> "not from the bowler's end, dropped"
+                    else -> "%s km/h, kept".format(d.speedKmh?.let { k -> "%.1f".format(k) })
+                }))
+                if (d != null) {
+                    val pictures = held.filter { it.first <= start }.maxByOrNull { h -> h.second.count { it.first in start..end } }?.second.orEmpty()
+                    d.frames += pictures.filter { it.first >= start - REPLAY_LEAD_MS && it.first <= end + REPLAY_TAIL_MS }
+                    found += d
+                }
+                // The rest of the stretch: another ball after this one.
+                spots = spots.filter { it.tMs > end + SAME_BALL_MS }
+            }
+        }
+        deliveries += found
+        deliveries.sortBy { it.startMs }
+    }
+
+    /** How far up the picture [p] is from [lock]'s foot, in its stumps' own heights; null without their top. */
+    private fun stumpHeightsUp(p: BallSighting, lock: WicketLock): Double? {
+        val a = lock.anchor
+        val h = a.top?.let { a.base.y - it.y }?.takeIf { it > 1e-4 } ?: return null
+        return (a.base.y - p.y) / h
+    }
+
     private fun nearBaseOf(chain: DeliveryChain) = chain.bowlersEnd?.base?.let { "%.3f,%.3f".format(it.x, it.y) }
 
     /** What the pass itself read for the AI ([AiPassScan]), and whether a stretch it missed can be decoded again. */
     private class Read(val pass: AiPassScan?, val stride: Int, val firstMs: Long, val lastMs: Long, val canDecode: Boolean)
+
+    /** Debug: the AI calls deliveries the tracker never called ([aiFound]); the net replay can turn it off. */
+    @Volatile
+    var aiCalls = true
+
+    /**
+     * A ball the AI calls on its own must be first seen at least this many of the batter's
+     * stump heights up the picture from their foot: from the bowler's end, as a delivery is.
+     * On the 12-03 night clip (camera behind the bowler) its real deliveries began 4.6-7.4 up
+     * (4.6: the 38.3 s ball, which only the AI found); the AI's own paths that the fit took but
+     * were no delivery (0.4 s long, 103-158 km/h from a 55 km/h bowler: the ball off the bat,
+     * thrown back) began 1.4-3.4 up. The 3D fit could not tell them apart: from behind the
+     * bowler it put both 20 m out (2026-12-19). ONE CLIP: check on more before trusting it.
+     */
+    private const val AI_CALL_MIN_STUMP_HEIGHTS_UP = 4.0
+
+    /** Balls the AI may call in one stretch: a stretch is about two seconds, one delivery long. */
+    private const val MAX_AI_CALLS_PER_STRETCH = 2
 
     /** Debug: the AI reads during the pass; off, each delivery is decoded again for it (the old way, to compare). */
     @Volatile

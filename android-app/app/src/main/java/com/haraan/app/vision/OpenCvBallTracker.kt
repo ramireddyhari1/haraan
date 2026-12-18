@@ -1396,6 +1396,22 @@ class OpenCvBallTracker(
 
     override fun track(): List<BallSighting> = sightings.toList()
 
+    /**
+     * The longest track not yet confirmed — first and last time, points — when it looks like a
+     * ball coming down the picture: at least [TENTATIVE_FOR_AI_POINTS] points over
+     * [TENTATIVE_FOR_AI_MS], lower in the picture at its end. The AI reads such a stretch
+     * too ([AiPassScan]): the 12-03 night clip's 38.3 s ball was held only like this, in short
+     * tentative runs, never confirmed, and nothing read it (2026-12-19).
+     */
+    fun descendingTentative(): Triple<Long, Long, Int>? = tentativeTracks
+        .filter { tr ->
+            tr.points.size >= TENTATIVE_FOR_AI_POINTS &&
+                tr.lastPoint.timestampMs - tr.points.first().timestampMs >= TENTATIVE_FOR_AI_MS &&
+                tr.lastPoint.y - tr.points.first().y >= TENTATIVE_FOR_AI_DROP
+        }
+        .maxByOrNull { it.points.size }
+        ?.let { Triple(it.points.first().timestampMs, it.lastPoint.timestampMs, it.points.size) }
+
     override fun quality(): TrackQuality {
         if (sightings.size < MIN_POINTS_FOR_TRACK) return TrackQuality.UNCERTAIN
 
@@ -1634,6 +1650,11 @@ class OpenCvBallTracker(
 
     companion object {
         private const val TAG = "OpenCvBallTracker"
+        /** See [descendingTentative]. */
+        private const val TENTATIVE_FOR_AI_POINTS = 3
+        private const val TENTATIVE_FOR_AI_MS = 30L
+        /** Lower in the picture by this much (upright height share) from first point to last. */
+        private const val TENTATIVE_FOR_AI_DROP = 0.008f
 
         /**
          * The AI looks for a lost ball ([askAiWhereBallShouldBe]). OFF: on the 12-03 night net

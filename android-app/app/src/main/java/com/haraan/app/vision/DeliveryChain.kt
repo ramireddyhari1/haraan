@@ -147,6 +147,17 @@ class DeliveryChain(
         return call(tail, l.withFarSpan(), tail.last().timestampMs)
     }
 
+    /**
+     * A delivery the AI found on its own ([FlightSolver] on a stretch the tracker never called),
+     * fitted as the tracker's would be against the stumps held now. Null without stumps or when
+     * the track is too short.
+     */
+    fun callTrack(track: List<BallSighting>): CalledDelivery? {
+        val l = measuringLock ?: return null
+        if (track.size < FlightEnd.MIN_FLIGHT_POINTS) return null
+        return call(track, l.withFarSpan(), track.last().timestampMs)
+    }
+
     /** [called] fitted again with [track] in place of the tracker's — the AI's whole flight ([FlightSolver]). */
     fun refit(called: CalledDelivery, track: List<BallSighting>): CalledDelivery? = call(track, called.lock, called.calledMs)
 
@@ -165,6 +176,9 @@ class DeliveryChain(
 
     /** The ball tracker's current track, for the scoreboard. */
     fun ballTrack(): List<BallSighting> = ball.track()
+
+    /** A ball the tracker holds but has not confirmed, coming down the picture: first, last ms, points. */
+    fun ballTentative(): Triple<Long, Long, Int>? = ball.descendingTentative()
 
     fun release() {
         stumps.release()

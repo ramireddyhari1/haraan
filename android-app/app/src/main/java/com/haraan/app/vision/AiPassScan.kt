@@ -231,6 +231,12 @@ internal class AiPassScan(
         return stretches.any { it[0] <= a + SLACK_MS && it[1] >= b - SLACK_MS }
     }
 
+    /** Stretches read without a gap so far, [from, to] ms (copies). */
+    fun stretchSpans(): List<LongArray> = stretches.map { it.copyOf() }
+
+    /** The stretch being read reads through this time; [Long.MIN_VALUE] before the first. */
+    val readingUntil: Long get() = until
+
     /** The spots seen from [fromMs] to [toMs]. After [finish]. */
     fun spotsIn(fromMs: Long, toMs: Long): List<FlightSolver.Spot> = spots.filter { it.tMs >= fromMs && it.tMs <= toMs }
 
