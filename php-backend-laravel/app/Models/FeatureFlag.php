@@ -31,6 +31,8 @@ final class FeatureFlag extends Model
     public const READ_BY = [
         'server_driven_home' => 'Android home uses Home layout',
         \App\Support\Membership\MembershipSettings::IN_APP_CHECKOUT_FLAG => 'Pro/Hero bought in the app',
+        // A kill switch: the app runs the AI ball tracker unless this flag exists and is off.
+        'ai_ball_tracking' => 'Android AI ball tracker (on unless switched off here)',
     ];
 
     /** What reading this flag changes, or null when nothing reads it. */

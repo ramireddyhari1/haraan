@@ -18,9 +18,10 @@ import com.haraan.app.BuildConfig
  * (Track-a-clip, vision replay, the post-ball clip re-read) and, since 2026-12-11, the live
  * camera too, which scores fewer candidates a frame ([OpenCvBallTracker.ballCheckPerFrame]).
  *
- * DEBUG BUILDS ONLY while it is proven. The runtime and the model sit in src/debug
- * ([BallDetectorAi] there); this file is all main code knows, and in a release build
- * [installed] stays null and the tracker runs exactly as before.
+ * IN EVERY BUILD since 2026-12-19 ([BallDetectorAi]). A release build runs it unless
+ * /control's [FLAG] feature flag is switched off — a kill switch, on when the flag is missing
+ * or /api/config has not answered yet; a debug build follows its own switch on
+ * haraan://vision-check. Off, [installed] is null and the tracker runs exactly as before the AI.
  */
 interface BallCheck {
     /**
@@ -62,14 +63,24 @@ interface BallCheck {
         private const val PREFS = "vision_debug"
         private const val KEY_ON = "ai_ball_check"
 
-        /** The detector in use, or null (always null in a release build). */
+        /** /control's kill switch for the AI ball tracker in release builds. */
+        const val FLAG = "ai_ball_tracking"
+
+        /** The detector in use, or null when the AI tracker is off. */
         @Volatile
         var installed: BallCheck? = null
             private set
 
-        /** On by default in debug builds (tester builds carry detector v2); the switch can still turn it off. */
+        /**
+         * Release: on unless /control switched [FLAG] off. Debug: on unless switched off on
+         * haraan://vision-check (testers compare with it off).
+         */
         fun isOn(context: Context): Boolean =
-            BuildConfig.DEBUG && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ON, true)
+            if (BuildConfig.DEBUG) {
+                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ON, true)
+            } else {
+                com.haraan.app.data.RemoteConfigStore.config.features[FLAG] != false
+            }
 
         /** Turn the check on or off (debug builds), remembered across launches. */
         fun setOn(context: Context, on: Boolean) {
@@ -82,25 +93,21 @@ interface BallCheck {
         @Synchronized
         fun sync(context: Context) {
             val want = isOn(context)
+            // The whole-flight fit goes with it: the AI tracker is one switch.
+            WholeFlightFit.enabled = want
             if (want == (installed != null)) return
             if (!want) {
                 installed?.close()
                 installed = null
                 return
             }
-            installed = runCatching {
-                Class.forName("com.haraan.app.vision.BallDetectorAi")
-                    .getMethod("load", Context::class.java)
-                    .invoke(null, context.applicationContext) as BallCheck
-            }.onFailure { runCatching { Log.w(TAG, "ball detector unavailable", it) } }.getOrNull()
+            installed = runCatching { BallDetectorAi.load(context.applicationContext) }
+                .onFailure { runCatching { Log.w(TAG, "ball detector unavailable", it) } }.getOrNull()
         }
 
         /** The on-device parity check ([BallDetectorAi.selfTest]), or why it cannot run. */
-        fun selfTest(context: Context): String = runCatching {
-            Class.forName("com.haraan.app.vision.BallDetectorAi")
-                .getMethod("selfTest", Context::class.java)
-                .invoke(null, context.applicationContext) as String
-        }.getOrElse { "FAIL ${it.cause?.message ?: it.message ?: it.javaClass.simpleName}" }
+        fun selfTest(context: Context): String = runCatching { BallDetectorAi.selfTest(context.applicationContext) }
+            .getOrElse { "FAIL ${it.cause?.message ?: it.message ?: it.javaClass.simpleName}" }
     }
 }
 

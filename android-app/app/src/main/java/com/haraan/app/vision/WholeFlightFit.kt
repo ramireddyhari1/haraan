@@ -26,7 +26,7 @@ import kotlin.math.sqrt
  */
 object WholeFlightFit {
 
-    /** Switch: on in debug (test) builds, off in release until a field test says otherwise. */
+    /** Switch: set with the AI tracker's ([BallCheck.sync]); debug builds (and unit tests) start with it on. */
     @Volatile
     var enabled: Boolean = com.haraan.app.BuildConfig.DEBUG
 

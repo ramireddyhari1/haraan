@@ -7,7 +7,7 @@ import java.nio.ByteOrder
 
 /**
  * The trained ball detector v2 (scripts/ball-detector/train_detector.py) on LiteRT.
- * DEBUG BUILDS ONLY: reached from main code by name, through [BallCheck].
+ * Every build since 2026-12-19; loaded through [BallCheck.sync] when the AI tracker is on.
  *
  * 59 KB int8 model: uint8 96x96x3 in, float32 [prob, offX, offY] out.
  */

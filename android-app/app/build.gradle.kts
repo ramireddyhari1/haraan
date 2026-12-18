@@ -187,10 +187,10 @@ dependencies {
   // build: the model comes with Google Play services, so it adds next to nothing to the APK.
   implementation("com.google.android.gms:play-services-mlkit-face-detection:17.1.0")
 
-  // The trained ball detector (scripts/ball-detector), DEBUG BUILDS ONLY while it is being
-  // proven on real sessions: the runtime and the model live in src/debug, the tracker in main
-  // only sees the BallCheck interface, so the Play build carries none of it.
-  debugImplementation("com.google.ai.edge.litert:litert:1.0.1")
+  // The trained ball detector (scripts/ball-detector) and its runtime, in every build since
+  // 2026-12-19: release builds run the AI ball tracker unless /control's "ai_ball_tracking"
+  // flag is switched off (BallCheck.isOn).
+  implementation("com.google.ai.edge.litert:litert:1.0.1")
 
   // CameraX — a paired phone acting as a match camera records short clips around a
   // delivery. video + view only; no image analysis pipeline is pulled in, because
