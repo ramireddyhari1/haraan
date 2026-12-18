@@ -304,6 +304,38 @@ class MemberWebhookTest extends TestCase
         $this->assertSame(MemberSubscription::STATUS_EXPIRED, $grant->refresh()->status);
     }
 
+    public function test_reconcile_grants_a_paid_checkout_the_app_never_reported_instead_of_cancelling_it(): void
+    {
+        // Paid in Razorpay, but the app died before /verify and no webhook arrived.
+        $member = $this->member();
+        $sub = $this->checkout($member);
+        $sub->forceFill(['checkout_expires_at' => Carbon::now()->subHour()])->save();
+        $this->razorpay->subscriptions[$sub->provider_subscription_id] = $this->entity($sub->provider_subscription_id, 'active', [
+            'current_start' => Carbon::now()->subMinutes(70)->getTimestamp(),
+            'current_end' => Carbon::now()->addDays(30)->getTimestamp(),
+            'paid_count' => 1,
+        ]);
+
+        $this->artisan('membership:reconcile')->assertSuccessful();
+
+        $this->assertSame(MemberSubscription::STATUS_ACTIVE, $sub->refresh()->status);
+        $this->assertSame('pro', $this->planOf($member));
+        $this->assertEmpty($this->razorpay->callsTo($sub->provider_subscription_id . '/cancel'), 'a paid mandate must never be cancelled');
+    }
+
+    public function test_reconcile_does_not_cancel_at_razorpay_when_it_cannot_read_the_checkout(): void
+    {
+        $member = $this->member();
+        $sub = $this->checkout($member);
+        $sub->forceFill(['checkout_expires_at' => Carbon::now()->subHour()])->save();
+        $this->razorpay->failFetches = true;
+
+        $this->artisan('membership:reconcile')->assertSuccessful();
+
+        $this->assertSame(MemberSubscription::STATUS_ABANDONED, $sub->refresh()->status);
+        $this->assertEmpty($this->razorpay->callsTo($sub->provider_subscription_id . '/cancel'));
+    }
+
     public function test_reconcile_is_scheduled(): void
     {
         $events = collect(app(\Illuminate\Console\Scheduling\Schedule::class)->events())

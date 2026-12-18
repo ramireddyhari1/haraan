@@ -680,10 +680,32 @@ class MemberSubscriptions
     private function abandonOne(MemberSubscription $subscription, string $reason): void
     {
         if (filled($subscription->provider_subscription_id)) {
+            // Ask Razorpay before cancelling. A member can pay and lose the app (or the tab)
+            // before it reports back; "created" here then only means we never heard. If
+            // Razorpay says it moved on, honour that instead of cancelling a paid mandate.
             try {
-                $this->razorpay->cancelSubscription((string) $subscription->provider_subscription_id, false);
+                $entity = $this->razorpay->fetchSubscription((string) $subscription->provider_subscription_id);
             } catch (MembershipException) {
-                // An unpaid subscription expires on its own at expire_by; this is tidiness.
+                $entity = null;
+            }
+
+            $remote = is_array($entity) ? (string) ($entity['status'] ?? '') : '';
+            if ($remote !== '' && $remote !== MemberSubscription::STATUS_CREATED && in_array($remote, self::PROVIDER_STATUSES, true)) {
+                $this->record($subscription, 'abandon_skipped', $subscription->status, $remote, null, ['reason' => $reason]);
+                $this->applyEntity($subscription, $entity, Carbon::now(), 'abandon_check');
+
+                return;
+            }
+
+            // Only cancel what we could read as unpaid. If Razorpay couldn't be reached, leave
+            // its side alone: an unpaid subscription expires at expire_by, and a paid one is
+            // revived by the webhook (an abandoned row accepts a later activation).
+            if ($remote === MemberSubscription::STATUS_CREATED) {
+                try {
+                    $this->razorpay->cancelSubscription((string) $subscription->provider_subscription_id, false);
+                } catch (MembershipException) {
+                    // An unpaid subscription expires on its own at expire_by; this is tidiness.
+                }
             }
         }
 
