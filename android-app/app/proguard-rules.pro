@@ -66,3 +66,12 @@
 
 # slf4j (pulled in by a dependency) looks for an optional logging backend we don't ship.
 -dontwarn org.slf4j.impl.StaticLoggerBinder
+
+# WorkManager 2.7 (pulled in by Razorpay) and its Room 2.2 database: both create classes
+# by reflection. Without these, release crashed at launch (2026-12-19) with
+# "Failed to create an instance of androidx.work.impl.WorkDatabase".
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class * extends androidx.work.InputMerger { public <init>(); }
