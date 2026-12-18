@@ -48,6 +48,9 @@ class ViewLiveMatch extends ViewRecord
         return [
             MatchActions::finish()->button()->color('primary'),
             MatchActions::reopen()->button(),
+            Action::make('editScore')->label('Edit score')->icon('heroicon-m-calculator')->color('gray')->button()
+                ->visible(fn (): bool => MatchActions::canManage())
+                ->url(fn (): string => LiveMatchResource::getUrl('score', ['record' => $this->getRecord()])),
 
             ActionGroup::make([
                 ActionGroup::make([

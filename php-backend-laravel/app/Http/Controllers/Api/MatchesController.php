@@ -1276,7 +1276,30 @@ final class MatchesController extends Controller
         ]);
     }
 
-    private function rebuildMatchState(LiveMatch $match): void
+    /**
+     * Replay the whole ball log onto the board and settle the result the log gives — the
+     * tail of an undo, shared with /control's score editor (MatchScoreEditor). Returns true
+     * when the log alone finishes the match. Saving and the completion follow-through are
+     * the caller's: an undo reopens a finished match, an admin correction may keep it.
+     */
+    public static function replayLog(LiveMatch $match): bool
+    {
+        self::rebuildMatchState($match);
+        $innings = (int) DB::table('match_actions')->where('match_id', $match->id)
+            ->where('action_type', 'start')->count();
+        self::maybeCompleteMatch($match, max(1, $innings));
+        self::stampScoreLine($match);
+
+        return LiveMatch::statusMeansFinished($match->status);
+    }
+
+    /** Over quota per innings, parsed from the format label; 0 = no limit. */
+    public static function oversLimit(LiveMatch $match): int
+    {
+        return self::maxOversFor($match);
+    }
+
+    private static function rebuildMatchState(LiveMatch $match): void
     {
         $match->status = 'Scheduled';
         $match->home_score = 0;

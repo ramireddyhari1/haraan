@@ -107,6 +107,14 @@ class MatchPlayersWidget extends Widget
             'match.commentary_stopped' => 'Commentary taken off air',
             'match.join_accepted' => 'Let '.($meta['player'] ?? 'a player').' join',
             'match.join_declined' => 'Turned down '.($meta['player'] ?? 'a player'),
+            'match.score.ball_edited' => 'Ball changed: '.($meta['before'] ?? '').' → '.($meta['after'] ?? '').$why,
+            'match.score.ball_removed' => 'Removed from the log: '.($meta['was'] ?? '').$why,
+            'match.score.ball_added' => 'Ball added: '.($meta['ball'] ?? '').$why,
+            'match.score.recomputed' => 'Board replayed from the ball log'.(isset($meta['score_after']) ? ' · '.$meta['score_after'] : ''),
+            'match.score.event_removed' => 'Removed: '.($meta['was'] ?? 'an event').$why,
+            'match.score.event_restored' => 'Put back: '.($meta['event'] ?? 'an event').$why,
+            'match.score.event_added' => 'Added: '.($meta['event'] ?? 'an event').$why,
+            'match.score.board_set' => 'Score set by hand'.$why,
             default => str_replace(['match.', '_'], ['', ' '], $action),
         };
     }

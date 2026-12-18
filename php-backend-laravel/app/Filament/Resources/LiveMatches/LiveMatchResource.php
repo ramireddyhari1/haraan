@@ -4,6 +4,7 @@ namespace App\Filament\Resources\LiveMatches;
 
 use App\Filament\Concerns\ScopesToOrganization;
 use App\Filament\Resources\LiveMatches\Pages\ListLiveMatches;
+use App\Filament\Resources\LiveMatches\Pages\ScoreLiveMatch;
 use App\Filament\Resources\LiveMatches\Pages\ViewLiveMatch;
 use App\Filament\Resources\LiveMatches\RelationManagers\JoinRequestsRelationManager;
 use App\Filament\Resources\LiveMatches\Tables\LiveMatchesTable;
@@ -79,6 +80,7 @@ class LiveMatchResource extends Resource
         return [
             'index' => ListLiveMatches::route('/'),
             'view' => ViewLiveMatch::route('/{record}'),
+            'score' => ScoreLiveMatch::route('/{record}/score'),
         ];
     }
 
