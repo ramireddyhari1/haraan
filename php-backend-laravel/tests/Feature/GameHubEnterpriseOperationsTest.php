@@ -12,6 +12,7 @@ use App\Filament\Clusters\GameHub\Pages\GameHubPricingRules;
 use App\Filament\Clusters\GameHub\Pages\GameHubStaff;
 use App\Filament\Clusters\GameHub\Pages\GameHubSupport;
 use App\Filament\Clusters\GameHub\Pages\GameHubTournaments;
+use App\Filament\Resources\Tournaments\Pages\ListTournaments;
 use App\Filament\Clusters\GameHub\Pages\Reports;
 use App\Models\Booking;
 use App\Models\PricingRule;
@@ -37,7 +38,7 @@ class GameHubEnterpriseOperationsTest extends TestCase
 
     private const PAGES = [
         GameHubOverview::class, GameHubMembers::class, GameHubStaff::class, GameHubPricingRules::class,
-        GameHubTournaments::class, GameHubNotifications::class, GameHubSupport::class,
+        ListTournaments::class, GameHubNotifications::class, GameHubSupport::class,
         GameHubIntegrations::class, Reports::class,
     ];
 
