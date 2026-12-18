@@ -121,6 +121,22 @@ kotlin {
     jvmToolchain(17)
 }
 
+/*
+ * THE AI RUNTIME'S x86_64 LIBRARY STAYS OUT OF RELEASE BUILDS (2026-12-19).
+ *
+ * LiteRT 1.0.1 ships lib/x86_64/libtensorflowlite_jni.so with 4 KB-aligned segments, and Play
+ * refuses a bundle whose 64-bit libraries do not support 16 KB pages (it blocked build 82 for
+ * the same reason, 2026-11-29). Phones are arm64, whose copy is aligned. On an x86_64 device
+ * (emulators, a few Chromebooks) the detector then fails to load — BallCheck.sync catches it —
+ * and tracking runs motion-only, as before the AI. Debug builds keep it for the emulator.
+ * Drop this once a LiteRT release aligns its x86_64 library.
+ */
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.packaging.jniLibs.excludes.add("lib/x86_64/libtensorflowlite_jni.so")
+    }
+}
+
 dependencies {
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)
