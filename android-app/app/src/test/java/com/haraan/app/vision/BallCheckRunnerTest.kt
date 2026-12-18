@@ -55,6 +55,25 @@ class BallCheckRunnerTest {
     }
 
     @Test
+    fun `the analysis frame's straight copy cuts what the general path cuts`() {
+        val upW = 720
+        val upH = 1280
+        val rnd = java.util.Random(7)
+        val ups = (0 until 3).map { ByteArray(upW * upH).also { rnd.nextBytes(it) } }
+        // Turn 0 takes the general path; turn 90 the straight copy. Same upright picture, same crop.
+        val plain = ups.map { View(it, upW, upH, 0) }
+        val turned = ups.map { u -> sensor(u, upW, upH, 90).let { (b, w, h) -> View(b, w, h, 90) } }
+        for ((nx, ny) in listOf(0.4f to 0.55f, 0f to 0f, 1f to 1f, 0.99f to 0.02f)) {
+            val want = ByteArray(96 * 96 * 3)
+            val got = ByteArray(96 * 96 * 3)
+            val cw = BallCheckRunner.cut(plain[0], plain[1], plain[2], nx, ny, want)
+            val cg = BallCheckRunner.cut(turned[0], turned[1], turned[2], nx, ny, got)
+            assertEquals(cw, cg)
+            assertTrue("at $nx,$ny", want.contentEquals(got))
+        }
+    }
+
+    @Test
     fun `a 4K frame is averaged down to the detector's 720-wide picture`() {
         val upW = 2160
         val upH = 3840

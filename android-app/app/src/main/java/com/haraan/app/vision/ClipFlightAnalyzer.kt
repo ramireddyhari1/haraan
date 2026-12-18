@@ -136,15 +136,20 @@ class ClipFlightAnalyzer {
          * (upright normalised, camera ms), or empty. It must head for the batter's stumps:
          * [wicket]'s foot, else the corridor's target.
          */
-        internal fun solved(scan: FlightScan, wicket: WicketLock?, corridor: FloatArray?, frameMs: Double): List<BallSighting> {
+        internal fun solved(scan: FlightScan, wicket: WicketLock?, corridor: FloatArray?, frameMs: Double): List<BallSighting> =
+            solved(scan.spots, wicket, corridor, frameMs)
+
+        /** As above, from spots already found ([AiPassScan]). */
+        internal fun solved(spots: List<FlightSolver.Spot>, wicket: WicketLock?, corridor: FloatArray?, frameMs: Double): List<BallSighting> {
             val w = ClipFrames.UPRIGHT_W
             val h = ClipFrames.UPRIGHT_H
             val foot = wicket?.anchor?.base ?: corridor?.takeIf { it.size >= 6 }?.let { Point2(it[4].toDouble(), it[5].toDouble()) }
             val target = foot?.let { Point2(it.x * w, it.y * h) }
-            return FlightSolver.solve(scan.spots, target, frameMs).map {
+            return FlightSolver.solve(spots, target, frameMs).map {
                 BallSighting(Math.round(it.tMs), it.x / w, it.y / h, it.p, 0)
             }
         }
+
 
         private const val AREA_MARGIN = 0.08f
 

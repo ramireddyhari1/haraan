@@ -226,6 +226,27 @@ internal class BallCheckRunner(val check: BallCheck, private val maxPerFrame: In
             if (th < k) return null
             val x0 = (Math.round(nx * tw) - k / 2).coerceIn(0, tw - k)
             val y0 = (Math.round(ny * th) - k / 2).coerceIn(0, th - k)
+            // The analysis frame itself (upright exactly the detector's width, turned 90°): each
+            // crop pixel is one frame pixel, copied straight — what the loop below gives, without
+            // its per-pixel arithmetic. The AI's own look cuts thousands of these a delivery.
+            if (s == 1f && b.turn == 90) {
+                val ab = a.bytes
+                val bb = b.bytes
+                val cb = c.bytes
+                for (r in 0 until k) {
+                    val uy = y0 + r
+                    var o = r * k * 3
+                    var at = (b.h - 1 - x0) * b.w + uy
+                    for (col in 0 until k) {
+                        dst[o] = ab[at]
+                        dst[o + 1] = bb[at]
+                        dst[o + 2] = cb[at]
+                        o += 3
+                        at -= b.w
+                    }
+                }
+                return Triple(x0 + k / 2f, y0 + k / 2f, tw.toFloat() to th.toFloat())
+            }
             val srcs = arrayOf(a, b, c)
             // A bigger frame (4K replay) is averaged down block by block, as the training
             // frames were shrunk; at the analysis size each pixel is taken as it is.

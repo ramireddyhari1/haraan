@@ -175,9 +175,14 @@ internal class FlightScan(
          * Tile centres across [lo]..[hi] (normalised, null = the whole side) of a side [size]
          * pixels long: every [STRIDE], the last tile flush with the far end, each tile's
          * corner on a [BLOCK] boundary so its motion is read from whole blocks.
+         *
+         * The tiles stand on the whole picture's grid ([STRIDE] from its edge, as the prototype's
+         * whole-picture scan), not the area's: the corridor drifts a few pixels over a clip, and
+         * tiles that moved with it saw a ball from other places, gave other spots and, on the
+         * 12-03 night clip's 28.5 s ball, another path that the 3D fit refused (2026-12-18).
          */
         internal fun steps(lo: Float?, hi: Float?, size: Int): List<Int> {
-            val first = (((lo ?: 0f) * size).toInt() / BLOCK * BLOCK).coerceIn(0, size - K)
+            val first = (((lo ?: 0f) * size).toInt() / STRIDE * STRIDE).coerceIn(0, size - K)
             // (less a hair: 0.6f * 720 is 432.00002, which must not round up a whole block)
             val end = (Math.ceil(((hi ?: 1f) * size).toDouble() / BLOCK - 1e-3).toInt() * BLOCK).coerceIn(first + K, size)
             val out = ArrayList<Int>()

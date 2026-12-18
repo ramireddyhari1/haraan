@@ -43,10 +43,12 @@ class FlightScanTest {
         val ys = FlightScan.steps(null, null, 1280)
         assertEquals(48, ys.first())
         assertEquals(1232, ys.last())
-        // A corridor: tiles only over it (corners on 16 px blocks), the last flush with its end.
+        // A corridor: tiles only over it, on the whole picture's 64 px grid, the last flush with its end.
         val part = FlightScan.steps(0.3f, 0.6f, 720)
-        assertTrue(part.first() - 48 >= 208 && part.first() - 48 <= 216)
+        assertEquals(192 + 48, part.first())
         assertEquals(432 - 48, part.last())
+        // A corridor drifting a few pixels keeps its tiles where they were.
+        assertEquals(part.dropLast(1), FlightScan.steps(0.31f, 0.6f, 720).dropLast(1))
     }
 
     @Test
