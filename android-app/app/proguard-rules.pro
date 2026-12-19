@@ -75,3 +75,11 @@
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
 -keep class * extends androidx.work.InputMerger { public <init>(); }
+
+# PitchGround: R8 mis-scheduled the wide-register moves for the 11-double constructor call
+# when it was inlined into PitchGround.fromWicket, and ART rejected the class (VerifyError,
+# "copy-cat2 ... Double (High Half)") — every tracking screen crashed. Keeping the helper
+# stops R8 inlining it back; names are still obfuscated.
+-keepclassmembers,allowobfuscation class com.haraan.app.vision.PitchGround$Companion$Solved {
+    *** toGround(...);
+}

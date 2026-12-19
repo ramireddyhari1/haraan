@@ -22,8 +22,8 @@ android {
         applicationId = "com.haraan.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 110
-        versionName = "1.0.109"
+        versionCode = 111
+        versionName = "1.0.110"
         // Without this, `connectedDebugAndroidTest` builds the androidTest APK and then runs
         // nothing — the androidTest deps below are inert until a runner is named.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -67,10 +67,13 @@ android {
             // against a local server (over `adb reverse`) without uninstalling the Play install.
             // Never set it for a build that is uploaded.
             buildConfigField("String", "API_BASE_URL", "\"${project.findProperty("RELEASE_API_BASE_URL") ?: "https://haraan.app"}\"")
-            // R8 shrink + obfuscate (Play flagged 0% DEX obfuscation, fix by Feb 2027). Keep
-            // rules live in proguard-rules.pro. Resource shrinking stays OFF: badge/medal art
-            // is looked up by name with getIdentifier(), which shrinking would strip.
-            isMinifyEnabled = true
+            // R8 is OFF for now (2026-12-19). It was on for 1.0.109 (110), but R8 broke the
+            // tracking code there (PitchGround VerifyError) and Play's "0% DEX obfuscation"
+            // notice isn't due until Feb 2027. To turn it back on: set this true, keep the rules
+            // in proguard-rules.pro, and smoke-test a release build on a phone (Bowling
+            // sessions camera included) before uploading. Resource shrinking stays OFF:
+            // badge/medal art is looked up by name with getIdentifier().
+            isMinifyEnabled = false
             isShrinkResources = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Sign with the release key when the keystore is present (Play upload). Without

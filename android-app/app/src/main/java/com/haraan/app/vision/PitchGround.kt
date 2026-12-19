@@ -352,11 +352,7 @@ class PitchGround private constructor(
             val sol = solved ?: return null
             val dist = hypot(sol.sX, sol.sY)
             if (dist < 0.3) return null
-            return PitchGround(
-                fPx = f, cx = cx, cy = cy, cameraHeightM = cameraHeightM, pitchRad = sol.pitch, rollRad = roll,
-                stumpsX = sol.sX, stumpsY = sol.sY, towardX = -sol.sX / dist, towardY = -sol.sY / dist,
-                stumpsDistanceM = dist,
-            )
+            return sol.toGround(f, cx, cy, cameraHeightM, roll, dist)
         }
 
         /** Heights a phone filming a pitch can be at; a solve outside them is a bad reading. */
@@ -665,7 +661,17 @@ class PitchGround private constructor(
             return (aimed ?: g).also { it.via = if (aimed != null) "$base, aimed at near" else if (bowlersEnd != null) "$base, near set ignored" else base }
         }
 
-        private class Solved(val pitch: Double, val sX: Double, val sY: Double, val perspectiveSlope: Double)
+        private class Solved(val pitch: Double, val sX: Double, val sY: Double, val perspectiveSlope: Double) {
+            // Its own method, and kept un-inlined in proguard-rules.pro: R8 (9.0.32 and 9.0.55)
+            // mis-ordered the wide-register moves for this 11-double constructor call when it
+            // sat inside fromWicket's solver, so ART rejected the whole class (VerifyError) in
+            // release builds. Here only a handful of values are live and the moves are plain.
+            fun toGround(f: Double, cx: Double, cy: Double, cameraHeightM: Double, roll: Double, dist: Double) = PitchGround(
+                fPx = f, cx = cx, cy = cy, cameraHeightM = cameraHeightM, pitchRad = pitch, rollRad = roll,
+                stumpsX = sX, stumpsY = sY, towardX = -sX / dist, towardY = -sY / dist,
+                stumpsDistanceM = dist,
+            )
+        }
 
         /**
          * With the roll taken out, the downward tilt at which the foot's ray lands on the
