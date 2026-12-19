@@ -36,6 +36,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import coil.compose.AsyncImage
 import com.haraan.app.data.ApiConfig
 import androidx.compose.ui.text.buildAnnotatedString
@@ -230,7 +236,9 @@ fun CommentaryTab(state: MatchUiState, modifier: Modifier = Modifier) {
         // Batter + Partnership + Bowler unified into a single card so the whole
         // "mini-scorecard" reads as one consistent surface (not two floating strips).
         item {
-            val pShipText = state.partnership?.takeIf { it.balls > 0 || it.runs > 0 }?.let { "P'Ship: ${it.runs} (${it.balls})" }
+            // The current stand, whenever the server sends one, 0 (0) included: a batter who
+            // has just walked in IS on a 0 (0) partnership, and CREX shows it the same way.
+            val pShipText = state.partnership?.let { "P'ship: ${it.runs} (${it.balls})" }
             val lastWktText = state.lastWicket?.takeIf { it.name.isNotBlank() }?.let { "Last wkt: ${it.name} ${it.runs} (${it.balls})" }
 
             Column(
@@ -342,13 +350,7 @@ fun CommentaryTab(state: MatchUiState, modifier: Modifier = Modifier) {
 
         // ── Ball-by-ball commentary feed ──
         if (state.commentary.isNotEmpty()) {
-            item {
-                Text(
-                    "COMMENTARY",
-                    color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
-                    modifier = Modifier.fillMaxWidth().background(CrexColors.Background).padding(start = 16.dp, top = 16.dp, bottom = 4.dp)
-                )
-            }
+            item { CommentaryTitle(state) }
             items(state.commentary) { line ->
                 when {
                     line.kind == "header" -> CommentaryHeader(line.text)
@@ -379,6 +381,79 @@ fun CommentaryTab(state: MatchUiState, modifier: Modifier = Modifier) {
 }
 
 /** An innings/over divider — a titled rule, not another full-width tinted band. */
+/**
+ * The feed's heading: what it is, how it reads (newest first, live while the match is on), and
+ * the match's boundaries and wickets counted from the feed itself, drawn as the same ball chips
+ * the over strip uses. Every figure is the feed's own; a tally that is zero is left out.
+ */
+@Composable
+private fun CommentaryTitle(state: MatchUiState) {
+    val balls = state.commentary.filter { it.kind != "header" && it.kind != "milestone" && it.kind != "batter_in" }
+    val fours = balls.count { it.boundary && it.runs == 4 }
+    val sixes = balls.count { it.boundary && it.runs == 6 }
+    val wickets = balls.count { it.wicket }
+    val live = state.isLive && !state.isFinished
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(CrexColors.Background)
+            .padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                "Commentary",
+                color = CrexColors.TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.3).sp,
+            )
+            Spacer(Modifier.height(3.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (live) {
+                    val pulse = rememberInfiniteTransition(label = "commentaryLive")
+                    val dot by pulse.animateFloat(
+                        initialValue = 1f, targetValue = 0.3f,
+                        animationSpec = infiniteRepeatable(
+                            tween(850),
+                            RepeatMode.Reverse,
+                        ),
+                        label = "dot",
+                    )
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(CrexColors.LivePulse.copy(alpha = dot)))
+                    Spacer(Modifier.width(5.dp))
+                    Text("LIVE", color = CrexColors.LivePulse, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp)
+                    Text("  ·  ", color = CrexColors.TextMuted, fontSize = 12.sp)
+                }
+                Text("Ball by ball, newest first", color = CrexColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (fours > 0) TallyChip("4", fours)
+            if (sixes > 0) TallyChip("6", sixes)
+            if (wickets > 0) TallyChip("W", wickets)
+        }
+    }
+    Box(Modifier.fillMaxWidth().background(CrexColors.Background).padding(horizontal = 16.dp)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(CrexColors.Border))
+    }
+}
+
+/**
+ * A ball chip with how many the match has had. The chip IS the over strip's [BallCircle]
+ * (4 blue ring, 6 green ring, W solid red), so the tally and the overs read as one set.
+ */
+@Composable
+private fun TallyChip(mark: String, count: Int) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        BallCircle(ball = mark)
+        Spacer(Modifier.width(5.dp))
+        Text(
+            "$count",
+            color = CrexColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+        )
+    }
+}
+
 @Composable
 private fun CommentaryHeader(text: String) {
     Row(
