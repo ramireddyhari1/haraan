@@ -67,6 +67,40 @@ data class SpotlightPlayer(
 )
 
 /** The /api/players/spotlight answer — the row's heading, where it shows, and its cards. */
+/** One week's featured player for the Home feed (see weeklySpotlight()). Every figure is real. */
+data class WeeklySpotlight(
+  val weekLabel: String,
+  val area: String,
+  /** This post's place in the week (1 = the best), out of [of]. */
+  val rank: Int,
+  val of: Int,
+  val headline: String,
+  /** bat | bowl | allround */
+  val kind: String,
+  val playerId: String?,
+  val first: String,
+  val last: String,
+  /** The player's own photo; [avatar] (their Haraan player avatar) stands in without one. */
+  val photo: String?,
+  val avatar: String?,
+  val verified: Boolean,
+  val figure: String,
+  val figureSub: String,
+  val detail: String,
+  val won: Boolean,
+  val matchId: Int?,
+  val matchTitle: String,
+  val matchFormat: String,
+  val place: String,
+  val date: String,
+  /** "<week start>:<player id>" — addresses this post's likes, comments and shares. */
+  val key: String = "",
+  val likeCount: Int = 0,
+  val liked: Boolean = false,
+  val commentCount: Int = 0,
+  val shareCount: Int = 0,
+)
+
 data class PlayerSpotlight(
   val title: String,
   val liveEnabled: Boolean,
@@ -873,6 +907,107 @@ class PlayerRepository(
    * decides everything about the row (where it shows, heading, order, pinned players), so
    * the app only draws what comes back. Null on any failure — the row just doesn't show.
    */
+  /**
+   * Haraan Weekly Spotlight: last week's best nearby performance (district for a signed-in
+   * player, else the device's last fix). Null when the area had nothing, or on any failure,
+   * and the Home feed simply leaves the post out.
+   */
+  private fun spotlightUrl(key: String, tail: String) =
+    URL("${baseUrl.trimEnd('/')}/api/actionboard/weekly-spotlight/${java.net.URLEncoder.encode(key, "UTF-8")}/$tail")
+
+  /** One JSON call for the spotlight post endpoints; null on any failure. */
+  private suspend fun spotlightCall(url: URL, token: String?, method: String, body: JSONObject? = null): JSONObject? = withContext(Dispatchers.IO) {
+    val c = (url.openConnection() as HttpURLConnection).apply {
+      requestMethod = method
+      connectTimeout = 10000
+      readTimeout = 10000
+      setRequestProperty("Accept", "application/json")
+      if (!token.isNullOrBlank()) setRequestProperty("Authorization", "Bearer $token")
+      if (method == "POST") {
+        doOutput = true
+        setRequestProperty("Content-Type", "application/json")
+      }
+    }
+    try {
+      if (method == "POST") c.outputStream.use { it.write((body ?: JSONObject()).toString().toByteArray(Charsets.UTF_8)) }
+      if (c.responseCode !in 200..299) return@withContext null
+      JSONObject(BufferedReader(InputStreamReader(c.inputStream)).use { it.readText() })
+    } catch (_: Exception) {
+      null
+    } finally {
+      c.disconnect()
+    }
+  }
+
+  /** Like / unlike a spotlight post: the server's (liked, count), or null. */
+  suspend fun setSpotlightLike(token: String, key: String, liked: Boolean): Pair<Boolean, Int>? =
+    spotlightCall(spotlightUrl(key, if (liked) "like" else "unlike"), token, "POST")
+      ?.let { it.optBoolean("liked") to it.optInt("like_count") }
+
+  suspend fun spotlightComments(token: String?, key: String): List<FeedComment>? =
+    spotlightCall(spotlightUrl(key, "comments"), token, "GET")?.optJSONArray("results")?.let { arr ->
+      buildList { for (i in 0 until arr.length()) parseComment(arr.getJSONObject(i))?.let { add(it) } }
+    }
+
+  suspend fun addSpotlightComment(token: String, key: String, body: String): FeedComment? =
+    spotlightCall(spotlightUrl(key, "comments"), token, "POST", JSONObject().put("body", body.trim()))?.let { parseComment(it) }
+
+  /** Counts a share; the new total, or null. */
+  suspend fun spotlightShared(token: String?, key: String): Int? =
+    spotlightCall(spotlightUrl(key, "share"), token, "POST")?.optInt("share_count")
+
+  suspend fun weeklySpotlight(token: String?, lat: Double?, lng: Double?): List<WeeklySpotlight>? = withContext(Dispatchers.IO) {
+    val q = if (lat != null && lng != null) "?lat=%.4f&lng=%.4f".format(java.util.Locale.US, lat, lng) else ""
+    val connection = (URL("${baseUrl.trimEnd('/')}/api/actionboard/weekly-spotlight$q").openConnection() as HttpURLConnection).apply {
+      connectTimeout = 10000
+      readTimeout = 10000
+      setRequestProperty("Accept", "application/json")
+      if (!token.isNullOrBlank()) setRequestProperty("Authorization", "Bearer $token")
+    }
+    try {
+      if (connection.responseCode !in 200..299) return@withContext null
+      val body = BufferedReader(InputStreamReader(connection.inputStream)).use { it.readText() }
+      val items = JSONObject(body).optJSONArray("items") ?: return@withContext emptyList()
+      (0 until items.length()).mapNotNull { i ->
+      val d = items.optJSONObject(i) ?: return@mapNotNull null
+      val p = d.optJSONObject("player") ?: return@mapNotNull null
+      val m = d.optJSONObject("match")
+      WeeklySpotlight(
+        weekLabel = d.optString("week_label"),
+        area = d.optString("area"),
+        rank = d.optInt("rank", i + 1),
+        of = d.optInt("of", items.length()),
+        headline = d.optString("headline"),
+        kind = d.optString("kind", "bat"),
+        playerId = p.optString("player_id", null).clean(),
+        first = p.optString("first"),
+        last = p.optString("last"),
+        photo = p.optString("photo", null).clean()?.let { ApiConfig.mediaUrl(it) ?: it },
+        avatar = p.optString("avatar", null).clean()?.let { ApiConfig.mediaUrl(it) ?: it },
+        verified = p.optBoolean("verified"),
+        figure = d.optString("figure"),
+        figureSub = d.optString("figure_sub"),
+        detail = d.optString("detail"),
+        won = d.optBoolean("won"),
+        matchId = m?.optInt("id", 0)?.takeIf { it > 0 },
+        matchTitle = m?.optString("title").orEmpty(),
+        matchFormat = m?.optString("format").orEmpty(),
+        place = m?.optString("place").orEmpty(),
+        date = m?.optString("date", null).clean().orEmpty(),
+        key = d.optString("key"),
+        likeCount = d.optInt("like_count"),
+        liked = d.optBoolean("liked"),
+        commentCount = d.optInt("comment_count"),
+        shareCount = d.optInt("share_count"),
+      )
+      }
+    } catch (_: Exception) {
+      null
+    } finally {
+      connection.disconnect()
+    }
+  }
+
   suspend fun spotlight(token: String?): PlayerSpotlight? = withContext(Dispatchers.IO) {
     // Phone-book players (already matched on this device, opt-in) go first in the row. They
     // travel in the body, never the URL, and the server keeps nothing.

@@ -7439,6 +7439,7 @@ private fun CrexMatchesScreen(
           // gated behind a complete ranked profile.
           onCreatePost = { requireRankedAccess { postPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
           reloadKey = feedReload,
+          onOpenMatch = onMatchClick,
           // Universal ActionBoard exit: leave the feed AND return to Pulse, and reset the
           // feed flag so re-entry lands on Matches (the chosen default) rather than here.
           onBack = { showHomeFeed = false; onBack() },
@@ -8834,6 +8835,9 @@ private fun PrivateMatchShareDialog(code: String, onDismiss: () -> Unit) {
 //  likes. Reads the public feed (/api/posts/feed); like/unlike are optimistic and
 //  settle from the server's authoritative count.
 // ═══════════════════════════════════════════════════════════════════════════════
+/** A Weekly Spotlight post after every this-many real posts in the Home feed. */
+private const val WEEKLY_EVERY = 2
+
 @Composable
 private fun HomeFeedScreen(
   repository: com.haraan.app.data.PlayerRepository,
@@ -8842,11 +8846,49 @@ private fun HomeFeedScreen(
   onCreatePost: () -> Unit,
   onBack: () -> Unit,
   reloadKey: Int = 0,
+  onOpenMatch: (String) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val scope = rememberCoroutineScope()
   val context = LocalContext.current
   var feed by remember { mutableStateOf<com.haraan.app.data.HomeFeed?>(null) }
+  // Haraan Weekly Spotlight: last week's best nearby performance. The signed-in player's
+  // district leads; otherwise the phone's last known place. Null = nothing nearby, no post.
+  var weekly by remember { mutableStateOf<List<com.haraan.app.data.WeeklySpotlight>>(emptyList()) }
+  val loadWeekly: suspend () -> Unit = {
+    val here = com.haraan.app.data.LocationRepository(context).cached() as? com.haraan.app.data.LocationState.Resolved
+    repository.weeklySpotlight(com.haraan.app.data.TokenStore.getSignedInToken(context), here?.latitude, here?.longitude)
+      ?.let { weekly = it }
+  }
+  LaunchedEffect(Unit) { loadWeekly() }
+  // A spotlight post's likes, comments and shares, the same way the photo posts work:
+  // optimistic on tap, settled from the server's count.
+  fun updateWeekly(key: String, change: (com.haraan.app.data.WeeklySpotlight) -> com.haraan.app.data.WeeklySpotlight) {
+    weekly = weekly.map { if (it.key == key) change(it) else it }
+  }
+  var weeklyThread by remember { mutableStateOf<com.haraan.app.data.WeeklySpotlight?>(null) }
+  val likeWeekly: (com.haraan.app.data.WeeklySpotlight) -> Unit = { w ->
+    val token = tokenProvider()
+    if (!token.isNullOrBlank() && w.key.isNotBlank()) {
+      val target = !w.liked
+      updateWeekly(w.key) { it.copy(liked = target, likeCount = (it.likeCount + if (target) 1 else -1).coerceAtLeast(0)) }
+      scope.launch {
+        repository.setSpotlightLike(token, w.key, target)?.let { (liked, count) ->
+          updateWeekly(w.key) { it.copy(liked = liked, likeCount = count) }
+        }
+      }
+    }
+  }
+  val shareWeekly: (com.haraan.app.data.WeeklySpotlight) -> Unit = { w ->
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+      type = "text/plain"
+      putExtra(android.content.Intent.EXTRA_TEXT, "${w.headline} — Haraan Weekly Spotlight, ${w.weekLabel}. https://haraan.app")
+    }
+    context.startActivity(android.content.Intent.createChooser(send, "Share post"))
+    if (w.key.isNotBlank()) scope.launch {
+      repository.spotlightShared(tokenProvider(), w.key)?.let { n -> updateWeekly(w.key) { it.copy(shareCount = n) } }
+    }
+  }
   var loading by remember { mutableStateOf(true) }
   var posts by remember { mutableStateOf<List<com.haraan.app.data.FeedPost>>(emptyList()) }
   // The post whose comment thread is open (null = closed).
@@ -8902,6 +8944,7 @@ private fun HomeFeedScreen(
           val started = System.currentTimeMillis()
           val ok = runCatching { reload() }.getOrDefault(false)
           repository.spotlight(com.haraan.app.data.TokenStore.getSignedInToken(context))?.let { spotlight = it }
+          loadWeekly()
           val elapsed = System.currentTimeMillis() - started
           if (elapsed < 900) kotlinx.coroutines.delay(900 - elapsed)
           pullFailed = !ok
@@ -9049,6 +9092,21 @@ private fun HomeFeedScreen(
               )
             }
           }
+          // The week's No. 1 leads the feed; every other featured player's best is its own
+          // post further down (see weeklyAfter below).
+          weekly.firstOrNull()?.let { w ->
+            item(key = "weekly-spotlight-${w.rank}") {
+              com.haraan.app.ui.social.WeeklySpotlightPost(
+                s = w,
+                onOpenPlayer = onOpenPlayer,
+                onOpenMatch = { onOpenMatch(it.toString()) },
+                onToggleLike = { likeWeekly(w) },
+                onComment = { weeklyThread = w },
+                onShare = { shareWeekly(w) },
+              )
+              androidx.compose.material3.HorizontalDivider(color = HaraanColors.BorderLight, thickness = 1.dp)
+            }
+          }
           // "Players to follow" — switched, titled and filled from /control.
           spotlight?.takeIf { it.homeEnabled && it.players.isNotEmpty() }?.let { s ->
             item(key = "player-spotlight") {
@@ -9130,16 +9188,46 @@ private fun HomeFeedScreen(
               )
               androidx.compose.material3.HorizontalDivider(color = HaraanColors.BorderLight, thickness = 1.dp)
             }
+            // Every other featured player's best is a post of its own, one after every
+            // second real post (weekly[0] already leads the feed).
+            if ((postIndex + 1) % WEEKLY_EVERY == 0) {
+              weekly.getOrNull((postIndex + 1) / WEEKLY_EVERY)?.let { w ->
+                androidx.compose.material3.HorizontalDivider(color = HaraanColors.BorderLight, thickness = 1.dp)
+                com.haraan.app.ui.social.WeeklySpotlightPost(s = w, onOpenPlayer = onOpenPlayer, onOpenMatch = { onOpenMatch(it.toString()) },
+                  onToggleLike = { likeWeekly(w) }, onComment = { weeklyThread = w }, onShare = { shareWeekly(w) })
+              }
+            }
+          }
+          // The ones the feed ran out of posts for follow the last post.
+          val placed = posts.size / WEEKLY_EVERY
+          weekly.drop(1 + placed).forEach { w ->
+            item(key = "weekly-spotlight-${w.rank}") {
+              androidx.compose.material3.HorizontalDivider(color = HaraanColors.BorderLight, thickness = 1.dp)
+              com.haraan.app.ui.social.WeeklySpotlightPost(s = w, onOpenPlayer = onOpenPlayer, onOpenMatch = { onOpenMatch(it.toString()) },
+                  onToggleLike = { likeWeekly(w) }, onComment = { weeklyThread = w }, onShare = { shareWeekly(w) })
+            }
           }
         }
       }
     }
   }
 
+  weeklyThread?.let { w ->
+    CommentSheet(
+      threadKey = w.key,
+      load = { repository.spotlightComments(tokenProvider(), w.key) },
+      send = { token, body -> repository.addSpotlightComment(token, w.key, body) },
+      tokenProvider = tokenProvider,
+      onOpenPlayer = onOpenPlayer,
+      onDismiss = { weeklyThread = null },
+      onCommentAdded = { updateWeekly(w.key) { it.copy(commentCount = it.commentCount + 1) } },
+    )
+  }
   commentPost?.let { cp ->
     CommentSheet(
-      post = cp,
-      repository = repository,
+      threadKey = cp.id,
+      load = { repository.postComments(tokenProvider(), cp.id) },
+      send = { token, body -> repository.addComment(token, cp.id, body) },
       tokenProvider = tokenProvider,
       onOpenPlayer = onOpenPlayer,
       onDismiss = { commentPost = null },
@@ -9582,8 +9670,12 @@ private fun PostActionIcon(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CommentSheet(
-  post: com.haraan.app.data.FeedPost,
-  repository: com.haraan.app.data.PlayerRepository,
+  /** Which thread this is (a post id, a spotlight key): a new one reloads the sheet. */
+  threadKey: Any,
+  /** Loads the thread, oldest first; null on failure. */
+  load: suspend () -> List<com.haraan.app.data.FeedComment>?,
+  /** Sends one comment as the signed-in player; the created comment, or null. */
+  send: suspend (token: String, body: String) -> com.haraan.app.data.FeedComment?,
   tokenProvider: () -> String?,
   onOpenPlayer: (String) -> Unit,
   onDismiss: () -> Unit,
@@ -9595,7 +9687,7 @@ private fun CommentSheet(
   var input by remember { mutableStateOf("") }
   var sending by remember { mutableStateOf(false) }
 
-  LaunchedEffect(post.id) { comments = repository.postComments(tokenProvider(), post.id) }
+  LaunchedEffect(threadKey) { comments = load() }
 
   ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = Color.White) {
     Column(
@@ -9657,7 +9749,7 @@ private fun CommentSheet(
               val token = tokenProvider() ?: return@clickable
               sending = true
               scope.launch {
-                val created = repository.addComment(token, post.id, input.trim())
+                val created = send(token, input.trim())
                 sending = false
                 if (created != null) {
                   comments = (comments ?: emptyList()) + created

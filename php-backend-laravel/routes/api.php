@@ -560,6 +560,14 @@ Route::middleware(['auth.jwt', 'throttle:60,1'])->prefix('tournaments/{id}')->wh
 // Literal 'posts/feed' — two segments, registered after the /players/* group, so it never
 // collides with players/{playerId} or players/{player}/posts.
 Route::middleware('auth.jwt.optional')->get('posts/feed', [PlayersController::class, 'feed']);
+// Haraan Weekly Spotlight: last week's best nearby performance, for the Home feed.
+Route::middleware('auth.jwt.optional')->get('actionboard/weekly-spotlight', [\App\Http\Controllers\Api\WeeklySpotlightController::class, 'show']);
+// Likes, comments and shares on a spotlight post, addressed by "<week start>:<player id>".
+Route::middleware('auth.jwt')->post('actionboard/weekly-spotlight/{key}/like', [\App\Http\Controllers\Api\WeeklySpotlightController::class, 'like']);
+Route::middleware('auth.jwt')->post('actionboard/weekly-spotlight/{key}/unlike', [\App\Http\Controllers\Api\WeeklySpotlightController::class, 'unlike']);
+Route::middleware('auth.jwt.optional')->get('actionboard/weekly-spotlight/{key}/comments', [\App\Http\Controllers\Api\WeeklySpotlightController::class, 'comments']);
+Route::middleware(['auth.jwt', 'throttle:30,1'])->post('actionboard/weekly-spotlight/{key}/comments', [\App\Http\Controllers\Api\WeeklySpotlightController::class, 'addComment']);
+Route::middleware(['auth.jwt.optional', 'throttle:60,1'])->post('actionboard/weekly-spotlight/{key}/share', [\App\Http\Controllers\Api\WeeklySpotlightController::class, 'share']);
 
 // A post's comment thread (public, read-only). Optional auth. Two segments after `posts`.
 Route::middleware('auth.jwt.optional')->get('posts/{id}/comments', [PlayersController::class, 'comments'])->whereNumber('id');
