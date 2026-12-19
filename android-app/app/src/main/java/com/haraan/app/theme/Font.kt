@@ -23,3 +23,10 @@ val Poppins = FontFamily(
 val ArchivoDisplay = FontFamily(
     Font(R.font.archivo_black, FontWeight.Black),
 )
+
+// Live-state captions in the match hero ("Ball in Air"), set the way live-score apps set
+// them: a squared, semi-condensed bold. Saira Semi Condensed Bold, SIL Open Font License
+// 1.1 (android-app/licenses/saira-semicondensed-OFL.txt). Captions only, never body text.
+val SairaCondensed = FontFamily(
+    Font(R.font.saira_semicondensed_bold, FontWeight.Bold),
+)

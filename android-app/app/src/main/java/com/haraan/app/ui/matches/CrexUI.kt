@@ -597,17 +597,7 @@ private fun HeroLastBall(state: MatchUiState) {
                     moment == null -> DeliveryInPlay(Modifier.size(width = 80.dp, height = 76.dp))
                     // Up in the air: the same ball, hanging high and slow — everyone waits.
                     // The words sit in the middle and the ball climbs out from behind them.
-                    moment == BallMoment.AIR -> Box(Modifier.size(width = 104.dp, height = 80.dp), contentAlignment = Alignment.Center) {
-                        BallInAir(Modifier.matchParentSize())
-                        // Said plainly, in the scoreboard's own ink — a caption, not a sticker.
-                        Text(
-                            "Ball in air",
-                            color = HeroInk,
-                            fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                            maxLines = 1, softWrap = false,
-                            modifier = Modifier.padding(top = 26.dp),
-                        )
-                    }
+                    moment == BallMoment.AIR -> BallInAir(Modifier.size(width = 104.dp, height = 80.dp))
                     else -> MomentCaption(moment, Modifier.size(width = 92.dp, height = 76.dp))
                 }
             } else {
@@ -618,7 +608,15 @@ private fun HeroLastBall(state: MatchUiState) {
                     // No signal to give (0, 1, 2, 3, 5…): the runs stand in his place, at his size.
                     val runs = lastBall.trim().let { if (it == "•" || it == ".") "0" else it }
                     val plainRuns = state.thisOver.isNotEmpty() && call == UmpireCall.STAND
-                    if (plainRuns) {
+                    val dismissal = if (call == UmpireCall.OUT) lastDismissalKind(state.inningsCards) else null
+                    if (dismissal?.startsWith("CAUGHT") == true) {
+                        // Caught: the hands taking it out of the sky, not the finger.
+                        CatchSignal(
+                            ballKey = ballKey,
+                            holdMs = HeroFlashMs,
+                            modifier = Modifier.size(width = 80.dp, height = 92.dp),
+                        )
+                    } else if (plainRuns) {
                         RunsSignal(
                             runs = runs,
                             ballKey = ballKey,
@@ -661,57 +659,106 @@ private fun HeroLastBall(state: MatchUiState) {
 }
 
 /**
- * The ball is up in the air — a skier everyone is watching. One ball on a high, slow arc:
- * it climbs, gets smaller as it goes up, hangs at the top and drops away, leaving a
- * fading trail of where it has been, while its shadow slides along the ground under it,
- * shrinking and fading the higher it is. Nothing else is drawn — no fielder, no pitch.
+ * The ball is up in the air. The motion follows CREX's Live tab: the ball leaves the words,
+ * climbs and GROWS as it comes at you with a thin swoosh behind it, then hangs bobbing, and
+ * slips away to launch again every few seconds until the result lands. The words are set
+ * like CREX's too (squared semi-condensed bold, [com.haraan.app.theme.SairaCondensed]).
  */
 @Composable
 private fun BallInAir(modifier: Modifier = Modifier) {
+    // 0 = a dot on the "l", 1 = parked above "air".
+    val launch = remember { Animatable(0f) }
+    val life = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            launch.snapTo(0f)
+            life.snapTo(1f)
+            launch.animateTo(1f, tween(460, easing = FastOutSlowInEasing))
+            kotlinx.coroutines.delay(2300)
+            // Slips away quickly, a beat of just the words, then up again.
+            life.animateTo(0f, tween(140))
+            kotlinx.coroutines.delay(260)
+        }
+    }
     val loop = rememberInfiniteTransition(label = "air")
-    val t by loop.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Restart),
-        label = "t"
+    val bob by loop.animateFloat(
+        initialValue = -1f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(520, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "bob"
     )
     val spin by loop.animateFloat(
-        initialValue = 0f, targetValue = 720f,
-        animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Restart),
+        initialValue = 0f, targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart),
         label = "spin"
     )
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val groundY = h * 0.93f
-        val r0 = minOf(w, h) * 0.15f
-        // Across in a straight line, up and down on a parabola: the hang at the top is
-        // just physics, the ball moving slowest where it is highest.
-        fun at(u: Float): Triple<Float, Float, Float> {
-            val x = w * (0.30f + 0.40f * u)
-            val height = 4f * u * (1f - u)
-            val r = r0 * (1f - 0.32f * height)
-            // Starts and ends hidden behind the words, peaks at the top of the slot.
-            val y = h * 0.70f - (h * 0.62f) * height
-            return Triple(x, y, height)
-        }
-        // Fade in off the ground and out as it lands, so the loop never snaps.
-        val life = (minOf(t, 1f - t) / 0.1f).coerceIn(0f, 1f)
-        val (x, y, height) = at(t)
-        val r = r0 * (1f - 0.32f * height)
+    Box(modifier, contentAlignment = Alignment.Center) {
+        // Set the way live-score apps set it: squared semi-condensed bold, in the
+        // scoreboard's ink. It sinks a hair as the ball goes up off it.
+        Text(
+            "Ball in Air",
+            color = HeroInk,
+            fontSize = 20.sp,
+            fontFamily = com.haraan.app.theme.SairaCondensed,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1, softWrap = false,
+            modifier = Modifier
+                .padding(top = 24.dp)
+                .graphicsLayer { translationY = 2.dp.toPx() * launch.value * life.value },
+        )
+        Canvas(Modifier.matchParentSize()) {
+            val w = size.width
+            val h = size.height
+            val p = launch.value
+            val alive = life.value
+            if (alive <= 0.01f) return@Canvas
+            // Out of the gap after "Ball", up one line, parking above "in" with its
+            // underside just touching the tops of the letters.
+            val s = Offset(w * 0.43f, h * 0.76f)
+            val k = Offset(w * 0.42f, h * 0.50f)
+            val e = Offset(w * 0.54f, h * 0.44f)
+            fun at(u: Float): Offset {
+                val a = 1f - u
+                return Offset(a * a * s.x + 2 * a * u * k.x + u * u * e.x, a * a * s.y + 2 * a * u * k.y + u * u * e.y)
+            }
+            val rMax = h * 0.095f
+            // A dot on the letter that swells to full size: coming towards the camera.
+            val r = rMax * (0.16f + 0.84f * p)
+            val hang = p >= 0.999f
+            val lift = if (hang) bob * rMax * 0.22f else 0f
+            val c = at(p) + Offset(0f, lift)
 
-        // Trail: where it was a moment ago, fading out.
-        for (k in 1..7) {
-            val u = t - k * 0.028f
-            if (u <= 0f) break
-            val (tx, ty, th) = at(u)
-            drawCircle(
-                Color(0xFF2563EB).copy(alpha = 0.22f * (1f - k / 8f) * life),
-                radius = r0 * (1f - 0.32f * th) * (0.42f - k * 0.03f),
-                center = Offset(tx, ty)
-            )
-        }
-        // The ball itself: lacquered leather, lit from the top left, seam turning.
-        val c = Offset(x, y)
+            // Swoosh: two thin speed-streaks curving away behind the ball along its path,
+            // strongest at the ball and fading out. While it hangs, a short tail stays.
+            val tail = if (hang) 0.75f else 0.85f
+            val steps = 12
+            val stroke = r * 0.16f
+            for (side in listOf(-0.42f, 0.42f)) {
+                var prev: Offset? = null
+                for (i in 0..steps) {
+                    val f = i / steps.toFloat()
+                    val u = (p - tail * f).coerceAtLeast(0f)
+                    val here = at(u)
+                    val ahead = at((u + 0.02f).coerceAtMost(1f))
+                    // Perpendicular to the path, so the streaks run either side of it.
+                    val dx = ahead.x - here.x
+                    val dy = ahead.y - here.y
+                    val len = kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(0.001f)
+                    val n = Offset(-dy / len, dx / len) * (r * side * (1f - 0.5f * f))
+                    val pt = here + n + Offset(0f, lift * (1f - f))
+                    prev?.let {
+                        drawLine(
+                            HeroInk.copy(alpha = 0.42f * (1f - f) * alive),
+                            it, pt,
+                            strokeWidth = stroke * (1f - 0.6f * f),
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                    prev = pt
+                }
+            }
+
+            // The ball itself: lacquered leather, lit from the top left, seam turning.
+            val life = alive
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(Color(0xFFE5534B).copy(alpha = life), Color(0xFFB71C1C).copy(alpha = life), Color(0xFF6D0F0F).copy(alpha = life)),
@@ -736,6 +783,7 @@ private fun BallInAir(modifier: Modifier = Modifier) {
             radius = r * 0.22f,
             center = Offset(c.x - r * 0.42f, c.y - r * 0.45f)
         )
+        }
     }
 }
 
