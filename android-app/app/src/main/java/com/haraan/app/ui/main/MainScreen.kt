@@ -8867,6 +8867,15 @@ private fun HomeFeedScreen(
     weekly = weekly.map { if (it.key == key) change(it) else it }
   }
   var weeklyThread by remember { mutableStateOf<com.haraan.app.data.WeeklySpotlight?>(null) }
+  // Saved spotlight posts are kept on this phone (there is no server list for them).
+  val spotlightPrefs = remember { context.getSharedPreferences("haraan_spotlight", android.content.Context.MODE_PRIVATE) }
+  var weeklySaved by remember { mutableStateOf(spotlightPrefs.getStringSet("saved", emptySet()).orEmpty()) }
+  val saveWeekly: (com.haraan.app.data.WeeklySpotlight) -> Unit = { w ->
+    if (w.key.isNotBlank()) {
+      weeklySaved = if (w.key in weeklySaved) weeklySaved - w.key else weeklySaved + w.key
+      spotlightPrefs.edit().putStringSet("saved", weeklySaved).apply()
+    }
+  }
   val likeWeekly: (com.haraan.app.data.WeeklySpotlight) -> Unit = { w ->
     val token = tokenProvider()
     if (!token.isNullOrBlank() && w.key.isNotBlank()) {
@@ -9103,6 +9112,8 @@ private fun HomeFeedScreen(
                 onToggleLike = { likeWeekly(w) },
                 onComment = { weeklyThread = w },
                 onShare = { shareWeekly(w) },
+                saved = w.key in weeklySaved,
+                onToggleSave = { saveWeekly(w) },
               )
               androidx.compose.material3.HorizontalDivider(color = HaraanColors.BorderLight, thickness = 1.dp)
             }
@@ -9194,7 +9205,8 @@ private fun HomeFeedScreen(
               weekly.getOrNull((postIndex + 1) / WEEKLY_EVERY)?.let { w ->
                 androidx.compose.material3.HorizontalDivider(color = HaraanColors.BorderLight, thickness = 1.dp)
                 com.haraan.app.ui.social.WeeklySpotlightPost(s = w, onOpenPlayer = onOpenPlayer, onOpenMatch = { onOpenMatch(it.toString()) },
-                  onToggleLike = { likeWeekly(w) }, onComment = { weeklyThread = w }, onShare = { shareWeekly(w) })
+                  onToggleLike = { likeWeekly(w) }, onComment = { weeklyThread = w }, onShare = { shareWeekly(w) },
+                  saved = w.key in weeklySaved, onToggleSave = { saveWeekly(w) })
               }
             }
           }
@@ -9204,7 +9216,8 @@ private fun HomeFeedScreen(
             item(key = "weekly-spotlight-${w.rank}") {
               androidx.compose.material3.HorizontalDivider(color = HaraanColors.BorderLight, thickness = 1.dp)
               com.haraan.app.ui.social.WeeklySpotlightPost(s = w, onOpenPlayer = onOpenPlayer, onOpenMatch = { onOpenMatch(it.toString()) },
-                  onToggleLike = { likeWeekly(w) }, onComment = { weeklyThread = w }, onShare = { shareWeekly(w) })
+                  onToggleLike = { likeWeekly(w) }, onComment = { weeklyThread = w }, onShare = { shareWeekly(w) },
+                  saved = w.key in weeklySaved, onToggleSave = { saveWeekly(w) })
             }
           }
         }
