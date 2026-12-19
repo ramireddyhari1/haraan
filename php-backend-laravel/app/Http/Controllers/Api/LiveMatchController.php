@@ -856,6 +856,10 @@ class LiveMatchController extends Controller
             // faced it and the score when it ended — the app's "Recent overs" list.
             'overLog' => $this->overLog($commentary),
             'toss' => (string) ($match->decision ?? ''),
+            // The Info tab's CREX-style history: each side's last five results, the two
+            // sides' head to head, and a last-ten comparison. Read from finished public
+            // cricket matches between the same team names; null when there is none.
+            'matchup' => $this->matchup($match),
             // Full per-innings scorecards, replayed from the ball-by-ball log so the
             // scorecard tab shows EVERY innings, batter and bowler — not just the live two.
             'inningsCards' => $cards,
@@ -1440,6 +1444,149 @@ class LiveMatchController extends Controller
             // A preview is a nicety; never let it turn a paywall into a 500.
             return [];
         }
+    }
+
+    /**
+     * History for the Info tab, matched on team name (full name, else the short code),
+     * case-insensitively — teams here are typed per match, not stored entities, so a name
+     * is the only key there is. Only finished, public, unhidden cricket matches count,
+     * and only ones that ended before this one did. Null when neither side has any.
+     */
+    private function matchup(LiveMatch $match): ?array
+    {
+        if (strtolower((string) ($match->sport ?: 'cricket')) !== 'cricket') {
+            return null;
+        }
+        $key = fn ($full, $code): string => mb_strtolower(trim((string) ($full ?: $code)));
+        $a = $key($match->home_full, $match->home);
+        $b = $key($match->away_full, $match->away);
+        if ($a === '' || $b === '' || $a === $b) {
+            return null;
+        }
+
+        $homeKey = "LOWER(TRIM(COALESCE(NULLIF(home_full, ''), home)))";
+        $awayKey = "LOWER(TRIM(COALESCE(NULLIF(away_full, ''), away)))";
+        $pool = LiveMatch::query()
+            ->where('id', '!=', $match->id)
+            ->whereNotNull('completed_at')
+            ->when($match->completed_at, fn ($q) => $q->where('completed_at', '<', $match->completed_at))
+            ->where('is_private', false)
+            ->whereNull('hidden_at')
+            ->where(fn ($q) => $q->whereNull('sport')->orWhere('sport', '')->orWhere('sport', 'cricket'))
+            ->where(function ($q) use ($a, $b, $homeKey, $awayKey) {
+                foreach ([$a, $b] as $n) {
+                    $q->orWhereRaw("$homeKey = ?", [$n])->orWhereRaw("$awayKey = ?", [$n]);
+                }
+            })
+            ->orderByDesc('completed_at')
+            ->limit(120)
+            ->get();
+
+        // One finished match, read from one side's point of view.
+        $read = function (LiveMatch $m) use ($key): array {
+            $overSummary = is_array($m->over_summary) ? $m->over_summary : [];
+            $batting = 1;
+            for ($i = count($overSummary) - 1; $i >= 0; $i--) {
+                $tag = $overSummary[$i]['batting'] ?? null;
+                if ($tag !== null && $tag !== '') {
+                    $batting = ($tag === $m->away || $tag === 'away') ? 2 : 1;
+                    break;
+                }
+            }
+            $text = (string) ($m->score_text ?: '');
+            $home = ($batting === 1 && $text !== '') ? $text : (string) ((int) $m->home_score);
+            $away = ($batting === 2 && $text !== '') ? $text : (string) ((int) $m->away_score);
+
+            return [
+                'm' => $m,
+                'homeKey' => $key($m->home_full, $m->home),
+                'awayKey' => $key($m->away_full, $m->away),
+                'home' => $home,
+                'away' => $away,
+                'result' => \App\Services\Stats\MatchPlayerStatsCalculator::resultFor($m),
+            ];
+        };
+        $rows = $pool->map($read);
+
+        $sideOf = fn (array $r, string $team): ?string => $r['homeKey'] === $team ? 'home' : ($r['awayKey'] === $team ? 'away' : null);
+        $outcome = function (array $r, string $side): string {
+            // resultFor() folds "no result" in with ties; the chip should not call it a tie.
+            if (str_contains(strtolower((string) $r['m']->status), 'no result')) {
+                return '-';
+            }
+
+            return match ($r['result']) {
+                'draw' => 'T',
+                null => '-',
+                $side => 'W',
+                default => 'L',
+            };
+        };
+        $runs = fn (string $score): int => (int) preg_replace('/\D.*$/', '', $score);
+
+        $card = function (array $r) {
+            $m = $r['m'];
+            $at = $m->completed_at ?: $m->created_at;
+
+            return [
+                'id' => (string) $m->id,
+                'title' => trim(((string) ($m->competition ?? '')).($at ? ' on '.\Illuminate\Support\Carbon::parse($at)->timezone(config('app.timezone'))->format('d M') : '')),
+                'team1' => (string) ($m->home_full ?: $m->home),
+                'team1Code' => (string) $m->home,
+                // An uploaded crest, else the default emblem the creator picked (action1..4).
+                'team1Logo' => $this->absoluteLogo($m->home_logo) ?: (string) ($m->home_emblem ?? ''),
+                'score1' => $r['home'],
+                'team2' => (string) ($m->away_full ?: $m->away),
+                'team2Code' => (string) $m->away,
+                // An uploaded crest, else the default emblem the creator picked (action1..4).
+                'team2Logo' => $this->absoluteLogo($m->away_logo) ?: (string) ($m->away_emblem ?? ''),
+                'score2' => $r['away'],
+                'winner' => match ($r['result']) { 'home' => 1, 'away' => 2, default => 0 },
+                'result' => $this->resultStatus($m),
+            ];
+        };
+
+        $teams = [];
+        foreach ([$a, $b] as $team) {
+            $mine = $rows->filter(fn ($r) => $sideOf($r, $team) !== null)->values();
+            $last10 = $mine->take(10);
+            // A bare "0" is a side that never batted (the match ended first), not a score.
+            $scores = $last10->map(fn ($r) => $sideOf($r, $team) === 'home' ? $r['home'] : $r['away'])
+                ->reject(fn (string $s) => trim($s) === '0' || trim($s) === '')
+                ->map($runs)->values();
+            $wins = $last10->filter(fn ($r) => $outcome($r, $sideOf($r, $team)) === 'W')->count();
+            $teams[] = [
+                // Newest first, like CREX's chips.
+                'form' => $mine->take(5)->map(fn ($r) => [
+                    'id' => (string) $r['m']->id,
+                    'r' => $outcome($r, $sideOf($r, $team)),
+                ])->values()->all(),
+                'compare' => $last10->isEmpty() ? null : [
+                    'played' => $last10->count(),
+                    'winPct' => (int) round($wins * 100 / $last10->count()),
+                    'avg' => $scores->isEmpty() ? null : (int) round($scores->avg()),
+                    'high' => $scores->isEmpty() ? null : (int) $scores->max(),
+                    'low' => $scores->isEmpty() ? null : (int) $scores->min(),
+                ],
+            ];
+        }
+
+        $h2h = $rows->filter(fn ($r) => ($r['homeKey'] === $a && $r['awayKey'] === $b) || ($r['homeKey'] === $b && $r['awayKey'] === $a))->take(10)->values();
+        $winsA = $h2h->filter(fn ($r) => $outcome($r, $sideOf($r, $a)) === 'W')->count();
+        $winsB = $h2h->filter(fn ($r) => $outcome($r, $sideOf($r, $b)) === 'W')->count();
+
+        if ($teams[0]['form'] === [] && $teams[1]['form'] === []) {
+            return null;
+        }
+
+        return [
+            'teams' => $teams,
+            'h2h' => [
+                'played' => $h2h->count(),
+                'wins' => [$winsA, $winsB],
+                'matches' => $h2h->take(5)->map($card)->values()->all(),
+            ],
+        ];
     }
 
     /** "21 Aug 2026, 5:15 PM" for the start of a match, or '' when nothing is recorded. */

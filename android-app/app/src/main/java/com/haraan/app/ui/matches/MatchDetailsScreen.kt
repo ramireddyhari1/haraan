@@ -400,7 +400,7 @@ fun MatchDetailsScreen(
                               }
                               androidx.compose.runtime.CompositionLocalProvider(LocalPlayerLink provides playerLink) {
                                 when (page) {
-                                    0 -> InfoTab(state = state.data)
+                                    0 -> InfoTab(state = state.data, onOpenSquads = { coroutineScope.launch { pagerState.animateScrollToPage(6) } })
                                     1 -> CommentaryTab(state = state.data)
                                     2 -> LiveTab(state = state.data, ads = liveAds, matchId = matchId)
                                     3 -> ScorecardTab(state = state.data)

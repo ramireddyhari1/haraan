@@ -271,6 +271,7 @@ class MatchDetailsViewModel : ViewModel() {
             recentOvers = recentOvers(o.optJSONArray("recentOvers")),
             overLog = overLog(o.optJSONArray("overLog")),
             partnership = o.optJSONObject("partnership")?.let { Partnership(it.optInt("runs"), it.optInt("balls")) },
+            matchup = o.optJSONObject("matchup")?.let { matchup(it) },
             lastWicket = o.optJSONObject("lastWicket")?.let { LastWicket(it.optName("name"), it.optInt("runs"), it.optInt("balls")) },
             winProbability = o.optInt("winProbability", -1),
             canScore = o.optBoolean("canScore", false),
@@ -507,3 +508,38 @@ class MatchDetailsViewModel : ViewModel() {
         }
     }
 }
+
+private fun matchup(o: org.json.JSONObject): Matchup? {
+    val teams = o.optJSONArray("teams") ?: return null
+    if (teams.length() < 2) return null
+    val parsed = (0 until 2).map { i ->
+        val t = teams.optJSONObject(i) ?: org.json.JSONObject()
+        val form = t.optJSONArray("form")
+        MatchupTeam(
+            form = (0 until (form?.length() ?: 0)).map { form!!.optJSONObject(it)?.optString("r").orEmpty() },
+            compare = t.optJSONObject("compare")?.let {
+                TeamCompare(it.optInt("played"), it.optInt("winPct"), it.optIntOrNull("avg"), it.optIntOrNull("high"), it.optIntOrNull("low"))
+            },
+        )
+    }
+    val h = o.optJSONObject("h2h") ?: org.json.JSONObject()
+    val wins = h.optJSONArray("wins")
+    val list = h.optJSONArray("matches")
+    return Matchup(
+        teams = parsed,
+        h2hPlayed = h.optInt("played"),
+        h2hWins = listOf(wins?.optInt(0) ?: 0, wins?.optInt(1) ?: 0),
+        h2hMatches = (0 until (list?.length() ?: 0)).mapNotNull { i ->
+            list!!.optJSONObject(i)?.let { m ->
+                PastMatch(
+                    id = m.optString("id"), title = m.optString("title"),
+                    team1 = m.optString("team1"), team1Code = m.optString("team1Code"), team1Logo = m.optString("team1Logo"), score1 = m.optString("score1"),
+                    team2 = m.optString("team2"), team2Code = m.optString("team2Code"), team2Logo = m.optString("team2Logo"), score2 = m.optString("score2"),
+                    winner = m.optInt("winner"), result = m.optString("result"),
+                )
+            }
+        },
+    )
+}
+
+private fun org.json.JSONObject.optIntOrNull(key: String): Int? = if (isNull(key)) null else optInt(key)

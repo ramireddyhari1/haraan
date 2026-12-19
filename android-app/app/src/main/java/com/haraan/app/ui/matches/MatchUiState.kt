@@ -9,6 +9,19 @@ data class BowlerStats(val wickets: Int, val runs: Int, val balls: Int) {
     val overs: String get() = "${balls / 6}.${balls % 6}"
 }
 data class Partnership(val runs: Int, val balls: Int)
+
+/** Info tab history (server `matchup`): form, head to head, last-ten comparison. */
+data class Matchup(val teams: List<MatchupTeam>, val h2hPlayed: Int, val h2hWins: List<Int>, val h2hMatches: List<PastMatch>)
+/** One side: its last five results newest first ("W", "L", "T", "-"), and a last-ten line. */
+data class MatchupTeam(val form: List<String>, val compare: TeamCompare?)
+data class TeamCompare(val played: Int, val winPct: Int, val avg: Int?, val high: Int?, val low: Int?)
+data class PastMatch(
+    val id: String, val title: String,
+    val team1: String, val team1Code: String, val team1Logo: String, val score1: String,
+    val team2: String, val team2Code: String, val team2Logo: String, val score2: String,
+    /** 1 or 2 for the side that won, 0 for none. */
+    val winner: Int, val result: String,
+)
 data class LastWicket(val name: String, val runs: Int, val balls: Int)
 data class RecentOver(val label: String, val runs: Int, val balls: List<String>)
 
@@ -359,6 +372,7 @@ data class MatchUiState(
     val bowler: String = "",
     val bowlerStats: BowlerStats? = null,
     val partnership: Partnership? = null,
+    val matchup: Matchup? = null,
     val lastWicket: LastWicket? = null,
     val thisOver: List<String> = emptyList(),
     /** The scorer tapped BALL and the result isn't in yet — the bowler is running in. */
