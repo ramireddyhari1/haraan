@@ -621,9 +621,10 @@ internal fun iconFor(key: String): ImageVector = when (key) {
 }
 
 /**
- * What the plan gets you, one line each: what it is, where you feel it, and this plan's figure.
- * Lines this plan doesn't include are gathered into one quiet sentence at the end instead of a
- * column of dashes, so the list is the plan, not a spreadsheet of what's missing.
+ * What the plan gets you, as one card of icons: each benefit is a glyph with its name under it and
+ * this plan's figure in the plan's colour. Tap one and what it does opens right under its row,
+ * pointing at it. Lines this plan doesn't include are gathered into one quiet sentence after the
+ * card, so the grid is the plan, not a spreadsheet of what's missing.
  */
 @Composable
 private fun Benefits(
@@ -634,58 +635,87 @@ private fun Benefits(
     afterCancel: Boolean,
 ) {
     val sections = PlanSheet.of(plan.features, yours)
+    val has = sections.flatMap { s -> s.rows.filter { it.included }.map { s.area to it } }
     val lacks = sections.flatMap { it.rows }.filterNot { it.included }
     val described = plan.features.associate { it.key to it.description?.takeIf { d -> d.isNotBlank() } }
     val pictures = plan.features.associate { it.key to it.imageUrl }
     val order = { code: String -> plans.indexOfFirst { it.code == code } }
+    // One benefit open at a time; turning to another plan closes it.
+    var openKey by remember(plan.code) { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxWidth().animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))) {
-        AnimatedContent(
-            targetState = plan,
-            contentKey = { it.code },
-            transitionSpec = {
-                val up = order(targetState.code) > order(initialState.code)
-                (slideInVertically(tween(260)) { h -> if (up) h / 3 else -h / 3 } + fadeIn(tween(220)))
-                    .togetherWith(slideOutVertically(tween(180)) { h -> if (up) -h / 3 else h / 3 } + fadeOut(tween(120)))
-                    .using(SizeTransform(clip = false))
-            },
-            label = "benefits-head",
-        ) { p ->
-            Column {
-                Text(
-                    if (p.isDefault) "What's free" else "What ${p.name} gets you",
-                    color = HaraanColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp,
-                )
-                p.tagline?.takeIf { it.isNotBlank() }?.let {
-                    Spacer(Modifier.height(3.dp))
-                    Text(it, color = HaraanColors.TextSecondary, fontSize = 13.5.sp, lineHeight = 19.sp)
+        val shape = RoundedCornerShape(20.dp)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(HaraanColors.Surface)
+                .border(1.dp, HaraanColors.BorderLight, shape),
+        ) {
+            // The card's head: the plan's name in its colour, like the plan headers it's modelled on.
+            AnimatedContent(
+                targetState = plan,
+                contentKey = { it.code },
+                transitionSpec = {
+                    val up = order(targetState.code) > order(initialState.code)
+                    (slideInVertically(tween(260)) { h -> if (up) h / 3 else -h / 3 } + fadeIn(tween(220)))
+                        .togetherWith(slideOutVertically(tween(180)) { h -> if (up) -h / 3 else h / 3 } + fadeOut(tween(120)))
+                        .using(SizeTransform(clip = false))
+                },
+                label = "benefits-head",
+                modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 14.dp),
+            ) { p ->
+                Column {
+                    Text(
+                        if (p.isDefault) "What's free" else "What ${p.name} gets you",
+                        color = HaraanColors.TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp,
+                    )
+                    p.tagline?.takeIf { it.isNotBlank() }?.let {
+                        Spacer(Modifier.height(2.dp))
+                        Text(it, color = HaraanColors.TextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
+                    }
                 }
             }
-        }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(HaraanColors.Hairline))
 
-        // One card per place in Haraan you'd feel it, so a long plan reads as four short lists.
-        sections.forEach { section ->
-            val has = section.rows.filter { it.included }
-            if (has.isEmpty()) return@forEach
-            key(section.area) {
-                Text(
-                    section.area.title.uppercase(),
-                    color = HaraanColors.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp,
-                    modifier = Modifier.padding(top = 18.dp, bottom = 8.dp, start = 2.dp),
-                )
-                val shape = RoundedCornerShape(18.dp)
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(HaraanColors.Surface)
-                        .border(1.dp, HaraanColors.BorderLight, shape)
-                        .padding(horizontal = 16.dp),
-                ) {
-                    has.forEachIndexed { i, row ->
-                        key(row.key) {
-                            if (i > 0) Box(Modifier.padding(start = 38.dp).fillMaxWidth().height(1.dp).background(HaraanColors.Hairline))
-                            BenefitRow(row, described[row.key], accent, pictures[row.key])
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp)) {
+                // As many columns as fit a two-line name comfortably: 4 on most phones, 5 on wide ones.
+                val cols = (maxWidth / 86.dp).toInt().coerceIn(3, 5)
+                Column {
+                    has.chunked(cols).forEach { chunk ->
+                        Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Max)) {
+                            chunk.forEach { (_, row) ->
+                                key(row.key) {
+                                    BenefitCell(
+                                        row = row,
+                                        accent = accent,
+                                        imageUrl = pictures[row.key],
+                                        open = openKey == row.key,
+                                        onTap = { openKey = if (openKey == row.key) null else row.key },
+                                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                                    )
+                                }
+                            }
+                            repeat(cols - chunk.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                        val opened = chunk.indexOfFirst { it.second.key == openKey }
+                        // Keeps the last opened benefit drawn while its panel folds away.
+                        var shown by remember { mutableStateOf<Pair<Int, Pair<MemberArea, PlanSheetRow>>?>(null) }
+                        if (opened >= 0) shown = opened to chunk[opened]
+                        AnimatedVisibility(
+                            visible = opened >= 0,
+                            enter = expandVertically(tween(220)) + fadeIn(tween(200)),
+                            exit = shrinkVertically(tween(170)) + fadeOut(tween(110)),
+                        ) {
+                            shown?.let { (col, entry) ->
+                                BenefitDetail(
+                                    area = entry.first,
+                                    row = entry.second,
+                                    description = described[entry.second.key],
+                                    accent = accent,
+                                    pointAt = (col + 0.5f) / cols,
+                                )
+                            }
                         }
                     }
                 }
@@ -693,81 +723,151 @@ private fun Benefits(
         }
 
         if (lacks.isNotEmpty()) {
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             Text(
                 "Not in ${plan.name}: " + lacks.joinToString(", ") { it.name } + ".",
                 color = HaraanColors.TextMuted, fontSize = 12.5.sp, lineHeight = 18.sp,
+                modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
         if (afterCancel) {
             Spacer(Modifier.height(8.dp))
-            Text("You'd move here if you cancel.", color = HaraanColors.TextSecondary, fontSize = 12.5.sp)
+            Text(
+                "You'd move here if you cancel.", color = HaraanColors.TextSecondary, fontSize = 12.5.sp,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
         }
     }
 }
 
+/** One benefit in the grid: its glyph, its name, and this plan's figure when it's more than "included". */
 @Composable
-private fun BenefitRow(row: PlanSheetRow, description: String?, accent: Color, imageUrl: String? = null) {
-    // Holds the last comparison while it collapses, so the words don't vanish mid-exit.
-    var caption by remember { mutableStateOf(row.yours) }
-    if (row.yours != null) caption = row.yours
-    // What a benefit actually does opens under its name on tap, so the list stays scannable.
-    var open by remember { mutableStateOf(false) }
-
-    Row(
-        Modifier
-            .then(if (description != null) Modifier.pressable(haptic = Feel.SELECT) { open = !open } else Modifier)
-            .fillMaxWidth()
-            .heightIn(min = 54.dp)
-            .padding(vertical = 15.dp),
-        verticalAlignment = Alignment.Top,
+private fun BenefitCell(
+    row: PlanSheetRow,
+    accent: Color,
+    imageUrl: String?,
+    open: Boolean,
+    onTap: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val wash by animateColorAsState(if (open) accent.copy(alpha = 0.09f) else Color.Transparent, label = "cell-wash")
+    Column(
+        modifier
+            .padding(2.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(wash)
+            .pressable(haptic = Feel.SELECT, onClick = onTap)
+            .padding(horizontal = 4.dp, vertical = 12.dp)
+            .semantics {
+                role = Role.Button
+                contentDescription = row.name + (row.value?.takeIf { it != "Included" }?.let { ", $it" } ?: "") +
+                    if (row.gain) ", new for you" else ""
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        BenefitArt(row.key, accent, 28.dp, imageUrl = imageUrl)
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(row.name, color = HaraanColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp)
-            AnimatedVisibility(
-                visible = open && description != null,
-                enter = expandVertically(tween(220)) + fadeIn(tween(220)),
-                exit = shrinkVertically(tween(160)) + fadeOut(tween(100)),
-            ) {
-                Text(
-                    description.orEmpty(), color = HaraanColors.TextSecondary, fontSize = 13.sp, lineHeight = 18.sp,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
-            AnimatedVisibility(
-                visible = row.yours != null,
-                enter = expandVertically(tween(220)) + fadeIn(tween(220)),
-                exit = shrinkVertically(tween(160)) + fadeOut(tween(100)),
-            ) {
-                Text(
-                    caption.orEmpty(),
-                    color = if (row.gain) accent else HaraanColors.TextMuted,
-                    fontSize = 12.sp,
-                    fontWeight = if (row.gain) FontWeight.SemiBold else FontWeight.Normal,
-                    modifier = Modifier.padding(top = 3.dp),
-                )
+        Box {
+            BenefitArt(row.key, accent, 30.dp, imageUrl = imageUrl)
+            // Something this plan adds that the member's own plan doesn't have at all.
+            if (row.gain) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 5.dp, y = (-4).dp)
+                        .size(15.dp)
+                        .clip(CircleShape)
+                        .background(HaraanColors.Surface)
+                        .padding(1.5.dp)
+                        .clip(CircleShape)
+                        .background(accent),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(9.dp))
+                }
             }
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.height(9.dp))
+        Text(
+            row.name,
+            color = HaraanColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 15.sp,
+            // Three lines: "Unlock rewards without ads" is cut at two on a 4-column phone.
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis,
+        )
         AnimatedContent(
-            targetState = row.value,
+            targetState = row.value?.takeIf { it != "Included" },
             transitionSpec = {
                 (slideInVertically(tween(240)) { it / 2 } + fadeIn(tween(200)))
                     .togetherWith(slideOutVertically(tween(160)) { -it / 2 } + fadeOut(tween(120)))
                     .using(SizeTransform(clip = false))
             },
-            contentAlignment = Alignment.TopEnd,
             label = "benefit-value",
         ) { value ->
-            if (value == null || value == "Included") {
-                Icon(
-                    Icons.Default.Check, contentDescription = "Included", tint = accent,
-                    modifier = Modifier.padding(top = 1.dp).size(20.dp),
+            if (value != null) {
+                Text(
+                    value,
+                    color = accent, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, lineHeight = 14.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2,
+                    modifier = Modifier.padding(top = 3.dp),
                 )
-            } else {
-                Text(value, color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+        }
+    }
+}
+
+/** What an opened benefit does, under its row, with a notch pointing up at the one tapped. */
+@Composable
+private fun BenefitDetail(
+    area: MemberArea,
+    row: PlanSheetRow,
+    description: String?,
+    accent: Color,
+    /** Where the tapped cell's centre sits across the row, 0..1. */
+    pointAt: Float,
+) {
+    val fill = accent.copy(alpha = 0.08f)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp).padding(bottom = 8.dp)) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(7.dp)) {
+            val x = size.width * pointAt
+            val notch = Path().apply {
+                moveTo(x - 8.dp.toPx(), size.height)
+                lineTo(x, 0f)
+                lineTo(x + 8.dp.toPx(), size.height)
+                close()
+            }
+            drawPath(notch, fill)
+        }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(fill)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        ) {
+            Text(
+                area.title.uppercase(),
+                color = HaraanColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp,
+            )
+            Spacer(Modifier.height(3.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    row.name, color = HaraanColors.TextPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                row.value?.let {
+                    Spacer(Modifier.width(10.dp))
+                    Text(it, color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            description?.let {
+                Spacer(Modifier.height(4.dp))
+                Text(it, color = HaraanColors.TextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
+            }
+            row.yours?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    it,
+                    color = if (row.gain) accent else HaraanColors.TextMuted,
+                    fontSize = 12.sp, fontWeight = if (row.gain) FontWeight.SemiBold else FontWeight.Normal,
+                )
             }
         }
     }
@@ -775,18 +875,22 @@ private fun BenefitRow(row: PlanSheetRow, description: String?, accent: Color, i
 
 // ─────────────────────────── Your plan, in use ───────────────────────────
 
-/** Where the member stands on their own plan: sport picks and quota used. The date is on the card. */
+/**
+ * Where the member stands on their own plan, laid out like a plan picker: each monthly quota is a
+ * tile with its count and a meter, and the insight sports are a strip with a way in. The date is
+ * on the card.
+ */
 @Composable
 private fun CurrentPlanDetails(m: Membership, accent: Color) {
     val showStatus = m.attention == null && cardFact(m) == null
-    val usage = m.entitlements.mapNotNull { f -> MembershipFormat.usageLine(f)?.let { f to it } }
+    val usage = m.entitlements.filter { MembershipFormat.usageLine(it) != null }
     val change = m.scheduledChange?.let { c ->
         val on = MembershipFormat.date(c.startsAt)
         if (on != null && c.plan.name != null) "Switching to ${c.plan.name} on $on." else null
     }
     if (!showStatus && change == null && m.insightSports == null && usage.isEmpty()) return
 
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(20.dp)
     Column(
         Modifier
             .padding(top = 16.dp)
@@ -794,65 +898,125 @@ private fun CurrentPlanDetails(m: Membership, accent: Color) {
             .clip(shape)
             .background(HaraanColors.Surface)
             .border(1.dp, HaraanColors.BorderLight, shape)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (showStatus) {
-            Text(MembershipFormat.statusLine(m), color = HaraanColors.TextSecondary, fontSize = 13.5.sp, lineHeight = 19.sp, modifier = Modifier.padding(vertical = 12.dp))
+            Text(
+                MembershipFormat.statusLine(m), color = HaraanColors.TextSecondary, fontSize = 13.5.sp, lineHeight = 19.sp,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            )
         }
         change?.let {
-            Text(it, color = accent, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(vertical = 12.dp))
+            Text(
+                it, color = accent, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            )
         }
 
-        m.insightSports?.let { sports ->
+        // Two quotas sit side by side; a lone one, or an odd last one, takes the full width.
+        usage.chunked(2).forEach { pair ->
             Row(
-                Modifier
-                    .pressable { MembershipNav.openInsightSports() }
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(Icons.Outlined.Insights, null, tint = accent, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Advanced insights", color = HaraanColors.TextPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-                    Text(InsightSportPicker.summary(sports), color = HaraanColors.TextSecondary, fontSize = 12.5.sp)
-                }
-                Text(
-                    when (sports.mode) {
-                        "choose" -> if (sports.selected.isEmpty()) "Choose sports" else "Change"
-                        "all" -> "View"
-                        else -> "See sports"
-                    },
-                    color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                )
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = accent, modifier = Modifier.size(18.dp))
+                pair.forEach { f -> QuotaTile(f, accent, Modifier.weight(1f).fillMaxHeight()) }
             }
         }
 
-        val anyAbove = showStatus || change != null || m.insightSports != null
-        usage.forEachIndexed { i, (f, line) ->
-            if (i > 0 || anyAbove) Box(Modifier.fillMaxWidth().height(1.dp).background(HaraanColors.Hairline))
-            Column(Modifier.padding(vertical = 12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    BenefitArt(f.key, accent, 28.dp, imageUrl = f.imageUrl)
-                    Spacer(Modifier.width(14.dp))
-                    Text(f.name, color = HaraanColors.TextPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    Text(line, color = HaraanColors.TextSecondary, fontSize = 12.5.sp)
-                }
-                val limit = f.limit
-                if (!f.unlimited && limit != null && limit > 0) {
-                    Spacer(Modifier.height(9.dp))
-                    val fraction = ((f.used ?: 0).toFloat() / limit).coerceIn(0f, 1f)
-                    Box(Modifier.padding(start = 36.dp).fillMaxWidth().height(5.dp).clip(CircleShape).background(HaraanColors.Hairline)) {
-                        if (fraction > 0f) {
-                            Box(
-                                Modifier.fillMaxWidth(fraction).height(5.dp).clip(CircleShape)
-                                    .background(if (fraction >= 1f) HaraanColors.Warning else accent),
-                            )
-                        }
-                    }
+        m.insightSports?.let { sports -> InsightsStrip(sports, accent) }
+    }
+}
+
+/** A monthly quota as a tile: its name in small caps, the count large, and how much is left. */
+@Composable
+private fun QuotaTile(f: PlanFeature, accent: Color, modifier: Modifier = Modifier) {
+    val used = f.used ?: 0
+    val limit = f.limit?.takeIf { !f.unlimited && it > 0 }
+    val full = limit != null && used >= limit
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier
+            .clip(shape)
+            .border(1.dp, HaraanColors.BorderLight, shape)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .semantics { contentDescription = f.name + ", " + MembershipFormat.usageLine(f).orEmpty() },
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                f.name.uppercase(),
+                color = HaraanColors.TextMuted, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            BenefitArt(f.key, accent, 20.dp)
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                used.toString(),
+                color = if (full) HaraanColors.Warning else HaraanColors.TextPrimary,
+                fontSize = 26.sp, fontWeight = FontWeight.Bold, lineHeight = 28.sp,
+            )
+            Text(
+                if (limit != null) " of $limit" else " used",
+                color = HaraanColors.TextSecondary, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(bottom = 3.dp),
+            )
+        }
+        Text(
+            if (limit != null) "used this month" else "this month · unlimited",
+            color = HaraanColors.TextMuted, fontSize = 12.sp,
+        )
+        if (limit != null) {
+            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(10.dp))
+            val fraction = (used.toFloat() / limit).coerceIn(0f, 1f)
+            Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(HaraanColors.Hairline)) {
+                if (fraction > 0f) {
+                    Box(
+                        Modifier.fillMaxWidth(fraction).height(4.dp).clip(CircleShape)
+                            .background(if (full) HaraanColors.Warning else accent),
+                    )
                 }
             }
         }
+    }
+}
+
+/** The member's insight sports as a strip with a way in, tinted in the plan's colour. */
+@Composable
+private fun InsightsStrip(sports: com.haraan.app.data.membership.InsightSportsStatus, accent: Color) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Brush.horizontalGradient(listOf(accent.copy(alpha = 0.10f), accent.copy(alpha = 0.03f))))
+            .pressable { MembershipNav.openInsightSports() }
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val tile = RoundedCornerShape(11.dp)
+        Box(
+            Modifier.size(40.dp).clip(tile).background(HaraanColors.Surface).border(1.dp, accent.copy(alpha = 0.25f), tile),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Outlined.Insights, null, tint = accent, modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Advanced insights", color = HaraanColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(InsightSportPicker.summary(sports), color = HaraanColors.TextSecondary, fontSize = 12.5.sp)
+        }
+        Text(
+            when (sports.mode) {
+                "choose" -> if (sports.selected.isEmpty()) "Choose sports" else "Change"
+                "all" -> "View"
+                else -> "See sports"
+            },
+            color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+        )
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = accent, modifier = Modifier.size(20.dp))
     }
 }
