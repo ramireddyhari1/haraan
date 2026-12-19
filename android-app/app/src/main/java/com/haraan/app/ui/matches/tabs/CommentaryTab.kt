@@ -397,16 +397,15 @@ private fun CommentaryTitle(state: MatchUiState) {
         modifier = Modifier
             .fillMaxWidth()
             .background(CrexColors.Background)
-            .padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 10.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(
                 "Commentary",
-                color = CrexColors.TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold,
-                letterSpacing = (-0.3).sp,
+                color = CrexColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold,
             )
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (live) {
                     val pulse = rememberInfiniteTransition(label = "commentaryLive")
@@ -420,13 +419,13 @@ private fun CommentaryTitle(state: MatchUiState) {
                     )
                     Box(Modifier.size(6.dp).clip(CircleShape).background(CrexColors.LivePulse.copy(alpha = dot)))
                     Spacer(Modifier.width(5.dp))
-                    Text("LIVE", color = CrexColors.LivePulse, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp)
+                    Text("LIVE", color = CrexColors.LivePulse, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
                     Text("  ·  ", color = CrexColors.TextMuted, fontSize = 12.sp)
                 }
-                Text("Ball by ball, newest first", color = CrexColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text("Ball by ball, newest first", color = CrexColors.TextSecondary, fontSize = 12.sp)
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (fours > 0) TallyChip("4", fours)
             if (sixes > 0) TallyChip("6", sixes)
             if (wickets > 0) TallyChip("W", wickets)
@@ -460,13 +459,13 @@ private fun CommentaryHeader(text: String) {
         modifier = Modifier
             .fillMaxWidth()
             .background(CrexColors.Background)
-            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text.uppercase(),
             color = CrexColors.TextSecondary, fontSize = 10.sp,
-            fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp
+            fontWeight = FontWeight.Bold, letterSpacing = 1.sp
         )
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f).height(1.dp).background(CrexColors.Border))
@@ -509,7 +508,7 @@ private fun WicketBanner(line: CommentaryLine, state: MatchUiState) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp)
+                .padding(horizontal = 16.dp)
                 .opensPlayer(batterName)
                 .clip(RoundedCornerShape(16.dp))
                 .background(Brush.horizontalGradient(listOf(OutMaroon, OutRed)))
@@ -589,7 +588,7 @@ private fun WicketBanner(line: CommentaryLine, state: MatchUiState) {
         FeedRow(over = line.over, ball = { FeedBall("W") }, divider = false) {
             if (ballLine.isNotBlank()) {
                 Text(
-                    ballLine, color = CrexColors.TextMuted, fontSize = 14.sp, lineHeight = 20.sp,
+                    ballLine, color = CrexColors.TextSecondary, fontSize = 13.sp, lineHeight = 19.sp,
                     maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(4.dp))
@@ -652,7 +651,7 @@ private fun MilestoneBanner(line: CommentaryLine) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
             .then(if (!isStand) Modifier.opensPlayer(name) else Modifier)
             .clip(RoundedCornerShape(16.dp))
             .background(bg)
@@ -743,7 +742,7 @@ private fun NewBatterRow(line: CommentaryLine) {
                 playerId = line.playerId,
                 photoUrl = line.photoUrl,
                 name = name,
-                size = 34.dp.fontScaled(),
+                size = 32.dp.fontScaled(),
                 ring = CrexColors.Border,
                 ringWidth = 1.dp,
                 faceBg = CrexColors.Background,
@@ -753,12 +752,12 @@ private fun NewBatterRow(line: CommentaryLine) {
         modifier = Modifier.opensPlayer(name),
     ) {
         Text(
-            name, color = CrexColors.TextPrimary, fontSize = 16.sp,
+            name, color = CrexColors.TextPrimary, fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold, maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
         )
-        Spacer(Modifier.height(2.dp))
-        Text("Walks in · $note", color = CrexColors.TextMuted, fontSize = 14.sp)
+        Spacer(Modifier.height(3.dp))
+        Text("Walks in · $note", color = CrexColors.TextSecondary, fontSize = 13.sp)
     }
 }
 
@@ -785,17 +784,19 @@ private fun FeedRow(
                     drawLine(CrexColors.Border, Offset(i, size.height), Offset(size.width - i, size.height), 1.dp.toPx())
                 } else Modifier
             )
-            .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 20.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 18.dp),
     ) {
-        Column(Modifier.width(52.dp.fontScaled())) {
+        // The over sits centred over its ball, both in one fixed gutter, so every entry's
+        // words start on the same line whatever the ball says.
+        Column(Modifier.width(40.dp.fontScaled()), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                over, color = CrexColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                style = TextStyle(fontFeatureSettings = "tnum")
+                over, color = CrexColors.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                style = TextStyle(fontFeatureSettings = "tnum", platformStyle = PlatformTextStyle(includeFontPadding = false))
             )
             Spacer(Modifier.height(8.dp))
             ball()
         }
-        Column(Modifier.weight(1f).padding(start = 6.dp), content = content)
+        Column(Modifier.weight(1f).padding(start = 16.dp), content = content)
     }
 }
 
@@ -810,7 +811,7 @@ private fun FeedBall(label: String) {
         l == "4" -> Triple(FourBlue, Color.White, null)
         else -> Triple(CrexColors.Surface, CrexColors.TextPrimary, CrexColors.Border)
     }
-    val size = 34.dp.fontScaled()
+    val size = 32.dp.fontScaled()
     Box(
         Modifier
             .defaultMinSize(minWidth = size)
@@ -847,7 +848,7 @@ private fun FeedText(text: String, lead: Boolean) {
             append(cut.groupValues[3])
         } else append(text.trim())
     }
-    Text(styled, color = CrexColors.TextPrimary, fontSize = 16.sp, lineHeight = 25.sp)
+    Text(styled, color = CrexColors.TextPrimary, fontSize = 15.sp, lineHeight = 23.sp)
 }
 
 /** "6.6" and "7.0" are the same ball; so are "7" and "7.0". */

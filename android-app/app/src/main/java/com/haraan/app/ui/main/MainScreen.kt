@@ -172,6 +172,8 @@ import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.requiredHeightIn
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Divider
@@ -3876,7 +3878,7 @@ private fun ActionboardLiveTeamRow(
           color = HaraanColors.TextMuted,
           fontSize = 11.sp,
           fontWeight = FontWeight.Medium,
-          textAlign = TextAlign.End,
+          textAlign = TextAlign.Start,
           style = TextStyle(fontFeatureSettings = "tnum"),
           modifier = Modifier.widthIn(min = 44.dp)
         )
@@ -4702,14 +4704,18 @@ private fun PulseTilePanel(
  */
 @Composable
 private fun PulsePromoCards(cards: List<PulseTile>, @Suppress("UNUSED_PARAMETER") photos: List<String>, onCard: (PulseTile) -> Unit) {
+  // Two cards split the row exactly on the 16dp page margins, so their outer edges line up
+  // with every section above; three or more scroll at a fixed width.
+  val cardW = if (cards.size <= 2) ((LocalConfiguration.current.screenWidthDp - 32 - 12) / 2).dp else 206.dp
   androidx.compose.foundation.lazy.LazyRow(
     contentPadding = PaddingValues(horizontal = 16.dp),
     horizontalArrangement = Arrangement.spacedBy(12.dp),
+    userScrollEnabled = cards.size > 2,
   ) {
     items(cards.size) { i ->
       val card = cards[i]
       Column(
-        Modifier.width(206.dp).height(252.dp).clip(RoundedCornerShape(16.dp)).background(PulseGreen).clickable { onCard(card) },
+        Modifier.width(cardW).height(252.dp).clip(RoundedCornerShape(16.dp)).background(PulseGreen).clickable { onCard(card) },
       ) {
         Text(
           card.title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 22.sp,
@@ -4978,11 +4984,16 @@ private fun PulseBannerStrip(slides: List<PulseBannerSlide>, googleUnitId: Strin
   if (slides.isEmpty() && googleUnitId == null) return
   var googleLoaded by remember(googleUnitId) { mutableStateOf(false) }
   val shape = RoundedCornerShape(18.dp)
+  // Until Google actually fills it, the strip takes no room: an empty 84dp band read as a
+  // layout gap between the spotlight and the venues. The ad still loads underneath.
+  val stripH by animateDpAsState(
+    if (slides.isNotEmpty() || googleLoaded) PULSE_BANNER_HEIGHT.dp else 0.dp, tween(280), label = "pulseStripH",
+  )
   Box(
     modifier = Modifier
       .fillMaxWidth()
       .padding(horizontal = 16.dp)
-      .height(PULSE_BANNER_HEIGHT.dp)
+      .height(stripH)
       .clip(shape)
       .background(if (googleLoaded) Color.White else Color.Transparent)
   ) {
@@ -4992,7 +5003,7 @@ private fun PulseBannerStrip(slides: List<PulseBannerSlide>, googleUnitId: Strin
         unitId = googleUnitId,
         heightDp = PULSE_BANNER_HEIGHT,
         onLoaded = { googleLoaded = it },
-        modifier = Modifier.align(Alignment.Center),
+        modifier = Modifier.align(Alignment.Center).requiredHeight(PULSE_BANNER_HEIGHT.dp),
       )
     }
   }
