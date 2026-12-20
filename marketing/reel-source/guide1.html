@@ -1,0 +1,810 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!--
+  ActionBoard Guide 01 - "How to create a cricket match". 1920x1080 YouTube tutorial.
+  The phone screens are redrawn from the app's Compose sources (CreateMatchWizard.kt:
+  StepSport / StepType / StepRules / StepTeams / StepReview, WizardTopBar, WizardFooter;
+  TossScreen.kt + strings.xml toss_*; MainScreen.kt ActionBoard header). Labels, order and
+  colours are the app's. The clock comes from guide1_timeline.js (written by guide1_voice.py).
+-->
+<style>
+@font-face{font-family:PJS;src:url(plusjakartasans_medium.ttf);font-weight:500}
+@font-face{font-family:PJS;src:url(plusjakartasans_semibold.ttf);font-weight:600}
+@font-face{font-family:PJS;src:url(plusjakartasans_bold.ttf);font-weight:700}
+@font-face{font-family:PJS;src:url(plusjakartasans_extrabold.ttf);font-weight:800}
+html,body{margin:0;background:#000}
+canvas{display:block}
+</style>
+<script src="guide1_timeline.js"></script>
+</head><body>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script>
+const W = 1920, H = 1080, FPS = 30;
+const DURATION = Math.ceil(TL.duration * FPS) / FPS;
+const cv = document.getElementById('c'), main = cv.getContext('2d');
+
+// app palette (theme/Colors.kt)
+const C = { bg: '#F4F7FB', surf: '#FFFFFF', blue: '#2563EB', tint: '#EFF4FF', t1: '#0F172A', t2: '#64748B', t3: '#94A3B8',
+  stroke: '#E2E8F0', green: '#16A34A', gtint: '#ECFDF3', chip: '#F1F5F9', red: '#DC2626' };
+
+// ---------------------------------------------------------------- helpers --
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const p = (t, a, b) => clamp((t - a) / (b - a));
+const lerp = (a, b, k) => a + (b - a) * k;
+const E = { out: k => 1 - Math.pow(1 - k, 3), inOut: k => k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2,
+  back: k => { const c1 = 1.7, c3 = c1 + 1; return 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2); } };
+const Ln = id => TL.lines[id], Sc = n => TL.scenes[n];
+let g = main;
+const font = (w, s) => `${w} ${s}px PJS`;
+function rr(x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
+function fillRR(x, y, w, h, r, col) { rr(x, y, w, h, r); g.fillStyle = col; g.fill(); }
+function strokeRR(x, y, w, h, r, col, lw = 1) { rr(x + lw / 2, y + lw / 2, w - lw, h - lw, r); g.strokeStyle = col; g.lineWidth = lw; g.stroke(); }
+function txt(s, x, y, size, weight, col, align = 'left', track = 0) {
+  g.font = font(weight, size); g.fillStyle = col; g.textAlign = align; g.textBaseline = 'alphabetic';
+  g.letterSpacing = track + 'px'; g.fillText(s, x, y); g.letterSpacing = '0px';
+}
+function tw(s, size, weight) { g.font = font(weight, size); return g.measureText(s).width; }
+function wrapLines(s, maxw, size, weight) {
+  g.font = font(weight, size); const out = []; let line = '';
+  for (const w of s.split(' ')) { const tst = line ? line + ' ' + w : w; if (g.measureText(tst).width > maxw && line) { out.push(line); line = w; } else line = tst; }
+  if (line) out.push(line); return out;
+}
+function wrap(s, x, y, maxw, size, weight, col, lh) { const ls = wrapLines(s, maxw, size, weight); ls.forEach((l, i) => txt(l, x, y + i * lh, size, weight, col)); return ls.length; }
+function line(x1, y1, x2, y2, col, lw) { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.strokeStyle = col; g.lineWidth = lw; g.lineCap = 'round'; g.stroke(); }
+function circ(x, y, r, fill, stroke, lw = 1.5) { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw; g.stroke(); } }
+const typed = (s, a, b, t) => s.slice(0, Math.round(s.length * p(t, a, b)));
+
+// ------------------------------------------------------------ line icons --
+function icon(kind, x, y, s, col, lw = 1.8) {
+  g.save(); g.translate(x, y); g.strokeStyle = col; g.fillStyle = col; g.lineWidth = lw; g.lineCap = 'round'; g.lineJoin = 'round';
+  const k = s / 24; g.scale(k, k); g.lineWidth = lw / k;
+  const P = pts => { g.beginPath(); pts.forEach(([a, b], i) => i ? g.lineTo(a, b) : g.moveTo(a, b)); g.stroke(); };
+  const O = (cx, cy, r) => { g.beginPath(); g.arc(cx, cy, r, 0, 7); g.stroke(); };
+  switch (kind) {
+    case 'back': P([[19, 12], [5, 12]]); P([[11, 6], [5, 12], [11, 18]]); break;
+    case 'close': P([[6, 6], [18, 18]]); P([[18, 6], [6, 18]]); break;
+    case 'search': O(10.5, 10.5, 6); P([[15, 15], [20, 20]]); break;
+    case 'plus': P([[12, 5], [12, 19]]); P([[5, 12], [19, 12]]); break;
+    case 'check': P([[5, 12.5], [10, 17.5], [19, 7]]); break;
+    case 'chev': P([[9, 6], [15, 12], [9, 18]]); break;
+    case 'help': O(12, 12, 9); g.beginPath(); g.arc(12, 10, 2.6, Math.PI * 1.05, Math.PI * 2.35); g.stroke(); P([[12, 13.2], [12, 14]]); P([[12, 17], [12, 17.2]]); break;
+    case 'pin': g.beginPath(); g.moveTo(12, 21); g.bezierCurveTo(5, 13, 5, 9, 5, 9); g.arc(12, 9, 7, Math.PI, 0); g.bezierCurveTo(19, 9, 19, 13, 12, 21); g.stroke(); O(12, 9, 2.4); break;
+    case 'join': P([[4, 7], [4, 4], [7, 4]]); P([[17, 4], [20, 4], [20, 7]]); P([[20, 17], [20, 20], [17, 20]]); P([[7, 20], [4, 20], [4, 17]]); P([[9, 12], [15, 12]]); break;
+    case 'cricket': P([[17, 3.5], [20.5, 7]]); g.beginPath(); g.moveTo(18.5, 5); g.lineTo(8, 15.5); g.lineTo(5, 15.5); g.lineTo(5, 12.5); g.lineTo(15.5, 2); g.closePath(); g.stroke(); O(18, 18, 2.6); break;
+    case 'football': O(12, 12, 9); g.beginPath(); for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + i * 2 * Math.PI / 5; g.lineTo(12 + 3.6 * Math.cos(a), 12 + 3.6 * Math.sin(a)); } g.closePath(); g.stroke();
+      for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + i * 2 * Math.PI / 5; P([[12 + 3.6 * Math.cos(a), 12 + 3.6 * Math.sin(a)], [12 + 8.6 * Math.cos(a), 12 + 8.6 * Math.sin(a)]]); } break;
+    case 'badminton': P([[7, 4], [10, 15]]); P([[17, 4], [14, 15]]); P([[12, 3.5], [12, 15]]); P([[7, 4], [17, 4]]); g.beginPath(); g.arc(12, 17.5, 3.2, 0, 7); g.stroke(); break;
+    case 'volleyball': O(12, 12, 9); g.beginPath(); g.moveTo(12, 3); g.quadraticCurveTo(15, 10, 12, 12); g.quadraticCurveTo(5, 13, 4, 16); g.stroke(); g.beginPath(); g.moveTo(12, 12); g.quadraticCurveTo(17, 15, 19.5, 17); g.stroke(); break;
+    case 'basketball': O(12, 12, 9); P([[12, 3], [12, 21]]); P([[3, 12], [21, 12]]); g.beginPath(); g.arc(3, 12, 7, -1.1, 1.1); g.stroke(); g.beginPath(); g.arc(21, 12, 7, Math.PI - 1.1, Math.PI + 1.1); g.stroke(); break;
+    case 'kabaddi': O(14, 4.5, 2.2); P([[13, 7.5], [11, 13], [7, 20]]); P([[11, 13], [15, 15.5], [16, 21]]); P([[12.5, 9], [18, 11]]); P([[12.5, 9], [6, 10]]); break;
+    case 'tennis': O(12, 12, 9); g.beginPath(); g.arc(1.5, 12, 8, -0.95, 0.95); g.stroke(); g.beginPath(); g.arc(22.5, 12, 8, Math.PI - 0.95, Math.PI + 0.95); g.stroke(); break;
+    case 'tt': O(10, 10, 6.5); P([[14.6, 14.6], [19.5, 19.5]]); circ(19, 6, 1.6, col); break;
+    case 'group': O(9, 8, 3); g.beginPath(); g.arc(9, 19, 6, Math.PI, 0); g.stroke(); O(17, 9, 2.4); g.beginPath(); g.arc(17, 18.5, 4.6, Math.PI * 1.1, -0.05); g.stroke(); break;
+    case 'trophy': g.beginPath(); g.moveTo(7, 4); g.lineTo(17, 4); g.lineTo(17, 9); g.arc(12, 9, 5, 0, Math.PI); g.closePath(); g.stroke(); P([[12, 14], [12, 18]]); P([[8, 20], [16, 20]]); g.beginPath(); g.arc(5.5, 7.5, 2, Math.PI / 2, Math.PI * 1.5); g.stroke(); g.beginPath(); g.arc(18.5, 7.5, 2, -Math.PI / 2, Math.PI / 2); g.stroke(); break;
+    case 'play': O(12, 12, 9); g.beginPath(); g.moveTo(10, 8.5); g.lineTo(15.5, 12); g.lineTo(10, 15.5); g.closePath(); g.stroke(); break;
+    case 'cal': fillNone(); g.beginPath(); g.roundRect(4, 5.5, 16, 14.5, 2.5); g.stroke(); P([[4, 10], [20, 10]]); P([[8.5, 3.5], [8.5, 7]]); P([[15.5, 3.5], [15.5, 7]]); break;
+    case 'camera': g.beginPath(); g.roundRect(3, 7, 18, 13, 3); g.stroke(); O(12, 13.5, 3.6); P([[9, 7], [10.2, 4.5], [13.8, 4.5], [15, 7]]); break;
+  }
+  g.restore();
+}
+function fillNone() {}
+
+// ================================================================= TIMES ==
+// Every tap is placed on the word that asks for it.
+const T = {};
+const at = (id, k) => Ln(id).a + (Ln(id).b - Ln(id).a) * k;   // k = share of the way through a line
+T.create = Ln('o2').b - 0.55;
+T.wiz = T.create + 0.4;
+T.tapCricket = at('s2', 0.22); T.cont0 = Ln('s2').b + 0.25; T.s1 = T.cont0 + 0.2;
+T.tapPrivate = at('t2', 0.66); T.tapPublic = at('t3', 0.12); T.tapCasual = at('t3', 0.45); T.cont1 = Ln('t4').b + 0.2; T.s2 = T.cont1 + 0.2;
+T.tapT20 = at('r2', 0.24); T.tapT10 = at('r2', 0.36); T.tapGully = at('r2', 0.58); T.tapTennis = at('r3', 0.33); T.tapCement = at('r3', 0.8);
+T.minus = [at('r4', 0.45), at('r4', 0.62), at('r4', 0.8)];
+T.allow = at('r5', 0.14); T.located = T.allow + 1.1; T.field = at('r6', 0.12); T.cont2 = Ln('r6').b + 0.2; T.s3 = T.cont2 + 0.2;
+T.nameA = Ln('m2').a + 0.15; T.nameB = Ln('m2').b + 0.5; T.search1 = at('m3', 0.1); T.add1 = at('m3', 0.42); T.search2 = at('m3', 0.55); T.add2 = at('m3', 0.86);
+T.guest = at('m4', 0.3); T.guestAdd = at('m4', 0.86); T.capC = at('m5', 0.12); T.capVC = at('m5', 0.5); T.cont3 = Ln('m5').b + 0.2; T.s4 = T.cont3 + 0.2;
+T.ringPlay = at('v2', 0.55); T.ringSched = at('v2', 0.8); T.createM = Ln('v3').b - 0.1; T.toss = T.createM + 0.45;
+T.coin = at('x1', 0.72); T.coinDone = T.coin + 1.3; T.bat = at('x2', 0.82); T.openers = Ln('x2').b + 0.3; T.lineup = T.openers + 0.3;
+T.striker = at('x3', 0.18); T.nonStriker = at('x3', 0.36); T.bowler = at('x3', 0.6); T.start = Ln('x3').b - 0.2; T.count = T.start + 0.25; T.live = T.count + 1.7;
+
+// [time, rect id] - a tap at that moment. Rect positions come from a dry pass (see collect()).
+const TAPS = [
+  [T.create, 'create'], [T.tapCricket, 'sport0'], [T.cont0, 'footer'],
+  [T.tapPrivate, 'vis1'], [T.tapPublic, 'vis0'], [T.tapCasual, 'type0'], [T.cont1, 'footer'],
+  [T.tapT20, 'preset0'], [T.tapT10, 'preset1'], [T.tapGully, 'preset2'], [T.tapTennis, 'ball0'], [T.tapCement, 'ground2'],
+  [T.minus[0], 'minus'], [T.minus[1], 'minus'], [T.minus[2], 'minus'], [T.allow, 'allow'], [T.field, 'place'], [T.cont2, 'footer'],
+  [T.nameA, 'nameA'], [T.nameB, 'nameB'], [T.search1, 'searchA'], [T.add1, 'res0'], [T.search2, 'searchA'], [T.add2, 'res0'],
+  [T.guest, 'addGuest'], [T.guestAdd, 'guestPlus'], [T.capC, 'c0'], [T.capVC, 'vc1'], [T.cont3, 'footer'],
+  [T.createM, 'footer'], [T.coin, 'coin'], [T.bat, 'bat'], [T.openers, 'tossBtn'],
+  [T.striker, 'pick0'], [T.nonStriker, 'pick1'], [T.bowler, 'pick2'], [T.start, 'startBtn'],
+].map(([t, id]) => ({ t, id }));
+// [from, to, rect id] - a soft ring that points at something without pressing it
+const RINGS = [
+  [at('t4', 0.05), at('t4', 0.6), 'type2'], [at('r2', 0.78), Ln('r2').b + 0.2, 'preset3'],
+  [Ln('r5').a + 3.2, Ln('r5').b, 'located'], [at('m3', 0.72), Ln('m3').b, 'xpNote'], [at('m4', 0.95), Ln('m4').b + 0.4, 'guestNote'],
+  [T.ringPlay - 0.4, T.ringPlay + 0.9, 'when0'], [T.ringSched - 0.2, T.ringSched + 1.1, 'when1'], [Ln('v1').a + 0.6, Ln('v1').b + 1.2, 'summary'],
+].map(([a, b, id]) => ({ a, b, id }));
+window.TAPS = TAPS.map(x => x.t);
+
+// ============================================================ PHONE SCREEN ==
+const SW = 412, SH = 892, K = 2.6;                 // dp size, pixels per dp in the offscreen screen
+const scr = document.createElement('canvas'); scr.width = SW * K; scr.height = SH * K;
+const sg = scr.getContext('2d');
+let R = {};                                        // rects registered this frame (screen dp)
+const reg = (id, x, y, w, h) => { R[id] = { x, y, w, h }; };
+
+function statusBar(dark = false) {
+  const col = dark ? '#fff' : C.t1;
+  txt('9:41', 22, 21, 13, 700, col);
+  g.fillStyle = col; for (let i = 0; i < 4; i++) g.fillRect(SW - 76 + i * 5, 16 - i * 2.5, 3, 4 + i * 2.5);
+  strokeRR(SW - 48, 9, 24, 12, 3.5, col, 1.2); g.fillStyle = col; g.fillRect(SW - 45.5, 11.5, 15, 7); g.fillRect(SW - 23, 13, 2, 4);
+}
+
+// ---- ActionBoard tab (MainScreen.kt header: Search players · Join · + Create; CrexTabsSection) --
+function scrBoard(t) {
+  fillRR(0, 0, SW, SH, 0, C.bg); g.fillStyle = C.surf; g.fillRect(0, 0, SW, 150);
+  statusBar();
+  txt('ActionBoard', 16, 62, 22, 800, C.t1);
+  txt('Cricket', SW - 16, 62, 13, 700, C.blue, 'right');
+  // header row
+  const y = 80; fillRR(16, y, 196, 38, 19, C.chip); icon('search', 28, y + 10.5, 17, C.t2); txt('Search players', 52, y + 24, 13.5, 500, C.t2);
+  strokeRR(220, y, 72, 38, 19, C.stroke, 1.2); icon('join', 232, y + 11, 16, C.t1); txt('Join', 254, y + 24, 13.5, 700, C.t1);
+  const pressed = p(t, T.create - 0.05, T.create + 0.12) * (1 - p(t, T.create + 0.12, T.create + 0.3));
+  g.save(); g.translate(348, y + 19); g.scale(1 - pressed * 0.06, 1 - pressed * 0.06);
+  g.shadowColor = 'rgba(37,99,235,.35)'; g.shadowBlur = 10 - pressed * 6; g.shadowOffsetY = 3;
+  fillRR(-50, -19, 100, 38, 19, C.blue); g.shadowColor = 'transparent';
+  icon('plus', -34, -8, 16, '#fff', 2.2); txt('Create', -14, 5, 13.5, 700, '#fff'); g.restore();
+  reg('create', 298, y, 100, 38);
+  // tabs
+  const tabs = ['Live', 'Finished', 'Scheduled', 'District', 'State']; let x = 16;
+  tabs.forEach((s, i) => { const w = tw(s, 13.5, 700) + 26; if (i === 0) fillRR(x, 128, w, 32, 16, C.t1); else strokeRR(x, 128, w, 32, 16, C.stroke, 1);
+    txt(s, x + 13, 149, 13.5, 700, i === 0 ? '#fff' : C.t2); x += w + 8; });
+  // two match cards (example data)
+  const cards = [['Ramnagar XI', '86/3', '9.2', 'Lakeview CC', 'Yet to bat', 'Cricket · T10 · Ramnagar'],
+                 ['Gandhi Nagar', '142/6', '20', 'Sunrise Boys', '97/4 (14.1)', 'Cricket · T20 · Kadapa']];
+  cards.forEach((cd, i) => {
+    const cy = 180 + i * 168; fillRR(16, cy, SW - 32, 152, 16, C.surf); strokeRR(16, cy, SW - 32, 152, 16, C.stroke);
+    fillRR(32, cy + 16, 46, 20, 6, '#FEE2E2'); circ(41, cy + 26, 3, C.red); txt('LIVE', 48, cy + 30.5, 10.5, 800, C.red, 'left', .5);
+    txt(cd[5], 88, cy + 31, 12, 600, C.t2);
+    [[cd[0], cd[1] + (cd[2] ? `  (${cd[2]})` : ''), true], [cd[3], cd[4], false]].forEach(([n, s, bat], j) => {
+      const ry = cy + 64 + j * 40; circ(46, ry, 14, j ? '#E0E7FF' : '#DBEAFE'); txt(n.split(' ').map(w => w[0]).join('').slice(0, 2), 46, ry + 4.5, 11, 800, C.blue, 'center');
+      txt(n, 70, ry + 5, 15, bat ? 700 : 600, C.t1); txt(s, SW - 32, ry + 5, 15, bat ? 800 : 600, bat ? C.t1 : C.t2, 'right');
+    });
+  });
+  // bottom nav
+  g.fillStyle = C.surf; g.fillRect(0, SH - 70, SW, 70); line(0, SH - 70, SW, SH - 70, C.stroke, 1);
+  ['Home', 'GameHub', 'ActionBoard', 'Events', 'Others'].forEach((s, i) => {
+    const x = 41 + i * 82.5, on = i === 2; circ(x, SH - 46, 9, null, on ? C.blue : C.t3, 1.8);
+    txt(s, x, SH - 20, 11, on ? 800 : 600, on ? C.blue : C.t3, 'center');
+  });
+}
+
+// ---- Wizard chrome --------------------------------------------------------
+const TOP = 104, FOOT = 92;          // top bar bottom; footer height (above the gesture bar)
+function wizTop(step) {
+  g.fillStyle = C.surf; g.fillRect(0, 0, SW, TOP); statusBar();
+  circ(34, 52, 18, C.chip); icon('back', 25, 43, 18, C.t1);
+  txt('Create Match', 64, 48, 17, 700, C.t1); txt(`Cricket · Step ${step + 1} of 5`, 64, 66, 12, 500, C.t3);
+  circ(SW - 34, 52, 18, C.chip); icon('close', SW - 43, 43, 18, C.t1);
+  const w = (SW - 32 - 24) / 5;
+  for (let i = 0; i < 5; i++) fillRR(16 + i * (w + 6), 86, w, 4, 2, i <= step ? C.blue : C.stroke);
+}
+function wizFooter(label, ready, missing, t) {
+  const h = FOOT + (missing ? 23 : 0), y = SH - 18 - h;
+  g.fillStyle = C.surf; g.fillRect(0, y, SW, h + 18); line(0, y, SW, y, C.stroke, 1);
+  if (missing) txt(`Add ${missing} to continue`, SW / 2, y + 26, 13, 500, C.t2, 'center');
+  const by = y + (missing ? 39 : 16);
+  const press = pressAt(t, R.__footerTaps);
+  g.save(); g.translate(SW / 2, by + 26); g.scale(1 - press * 0.03, 1 - press * 0.03);
+  fillRR(-(SW - 32) / 2, -26, SW - 32, 52, 14, ready ? C.blue : 'rgba(37,99,235,.35)');
+  txt(label, 0, 6, 16, 700, ready ? '#fff' : 'rgba(255,255,255,.75)', 'center'); g.restore();
+  reg('footer', 16, by, SW - 32, 52);
+  g.fillStyle = C.surf; g.fillRect(0, SH - 18, SW, 18); fillRR(SW / 2 - 60, SH - 10, 120, 4, 2, '#CBD5E1');
+}
+// press depth for a control tapped at any of the given times
+function pressAt(t, times) { let m = 0; for (const x of times || []) m = Math.max(m, p(t, x - 0.06, x + 0.08) * (1 - p(t, x + 0.08, x + 0.3))); return m; }
+const tapsOf = id => TAPS.filter(x => x.id === id).map(x => x.t);
+function scaffold(title, sub, y) {
+  txt(title, 16, y + 24, 20, 700, C.t1);
+  const n = wrap(sub, 16, y + 50, SW - 32, 14, 500, C.t2, 20);
+  return y + 50 + (n - 1) * 20 + 22;
+}
+function selectDot(x, y, on) { if (on) { circ(x, y, 11, C.blue); icon('check', x - 7, y - 7, 14, '#fff', 2.4); } else circ(x, y, 10.2, null, C.t3, 1.5); }
+function optionCard(x, y, w, h, on, press = 0) {
+  g.save(); g.translate(x + w / 2, y + h / 2); g.scale(1 - press * .025, 1 - press * .025); g.translate(-x - w / 2, -y - h / 2);
+  fillRR(x, y, w, h, 16, on ? C.tint : C.surf); strokeRR(x, y, w, h, 16, on ? C.blue : C.stroke, on ? 1.5 : 1);
+}
+function fieldLabel(s, y) { txt(s, 16, y, 14, 600, C.t1); }
+function textField(x, y, w, value, placeholder, focus, caret) {
+  fillRR(x, y, w, 52, 12, C.surf); strokeRR(x, y, w, 52, 12, focus ? C.blue : C.stroke, focus ? 1.6 : 1);
+  if (value) txt(value, x + 16, y + 31, 15, 500, C.t1); else txt(placeholder, x + 16, y + 31, 14, 500, C.t3);
+  if (focus && caret && Math.floor(caret * 2.2) % 2 === 0) { const cx = x + 16 + (value ? tw(value, 15, 500) : 0) + 1.5; line(cx, y + 16, cx, y + 36, C.blue, 1.6); }
+}
+function impactNote(x, y, w, title, body) {
+  const ls = wrapLines(body, w - 28, 13, 500), h = 46 + ls.length * 18;
+  fillRR(x, y, w, h, 14, C.tint); txt(title, x + 14, y + 26, 14, 700, C.blue);
+  ls.forEach((l, i) => txt(l, x + 14, y + 48 + i * 18, 13, 500, C.t2)); return h;
+}
+
+// ---- Step 1 · Sport -------------------------------------------------------
+const SPORTS = [['Cricket', 'cricket', 'T20 · T10 · Gully'], ['Football', 'football', '5-a-side · 7-a-side · 11-a-side'], ['Badminton', 'badminton', 'Singles · Doubles · One game'],
+  ['Volleyball', 'volleyball', 'Indoor 6s · Beach · Quick'], ['Basketball', 'basketball', 'Full court 5s · 3x3 half court · Quick run'], ['Kabaddi', 'kabaddi', 'Standard 7s · Short · Small side'],
+  ['Tennis', 'tennis', 'Singles · Doubles · Short set'], ['Table Tennis', 'tt', 'Singles · Doubles · Quick']];
+function step0(t, y0) {
+  let y = scaffold('What are you playing?', 'Everything after this — the format, the sides, the scorer — follows from this.', y0);
+  SPORTS.forEach(([n, ic, sub], i) => {
+    const on = i === 0, h = 72;
+    optionCard(16, y, SW - 32, h, on, i === 0 ? pressAt(t, [T.tapCricket]) : 0);
+    fillRR(30, y + 14, 44, 44, 12, on ? 'rgba(37,99,235,.12)' : C.bg); icon(ic, 41, y + 25, 22, on ? C.blue : C.t2);
+    txt(n, 88, y + 32, 16, 700, C.t1); g.save(); rr(88, y + 38, SW - 160, 24, 0); g.clip(); txt(sub, 88, y + 54, 13, 500, C.t2); g.restore();
+    selectDot(SW - 41, y + 36, on); g.restore(); reg('sport' + i, 16, y, SW - 32, h); y += h + 12;
+  });
+}
+
+// ---- Step 2 · Type --------------------------------------------------------
+function step1(t, y0) {
+  const priv = t >= T.tapPrivate && t < T.tapPublic;
+  let y = scaffold('What kind of match?', priv ? 'Private games are just a scoreboard for your group — no XP, no ranking.'
+    : "This sets how much it's worth. Tournament games rank higher than gully games.", y0);
+  // Public / Private segmented control
+  fillRR(16, y, SW - 32, 64, 14, C.surf); strokeRR(16, y, SW - 32, 64, 14, C.stroke);
+  const half = (SW - 32 - 12) / 2;
+  [['Public', 'Ranked · XP'], ['Private', 'Scoreboard']].forEach(([a, b], i) => {
+    const on = (i === 1) === priv, x = 20 + i * (half + 4);
+    if (on) fillRR(x, y + 4, half, 56, 11, C.blue);
+    txt(a, x + half / 2, y + 28, 15, 700, on ? '#fff' : C.t1, 'center'); txt(b, x + half / 2, y + 47, 12, 500, on ? 'rgba(255,255,255,.85)' : C.t3, 'center');
+    reg('vis' + i, x, y + 4, half, 56);
+  });
+  y += 84;
+  if (priv) {
+    impactNote(16, y, SW - 32, 'No XP · no ranking', "A private match won't appear in any feed or leaderboard. You'll get a share code so your group can follow the score — that's the only way in.");
+    return;
+  }
+  const casualOn = true;
+  const types = [['Casual / Gully', 'Friendly, self-scored', 'cricket', 'xp', 25], ['Local League', 'Recurring club games', 'group', 'locked'], ['Tournament', 'Banner, format, dates & organiser', 'trophy', 'setup']];
+  types.forEach(([n, sub, ic, kind, xp], i) => {
+    const on = i === 0 && casualOn, lock = kind === 'locked', h = 68;
+    optionCard(16, y, SW - 32, h, on, i === 0 ? pressAt(t, [T.tapCasual]) : 0);
+    g.globalAlpha = lock ? .55 : 1; fillRR(30, y + 14, 40, 40, 11, on ? 'rgba(37,99,235,.12)' : C.bg); icon(ic, 40, y + 24, 20, on ? C.blue : C.t2);
+    txt(n, 84, y + 31, 16, 700, C.t1); txt(sub, 84, y + 50, 13, 500, C.t2); g.globalAlpha = 1;
+    if (kind === 'xp') { fillRR(SW - 136, y + 21, 62, 26, 8, C.gtint); txt('+25 XP', SW - 105, y + 39, 13, 700, C.green, 'center'); selectDot(SW - 49, y + 34, on); }
+    if (kind === 'locked') { fillRR(SW - 140, y + 21, 110, 26, 8, C.bg); strokeRR(SW - 140, y + 21, 110, 26, 8, C.stroke); txt('Contact Haraan', SW - 85, y + 38.5, 12, 700, C.t2, 'center'); }
+    if (kind === 'setup') { fillRR(SW - 104, y + 21, 72, 26, 8, C.tint); txt('Set up', SW - 94, y + 38.5, 12, 700, C.blue); icon('chev', SW - 52, y + 26, 16, C.blue, 2); }
+    g.restore(); reg('type' + i, 16, y, SW - 32, h); y += h + 12;
+  });
+  impactNote(16, y + 8, SW - 32, '+25 XP ceiling', 'Actual XP unlocks after the result is verified (both captains confirm). Until then it settles at Low trust.');
+}
+
+// ---- Step 3 · Rules -------------------------------------------------------
+const PRESETS = [['T20', '20 overs'], ['T10', '10 overs'], ['Gully', '6 overs'], ['Custom', 'Set it yourself']];
+const BALLS = ['Tennis', 'Tape Ball', 'Rubber', 'Cork', 'Synthetic', 'Leather', 'Season'];
+const GROUNDS = [['Natural turf', 'Grass square'], ['Matting', 'Coir over a hard base'], ['Cement', 'Concrete strip'], ['Astro turf', 'Synthetic carpet'], ['Mud', 'Bare rolled earth'], ['Box / indoor', 'Netted arena']];
+const rulesState = t => ({
+  preset: t >= T.tapGully ? 2 : t >= T.tapT10 ? 1 : 0,
+  ground: t >= T.tapCement ? 2 : 0,
+  players: 11 - T.minus.filter(x => t >= x).length,
+  loc: t >= T.located ? 2 : t >= T.allow ? 1 : 0,
+  place: t >= T.located ? 'Ramnagar' + typed(' School Ground', T.field + 0.3, T.field + 1.9, t) : '',
+});
+function step2(t, y0) {
+  const st = rulesState(t);
+  let y = scaffold('Format & rules', 'How long, what ball, how many a side.', y0);
+  fieldLabel('Match format', y + 4); y += 18;
+  const cw = (SW - 32 - 10) / 2;
+  PRESETS.forEach(([a, b], i) => {
+    const x = 16 + (i % 2) * (cw + 10), yy = y + Math.floor(i / 2) * 76, on = i === st.preset;
+    optionCard(x, yy, cw, 66, on, pressAt(t, tapsOf('preset' + i)));
+    txt(a, x + 14, yy + 29, 15, 700, on ? C.blue : C.t1); txt(b, x + 14, yy + 48, 12, 500, on ? 'rgba(37,99,235,.75)' : C.t3); g.restore();
+    reg('preset' + i, x, yy, cw, 66);
+  });
+  y += 152 + 16;
+  fieldLabel('Ball type', y + 4); y += 18;
+  let x = 16, yy = y;
+  BALLS.forEach((b, i) => {
+    const w = tw(b, 13.5, 600) + 28; if (x + w > SW - 16) { x = 16; yy += 44; }
+    const on = i === 0, pr = i === 0 ? pressAt(t, [T.tapTennis]) : 0;
+    g.save(); g.translate(x + w / 2, yy + 17); g.scale(1 - pr * .05, 1 - pr * .05); g.translate(-x - w / 2, -yy - 17);
+    fillRR(x, yy, w, 34, 17, on ? C.blue : C.surf); if (!on) strokeRR(x, yy, w, 34, 17, C.stroke);
+    txt(b, x + w / 2, yy + 22, 13.5, 600, on ? '#fff' : C.t1, 'center'); g.restore(); reg('ball' + i, x, yy, w, 34); x += w + 8;
+  });
+  y = yy + 34 + 20;
+  fieldLabel('Ground', y + 4); y += 18;
+  GROUNDS.forEach(([a, b], i) => {
+    const gx = 16 + (i % 2) * (cw + 10), gy = y + Math.floor(i / 2) * 64, on = i === st.ground;
+    optionCard(gx, gy, cw, 56, on, i === 2 ? pressAt(t, [T.tapCement]) : 0);
+    txt(a, gx + 14, gy + 25, 14, 700, on ? C.blue : C.t1); txt(b, gx + 14, gy + 43, 11.5, 500, on ? 'rgba(37,99,235,.75)' : C.t3); g.restore();
+    reg('ground' + i, gx, gy, cw, 56);
+  });
+  y += 3 * 64 + 12;
+  fieldLabel('Players per side', y + 4); y += 18;
+  fillRR(16, y, SW - 32, 56, 14, C.surf); strokeRR(16, y, SW - 32, 56, 14, C.stroke);
+  const pm = pressAt(t, T.minus);
+  circ(52, y + 28, 18 - pm * 1.5, C.chip); txt('−', 52, y + 35, 20, 700, C.t2, 'center'); reg('minus', 34, y + 10, 36, 36);
+  txt(String(st.players), SW / 2, y + 35, 20, 800, C.t1, 'center');
+  circ(SW - 52, y + 28, 18, C.blue); txt('+', SW - 52, y + 35, 19, 700, '#fff', 'center');
+  y += 56 + 20;
+  fieldLabel('Match location *', y + 4); y += 18;
+  if (st.loc < 2) {
+    fillRR(16, y, SW - 32, 152, 12, '#F8FAFC'); strokeRR(16, y, SW - 32, 152, 12, C.stroke);
+    txt('Allow location to create this match', 30, y + 30, 14, 600, C.t1);
+    wrap('We stamp where the match is played so players nearby can find it. Shown only as the area name — never your exact address.', 30, y + 52, SW - 60, 12, 500, C.t3, 16);
+    const pr = pressAt(t, [T.allow]);
+    fillRR(30, y + 100, SW - 60, 40, 10, C.blue); icon('pin', 30 + (SW - 60) / 2 - 70, y + 111, 18, '#fff', 2);
+    txt(st.loc === 1 ? 'Getting location…' : 'Allow location', 30 + (SW - 60) / 2 + 12, y + 125, 14, 700, '#fff', 'center');
+    if (pr) fillRR(30, y + 100, SW - 60, 40, 10, `rgba(255,255,255,${pr * .25})`);
+    reg('allow', 30, y + 100, SW - 60, 40); y += 152;
+  } else {
+    const k = E.out(p(t, T.located, T.located + .35));
+    fillRR(16, y, SW - 32, 96, 12, '#F0FDF4'); strokeRR(16, y, SW - 32, 96, 12, '#BBF7D0');
+    g.globalAlpha = k; icon('check', 30, y + 16, 18, C.green, 2.4);
+    txt('Location captured', 56, y + 30, 14, 600, '#15803D'); txt('Ramnagar, Kadapa', 56, y + 48, 12, 500, C.t3);
+    txt('Update location', 30, y + 80, 13, 600, C.blue); g.globalAlpha = 1;
+    reg('located', 16, y, SW - 32, 96); y += 96;
+  }
+  y += 16;
+  fieldLabel('Ground or village name *', y + 4); y += 18;
+  const focus = t >= T.field && t < T.cont2;
+  textField(16, y, SW - 32, st.place, 'Ground, village or area', focus, focus ? t : 0); reg('place', 16, y, SW - 32, 52);
+  y += 58; wrap("Correct this if the detected name isn't what locals call it.", 16, y + 12, SW - 32, 12, 500, C.t3, 16);
+  y += 40;
+  fillRR(16, y, SW - 32, 76, 14, C.surf); strokeRR(16, y, SW - 32, 76, 14, C.stroke);
+  txt('Played on a Haraan turf', 30, y + 30, 15, 600, C.t1); wrap('Booked turfs auto-verify the result → highest trust, full XP.', 30, y + 50, SW - 120, 12.5, 500, C.t2, 17);
+  fillRR(SW - 82, y + 24, 48, 28, 14, '#E2E8F0'); circ(SW - 68, y + 38, 11, '#fff');
+  return y + 76 + 24;
+}
+// Scroll positions for the long Rules step, keyed to the voice
+function rulesScroll(t) {
+  return keyed(t, [[0, 0], [at('r3', 0.55), 300], [at('r4', 0.2), 560], [Ln('r5').a + 0.2, 830], [T.field - 0.3, 1000]]);
+}
+function keyed(t, keys, dur = 0.7) {
+  let v = keys[0][1];
+  for (let i = 1; i < keys.length; i++) v = lerp(v, keys[i][1], E.inOut(p(t, keys[i][0] - dur, keys[i][0])));
+  return v;
+}
+
+// ---- Step 4 · Teams -------------------------------------------------------
+const PLAYERS = [{ n: 'Ravi Teja', u: 'ravi_teja' }, { n: 'Kiran Rao', u: 'kiranrao07' }];
+const RESULTS1 = [{ n: 'Ravi Teja', u: 'ravi_teja' }, { n: 'Ravi Kumar', u: 'ravikumar.k' }];
+const RESULTS2 = [{ n: 'Kiran Rao', u: 'kiranrao07' }];
+function teamsState(t) {
+  const squad = [];
+  if (t >= T.add1) squad.push({ ...PLAYERS[0] });
+  if (t >= T.add2) squad.push({ ...PLAYERS[1] });
+  if (t >= T.guestAdd) squad.push({ n: 'Suresh', guest: true });
+  if (squad[0]) squad[0].c = t >= T.capC;
+  if (squad[1]) squad[1].vc = t >= T.capVC;
+  let q = '', res = null, focus = null;
+  if (t >= T.search1 && t < T.add1) { q = typed('ravi', T.search1 + .25, T.search1 + 1.0, t); res = q.length >= 3 ? RESULTS1 : null; focus = 'search'; }
+  if (t >= T.search2 && t < T.add2) { q = typed('kiran', T.search2 + .25, T.search2 + 1.0, t); res = q.length >= 3 ? RESULTS2 : null; focus = 'search'; }
+  if (t >= T.nameA && t < T.nameB) focus = 'A';
+  if (t >= T.nameB && t < T.search1) focus = 'B';
+  return {
+    squad, q, res, focus,
+    nameA: typed('Ramnagar Royals', T.nameA + .3, T.nameA + 1.5, t),
+    nameB: typed('Gully Strikers', T.nameB + .3, T.nameB + 1.4, t),
+    guestOpen: t >= T.guest && t < T.guestAdd + 0.1, guestName: typed('Suresh', T.guest + .35, T.guest + 1.1, t),
+  };
+}
+function emblems(x, y, sel) {
+  const cols = ['#2563EB', '#DC2626', '#16A34A', '#D97706', '#7C3AED'];
+  const shield = (cx, cy, c, r) => { circ(cx, cy, r, c + '22'); const q = r / 15; g.beginPath(); g.moveTo(cx - 7 * q, cy - 8 * q); g.lineTo(cx + 7 * q, cy - 8 * q); g.lineTo(cx + 7 * q, cy + q); g.quadraticCurveTo(cx + 6 * q, cy + 7 * q, cx, cy + 10 * q); g.quadraticCurveTo(cx - 6 * q, cy + 7 * q, cx - 7 * q, cy + q); g.closePath(); g.fillStyle = c; g.fill(); };
+  shield(x + 26, y + 26, cols[sel], 26);
+  txt('Team icon', x + 64, y + 22, 13, 600, C.t1); txt('Pick a default or upload your own', x + 64, y + 39, 12, 500, C.t3);
+  y += 20;
+  cols.forEach((c, i) => { const cx = x + 8 + 14 + i * 40, cy = y + 60; circ(cx, cy, 15, c + '22'); g.beginPath(); g.moveTo(cx - 7, cy - 8); g.lineTo(cx + 7, cy - 8); g.lineTo(cx + 7, cy + 1); g.quadraticCurveTo(cx + 6, cy + 7, cx, cy + 10); g.quadraticCurveTo(cx - 6, cy + 7, cx - 7, cy + 1); g.closePath(); g.fillStyle = c; g.fill();
+    if (i === sel) circ(cx, cy, 18.5, null, C.t1, 2); });
+  circ(x + 22 + 5 * 40, y + 60, 15, C.chip); icon('camera', x + 22 + 5 * 40 - 9, y + 51, 18, C.t2);
+  return 86 + 20;
+}
+function teamBlock(t, y, side, st) {
+  const x = 16, w = SW - 32, A = side === 'A';
+  const squad = A ? st.squad : [];
+  const top = y; let yy = y + 16;
+  // measure later; draw the card background first with a provisional height, redrawn at end
+  const body = () => {
+    txt(A ? 'Team A' : 'Team B', x + 16, yy + 12, 12, 700, C.t3); yy += 22;
+    textField(x + 16, yy, w - 32, A ? st.nameA : st.nameB, 'Team name', st.focus === side, t); reg('name' + side, x + 16, yy, w - 32, 52); yy += 64;
+    yy += emblems(x + 16, yy, A ? 0 : 2);
+    const qv = A ? st.q : '';
+    textField(x + 16, yy, w - 32, qv, `Search @username or name (${squad.length}/8)`, A && st.focus === 'search', t); if (A) reg('searchA', x + 16, yy, w - 32, 52);
+    icon('search', w - 22, yy + 17, 18, C.t3); yy += 58;
+    if (A && st.res) {
+      st.res.forEach((r, i) => { fillRR(x + 16, yy, w - 32, 52, 10, i === 0 ? C.tint : C.surf); strokeRR(x + 16, yy, w - 32, 52, 10, C.stroke);
+        circ(x + 40, yy + 26, 14, '#DBEAFE'); txt(r.n.split(' ').map(s => s[0]).join(''), x + 40, yy + 30.5, 11, 800, C.blue, 'center');
+        txt(r.n, x + 64, yy + 23, 14, 600, C.t1); txt('@' + r.u, x + 64, yy + 40, 12, 500, C.t3);
+        fillRR(w - 46, yy + 15, 44, 22, 11, C.blue); txt('Add', w - 24, yy + 30, 11.5, 700, '#fff', 'center');
+        reg('res' + i, x + 16, yy, w - 32, 52); yy += 58; });
+    }
+    if (A) {
+      txt('+ Add guest', x + 16, yy + 18, 13, 700, C.blue); reg('addGuest', x + 12, yy, 110, 26); yy += 30;
+      if (st.guestOpen) {
+        textField(x + 16, yy, w - 88, st.guestName, 'Guest name (no account)', true, t);
+        fillRR(w - 56, yy + 4, 44, 44, 12, C.blue); icon('plus', w - 44, yy + 16, 20, '#fff', 2.2); reg('guestPlus', w - 56, yy + 4, 44, 44); yy += 58;
+      }
+      txt("Guests don't earn XP — they just fill the side.", x + 16, yy + 8, 11, 500, C.t3); reg('guestNote', x + 12, yy - 6, 260, 22); yy += 20;
+      squad.forEach((pl, i) => {
+        const k = E.out(p(t, i === 0 ? T.add1 : i === 1 ? T.add2 : T.guestAdd, (i === 0 ? T.add1 : i === 1 ? T.add2 : T.guestAdd) + .3));
+        g.globalAlpha = k; const ry = yy + 8;
+        txt(String(i + 1), x + 16, ry + 26, 13, 500, C.t3);
+        circ(x + 54, ry + 21, 15, pl.guest ? C.chip : '#DBEAFE'); txt(pl.n.split(' ').map(s => s[0]).join(''), x + 54, ry + 25.5, 11, 800, pl.guest ? C.t2 : C.blue, 'center');
+        txt(pl.n, x + 78, ry + 18, 14, 500, C.t1);
+        if (pl.guest) { fillRR(x + 82 + tw(pl.n, 14, 500), ry + 6, 40, 15, 4, C.chip); txt('GUEST', x + 102 + tw(pl.n, 14, 500), ry + 17, 8, 700, C.t2, 'center', .5); }
+        txt(pl.c ? 'Captain' : pl.vc ? 'Vice-captain' : pl.guest ? 'Guest player' : '@' + pl.u, x + 78, ry + 35, 12, 500, pl.c ? C.blue : pl.vc ? C.green : C.t3);
+        if (!pl.guest) {
+          const cX = w - 86, vX = w - 50;
+          const pc = pressAt(t, i === 0 ? [T.capC] : []), pv = pressAt(t, i === 1 ? [T.capVC] : []);
+          fillRR(cX, ry + 9, 28, 24, 8, pl.c ? C.blue : C.surf); if (!pl.c) strokeRR(cX, ry + 9, 28, 24, 8, C.stroke); txt('C', cX + 14, ry + 26, 12 - pc, 800, pl.c ? '#fff' : C.t2, 'center');
+          fillRR(vX, ry + 9, 32, 24, 8, pl.vc ? C.green : C.surf); if (!pl.vc) strokeRR(vX, ry + 9, 32, 24, 8, C.stroke); txt('VC', vX + 16, ry + 26, 12 - pv, 800, pl.vc ? '#fff' : C.t2, 'center');
+          reg('c' + i, cX, ry + 9, 28, 24); reg('vc' + i, vX, ry + 9, 32, 24);
+        }
+        icon('close', w - 6, ry + 13, 16, C.t3); g.globalAlpha = 1; yy += 52;
+      });
+    }
+    yy += 6;
+  };
+  // draw body offscreen-measure trick: draw once to get height, then card under it
+  g.save(); g.globalAlpha = 0; const save = { ...R }; body(); g.restore(); const h = yy - top; yy = top + 16; R = save;
+  fillRR(x, top, w, h, 16, C.surf); strokeRR(x, top, w, h, 16, C.stroke);
+  body();
+  return top + h;
+}
+function step3(t, y0) {
+  const st = teamsState(t);
+  let y = scaffold('Teams & squads', 'Name both sides. Search players by @username or name.', y0);
+  y = teamBlock(t, y, 'A', st) + 20;
+  y = teamBlock(t, y, 'B', st) + 16;
+  const h = impactNote(16, y, SW - 32, 'Registered players earn XP', 'Search a teammate by their @username. A match only counts for Ranked XP with enough distinct registered players on each side.');
+  reg('xpNote', 16, y, SW - 32, h);
+  return y + h + 20;
+}
+function teamsScroll(t) {
+  return keyed(t, [[0, 0], [T.nameA - 0.05, 60], [T.nameB - 0.05, 360], [T.search1 - 0.05, 110], [at('m3', 0.7), 270], [T.guest - 0.2, 170], [T.capC - 0.1, 250], [T.cont3 + 0.3, 250]]);
+}
+
+// ---- Step 5 · Review ------------------------------------------------------
+function step4(t, y0) {
+  let y = scaffold('Review & create', 'One last look before it goes live.', y0);
+  const rows = [['Mode', 'Public'], ['Sport', 'Cricket'], ['Type', 'Casual / Gully'], ['Format', '6 overs · Tennis ball'], ['Ground', 'Cement'], ['Per side', '8 players'], ['Venue', 'Ramnagar School Ground'], ['Squads', '3 + 0 added']];
+  const h = 70 + rows.length * 30;
+  fillRR(16, y, SW - 32, h, 16, C.surf); strokeRR(16, y, SW - 32, h, 16, C.stroke); reg('summary', 16, y, SW - 32, h);
+  txt('Ramnagar Royals  vs  Gully Strikers', 32, y + 36, 16.5, 800, C.t1);
+  line(32, y + 54, SW - 32, y + 54, C.stroke, 1);
+  rows.forEach(([a, b], i) => { txt(a, 32, y + 80 + i * 30, 14, 500, C.t3); txt(b, 128, y + 80 + i * 30, 14, 500, C.t1); });
+  y += h + 22;
+  txt('When', 16, y + 16, 15, 700, C.t1); y += 30;
+  const half = (SW - 32 - 10) / 2;
+  [['Play now', 'play'], ['Schedule', 'cal']].forEach(([a, ic], i) => {
+    const on = i === 0, x = 16 + i * (half + 10);
+    fillRR(x, y, half, 48, 12, on ? C.tint : C.surf); strokeRR(x, y, half, 48, 12, on ? C.blue : C.stroke, on ? 1.5 : 1);
+    icon(ic, x + half / 2 - tw(a, 14.5, 700) / 2 - 16, y + 15, 18, on ? C.blue : C.t2); txt(a, x + half / 2 + 12, y + 29.5, 14.5, 700, on ? C.blue : C.t1, 'center');
+    reg('when' + i, x, y, half, 48);
+  });
+  y += 58; txt('The toss runs right away and the match goes live.', 16, y + 10, 12.5, 500, C.t3); y += 30;
+  fillRR(16, y, SW - 32, 72, 14, C.surf); strokeRR(16, y, SW - 32, 72, 14, C.stroke);
+  txt('Looking for players?', 30, y + 30, 15, 700, C.t1); txt('Let nearby players find your match and ask to join.', 30, y + 50, 12, 500, C.t3);
+  fillRR(SW - 78, y + 22, 44, 26, 13, '#E2E8F0'); circ(SW - 65, y + 35, 10, '#fff'); y += 88;
+  return y + 20 + impactNote(16, y, SW - 32, 'Starts at Low trust · 25 XP ceiling', 'After it\'s Completed both captains confirm the result within 72h to settle Ranked XP — otherwise it expires to Low trust.');
+}
+function reviewScroll(t) { return keyed(t, [[0, 0], [T.ringPlay - 0.5, 200], [T.createM - 0.6, 200]]); }
+
+// ---- Wizard screen --------------------------------------------------------
+const STEPS = [[T.wiz, step0, null], [T.s1, step1, null], [T.s2, step2, rulesScroll], [T.s3, step3, teamsScroll], [T.s4, step4, reviewScroll]];
+const STEP_END = [];
+function stepAt(t) { let i = 0; STEPS.forEach((s, k) => { if (t >= s[0]) i = k; }); return i; }
+function scrWizard(t) {
+  fillRR(0, 0, SW, SH, 0, C.bg);
+  const i = stepAt(t), k = i > 0 ? E.out(p(t, STEPS[i][0], STEPS[i][0] + 0.3)) : 1;
+  const footH = FOOT + (missingAt(t) ? 23 : 0) + 18;
+  g.save(); rr(0, TOP, SW, SH - TOP - footH, 0); g.clip();
+  const drawStep = (j, dx) => { const [, fn, sc] = STEPS[j]; let st = sc ? sc(t) : 0; if (STEP_END[j]) st = Math.min(st, Math.max(0, STEP_END[j] - (SH - footH))); g.save(); g.translate(dx, -st); const end = fn(t, TOP + 4); if (end) STEP_END[j] = Math.max(STEP_END[j] || 0, end); g.restore();
+    // registered rects are in content space: shift them by the scroll
+    for (const id in R) if (!R[id].fixed && R[id].step === undefined) { R[id].y -= st; R[id].x += dx; R[id].step = j; } };
+  if (k < 1) { const before = { ...R }; drawStep(i - 1, -SW * k); R = before; }
+  drawStep(i, SW * (1 - k));
+  g.restore();
+  wizTop(i);
+  R.__footerTaps = tapsOf('footer');
+  wizFooter(i === 4 ? 'Create Match' : 'Continue', !missingAt(t), missingAt(t), t);
+  R.footer.fixed = true;
+}
+function missingAt(t) {
+  const i = stepAt(t);
+  if (i === 2 && t < T.located) return 'your match location';
+  if (i === 3 && !teamsState(t).nameA) return 'a name for Team A';
+  if (i === 3 && !teamsState(t).nameB) return 'a name for Team B';
+  return null;
+}
+
+// ---- Toss (TossScreen.kt, strings toss_*) ---------------------------------
+function tossTop(title) {
+  g.fillStyle = C.surf; g.fillRect(0, 0, SW, 92); statusBar();
+  icon(title === 'Toss' ? 'close' : 'back', 16, 44, 22, C.t1);
+  txt(title, SW / 2, 54, 17, 700, C.t1, 'center'); txt('Ramnagar Royals  vs  Gully Strikers', SW / 2, 72, 12, 500, C.t3, 'center');
+  if (title === 'Toss') icon('help', SW - 40, 44, 22, C.t3);
+  line(0, 92, SW, 92, C.stroke, 1);
+}
+function crest(x, y, r, code, col) { circ(x, y, r, col + '1F'); circ(x, y, r, null, col, 1.6); txt(code, x, y + r * .3, r * .78, 800, col, 'center'); }
+function scrToss(t) {
+  fillRR(0, 0, SW, SH, 0, C.bg); tossTop('Toss');
+  const flipped = t >= T.coinDone, fk = p(t, T.coin, T.coinDone);
+  // coin
+  const cy = 236, lift = Math.sin(fk * Math.PI) * 90, sq = Math.abs(Math.cos(fk * Math.PI * 7)) * (fk > 0 && fk < 1 ? 1 : 0);
+  const sy = fk > 0 && fk < 1 ? Math.max(.08, Math.abs(Math.cos(fk * Math.PI * 7))) : 1;
+  g.save(); g.translate(SW / 2, cy - lift); g.scale(1, sy);
+  const grd = g.createRadialGradient(-20, -24, 6, 0, 0, 62); grd.addColorStop(0, '#FDE68A'); grd.addColorStop(.6, '#F2B636'); grd.addColorStop(1, '#B7791F');
+  circ(0, 0, 60, grd); circ(0, 0, 50, null, 'rgba(120,72,10,.45)', 2);
+  txt(flipped ? 'HEADS' : 'H', 0, flipped ? 6 : 12, flipped ? 17 : 36, 800, '#7A4A0C', 'center', flipped ? 1.5 : 0); g.restore();
+  circ(SW / 2, cy + 74, 46 * (1 - lift / 200), 'rgba(15,23,42,.06)');
+  reg('coin', SW / 2 - 60, cy - 60, 120, 120);
+  txt(flipped ? 'Ramnagar Royals won the toss' : 'Tap the coin to flip', SW / 2, 345, 15, 700, flipped ? C.t1 : C.t2, 'center');
+  if (flipped) txt('Set by the coin — tap a team to change', SW / 2, 366, 12, 500, C.t3, 'center');
+  // who won
+  let y = 398; txt('Who won the toss?', 16, y + 14, 14, 700, C.t1); y += 28;
+  const cw = (SW - 32 - 12) / 2;
+  [['Ramnagar Royals', 'RR', '#2563EB'], ['Gully Strikers', 'GS', '#16A34A']].forEach(([n, c, col], i) => {
+    const on = flipped && i === 0, x = 16 + i * (cw + 12);
+    fillRR(x, y, cw, 112, 16, on ? C.tint : C.surf); strokeRR(x, y, cw, 112, 16, on ? C.blue : C.stroke, on ? 1.6 : 1);
+    crest(x + cw / 2, y + 40, 24, c, col); txt(n, x + cw / 2, y + 90, 14, 700, C.t1, 'center');
+  });
+  y += 132; txt('Winner of the toss elected to?', 16, y + 14, 14, 700, C.t1); y += 28;
+  const choseBat = t >= T.bat;
+  fillRR(16, y, SW - 32, 56, 14, C.surf); strokeRR(16, y, SW - 32, 56, 14, C.stroke);
+  const half = (SW - 32 - 12) / 2;
+  ['Bat', 'Bowl'].forEach((s, i) => { const x = 20 + i * (half + 4), on = choseBat && i === 0; if (on) fillRR(x, y + 4, half, 48, 11, C.blue);
+    txt(s, x + half / 2, y + 34, 15, 700, on ? '#fff' : C.t1, 'center'); reg(i ? 'bowl' : 'bat', x, y + 4, half, 48); });
+  y += 70;
+  if (choseBat) txt('Ramnagar Royals won the toss & chose to bat.', SW / 2, y + 10, 13, 600, C.t2, 'center');
+  // button
+  const ready = flipped && choseBat, by = SH - 18 - 76;
+  g.fillStyle = C.surf; g.fillRect(0, by - 12, SW, 106);
+  fillRR(16, by, SW - 32, 52, 14, ready ? C.blue : 'rgba(37,99,235,.35)');
+  txt(!flipped ? 'Who won the toss?' : !choseBat ? 'Bat or bowl?' : 'Pick opening players', SW / 2, by + 32, 16, 700, '#fff', 'center');
+  reg('tossBtn', 16, by, SW - 32, 52);
+}
+function scrLineup(t) {
+  fillRR(0, 0, SW, SH, 0, C.bg); tossTop('Opening lineup');
+  let y = 112; wrap('Pick who takes the crease and who bowls the first over.', 16, y + 8, SW - 32, 14, 500, C.t2, 20); y += 40;
+  const picks = [['Striker', 'On strike · faces the first ball', 'Ravi Teja', T.striker], ['Non-striker', 'At the other end', 'Kiran Rao', T.nonStriker], ['Opening bowler', 'New ball · opens the attack', 'Bowler', T.bowler]];
+  picks.forEach(([role, status, who, tt], i) => {
+    if (i === 0) { txt('BATTING FIRST · RAMNAGAR ROYALS', 16, y + 14, 11, 800, C.t3, 'left', .8); y += 26; }
+    if (i === 2) { txt('BOWLING FIRST · GULLY STRIKERS', 16, y + 14, 11, 800, C.t3, 'left', .8); y += 26; }
+    const on = t >= tt, pr = pressAt(t, [tt]);
+    g.save(); g.translate(SW / 2, y + 40); g.scale(1 - pr * .02, 1 - pr * .02); g.translate(-SW / 2, -y - 40);
+    fillRR(16, y, SW - 32, 80, 16, on ? C.surf : C.surf); strokeRR(16, y, SW - 32, 80, 16, on ? C.blue : C.stroke, on ? 1.5 : 1);
+    circ(56, y + 40, 22, on ? '#DBEAFE' : C.chip);
+    if (on) txt(who === 'Bowler' ? 'B' : who.split(' ').map(s => s[0]).join(''), 56, y + 45, 13, 800, C.blue, 'center'); else icon('plus', 46, y + 30, 20, C.t3);
+    txt(role, 92, y + 30, 12, 700, C.t3); txt(on ? who : 'Tap to pick', 92, y + 51, 16, 700, on ? C.t1 : C.t3);
+    if (on) txt(status, 92, y + 68, 11.5, 500, C.t2);
+    g.restore(); reg('pick' + i, 16, y, SW - 32, 80); y += 92;
+    if (i === 2 && on) { wrap('No players added — a default name will be used.', 16, y + 6, SW - 32, 12, 500, C.t3, 16); }
+  });
+  const ready = t >= T.bowler, by = SH - 18 - 76;
+  g.fillStyle = C.surf; g.fillRect(0, by - 12, SW, 106);
+  fillRR(16, by, SW - 32, 52, 14, ready ? C.blue : 'rgba(37,99,235,.35)'); txt('Start Match', SW / 2, by + 32, 16, 700, '#fff', 'center');
+  reg('startBtn', 16, by, SW - 32, 52);
+}
+function scrCount(t) {
+  fillRR(0, 0, SW, SH, 0, C.surf); statusBar();
+  const lt = t - T.count, n = Math.floor(lt / 0.42), k = (lt % 0.42) / 0.42;
+  const word = n < 3 ? String(3 - n) : 'GO!';
+  txt(n < 3 ? 'Get ready…' : 'Ramnagar Royals to open the innings', SW / 2, 300, 15, 600, C.t2, 'center');
+  g.save(); g.translate(SW / 2, 470); const s = n < 3 ? 1.25 - .25 * E.out(k) : E.back(clamp(k * 1.6)); g.scale(s, s); g.globalAlpha = n < 3 ? 1 - p(k, .75, 1) : 1;
+  txt(word, 0, 40, n < 3 ? 130 : 96, 800, n < 3 ? C.t1 : C.blue, 'center'); g.restore();
+}
+function scrLive(t) {
+  fillRR(0, 0, SW, SH, 0, C.bg); g.fillStyle = C.surf; g.fillRect(0, 0, SW, 92); statusBar(); icon('back', 16, 44, 22, C.t1);
+  txt('Ramnagar Royals vs Gully Strikers', 52, 54, 15, 700, C.t1); txt('Cricket · Gully · 6 overs', 52, 72, 12, 500, C.t3); line(0, 92, SW, 92, C.stroke, 1);
+  // hero
+  fillRR(16, 108, SW - 32, 176, 18, C.surf); strokeRR(16, 108, SW - 32, 176, 18, C.stroke);
+  const pulse = .55 + .45 * Math.sin(t * 5); fillRR(32, 124, 50, 22, 6, '#FEE2E2'); circ(43, 135, 3.4, `rgba(220,38,38,${pulse})`); txt('LIVE', 51, 139.5, 11, 800, C.red, 'left', .5);
+  txt('Ramnagar Royals', 32, 178, 15, 700, C.t2); txt('0/0', 32, 222, 40, 800, C.t1); txt('(0.0)', 32 + tw('0/0', 40, 800) + 10, 222, 17, 600, C.t3);
+  txt('Gully Strikers bowling · Toss: RR chose to bat', 32, 258, 12, 500, C.t3);
+  const rows = [['Ravi Teja *', '0 (0)'], ['Kiran Rao', '0 (0)'], ['Bowler', '0-0-0-0']];
+  let y = 300; fillRR(16, y, SW - 32, 140, 16, C.surf); strokeRR(16, y, SW - 32, 140, 16, C.stroke);
+  rows.forEach(([a, b], i) => { if (i === 2) line(32, y + 94, SW - 32, y + 94, C.stroke, 1); txt(a, 32, y + 34 + i * 40 + (i === 2 ? 8 : 0), 14.5, i === 0 ? 700 : 500, C.t1); txt(b, SW - 32, y + 34 + i * 40 + (i === 2 ? 8 : 0), 14.5, 600, C.t2, 'right'); });
+  // keypad
+  y = 470;
+  const keys = ['0', '1', '2', '3', '4', '6', 'WD', 'NB', 'W'], kw = (SW - 32 - 16) / 3;
+  keys.forEach((s, i) => { const x = 16 + (i % 3) * (kw + 8), yy = y + Math.floor(i / 3) * 74; const col = s === '4' ? C.blue : s === '6' ? C.green : s === 'W' ? C.red : C.t1;
+    fillRR(x, yy, kw, 64, 14, C.surf); strokeRR(x, yy, kw, 64, 14, C.stroke); txt(s, x + kw / 2, yy + 41, 22, 800, col, 'center'); });
+}
+
+// which screen at time t (with the transition from the one before)
+const SCREENS = [[0, scrBoard], [T.wiz, scrWizard, 'up'], [T.toss, scrToss, 'left'], [T.lineup, scrLineup, 'left'], [T.count, scrCount, 'fade'], [T.live, scrLive, 'fade']];
+function drawScreen(t) {
+  R = {}; g = sg; g.setTransform(K, 0, 0, K, 0, 0); g.clearRect(0, 0, SW, SH);
+  let i = 0; SCREENS.forEach((s, k) => { if (t >= s[0]) i = k; });
+  const [a, fn, how] = SCREENS[i], k = i ? E.out(p(t, a, a + 0.38)) : 1;
+  if (k < 1) { const keep = { ...R }; SCREENS[i - 1][1](t); R = keep;
+    if (how === 'fade') { g.globalAlpha = k; fn(t); g.globalAlpha = 1; }
+    else { g.save(); if (how === 'up') g.translate(0, SH * (1 - k)); else g.translate(SW * (1 - k), 0);
+      g.shadowColor = 'rgba(15,23,42,.18)'; g.shadowBlur = 30; fillRR(0, 0, SW, SH, 0, C.bg); g.shadowColor = 'transparent'; fn(t); g.restore(); } }
+  else fn(t);
+  drawRings(t); drawFinger(t);
+  g = main;
+}
+
+// ------------------------------------------------- touch indicator + rings --
+// rect centres for every tap / ring, found by a dry pass at the tap's own moment
+function collect() {
+  for (const tp of TAPS) { drawScreenBare(tp.t - 0.02); const r = R[tp.id]; tp.pos = r ? { x: r.x + r.w / 2, y: r.y + r.h / 2 } : { x: SW / 2, y: SH / 2 }; if (!r) console.log('missing tap rect', tp.id); }
+  for (const rg of RINGS) { drawScreenBare((rg.a + rg.b) / 2); const r = R[rg.id]; rg.r = r ? { ...r } : null; if (!r) console.log('missing ring rect', rg.id); }
+}
+function drawScreenBare(t) {
+  R = {}; g = sg; g.setTransform(K, 0, 0, K, 0, 0);
+  let i = 0; SCREENS.forEach((s, k) => { if (t >= s[0]) i = k; }); SCREENS[i][1](t); g = main;
+}
+function drawRings(t) {
+  for (const rg of RINGS) {
+    if (!rg.r || t < rg.a || t > rg.b) continue;
+    const k = Math.min(E.out(p(t, rg.a, rg.a + .35)), 1 - p(t, rg.b - .3, rg.b)), r = rg.r;
+    g.globalAlpha = k; strokeRR(r.x - 5, r.y - 5, r.w + 10, r.h + 10, 18, '#F59E0B', 3); g.globalAlpha = 1;
+  }
+}
+function drawFinger(t) {
+  let tp = null, prev = null;
+  for (let i = 0; i < TAPS.length; i++) if (t >= TAPS[i].t - 0.6 && t <= TAPS[i].t + 0.45) { tp = TAPS[i]; prev = TAPS[i - 1]; break; }
+  if (!tp) return;
+  let { x, y } = tp.pos; let alpha = 1;
+  if (prev && tp.t - prev.t < 1.3) { const k = E.inOut(p(t, prev.t + .1, tp.t - .1)); x = lerp(prev.pos.x, x, k); y = lerp(prev.pos.y, y, k); }
+  else alpha = p(t, tp.t - .6, tp.t - .35);
+  alpha *= 1 - p(t, tp.t + .25, tp.t + .45);
+  const press = p(t, tp.t - .08, tp.t) * (1 - p(t, tp.t + .05, tp.t + .25));
+  // ripple
+  const rk = p(t, tp.t, tp.t + .45);
+  if (rk > 0 && rk < 1) circ(tp.pos.x, tp.pos.y, 20 + rk * 26, null, `rgba(15,23,42,${.35 * (1 - rk)})`, 2.2);
+  g.globalAlpha = alpha; circ(x, y, 19 - press * 3, 'rgba(15,23,42,.22)', 'rgba(255,255,255,.95)', 2.5); g.globalAlpha = 1;
+}
+
+// ============================================================ STAGE (16:9) ==
+const SCENES = {
+  intro: { kick: 'ACTIONBOARD GUIDE · EPISODE 01', head: '' },
+  open: { kick: 'BEFORE YOU START', head: 'Open ActionBoard', step: -1 },
+  sport: { kick: 'STEP 1 OF 5', head: 'Pick the sport', step: 0 },
+  type: { kick: 'STEP 2 OF 5', head: 'Public or private', step: 1 },
+  rules: { kick: 'STEP 3 OF 5', head: 'Format & rules', step: 2 },
+  teams: { kick: 'STEP 4 OF 5', head: 'Teams & squads', step: 3 },
+  review: { kick: 'STEP 5 OF 5', head: 'Review & create', step: 4 },
+  toss: { kick: 'GAME TIME', head: 'Toss & openers', step: 5 },
+  outro: { kick: 'UP NEXT', head: '' },
+};
+// what has been set so far - each row lands (ticked) when it happens on the phone
+const CHECKS = {
+  open: [['ActionBoard tab', Ln('o1').a + 1.6], ['Tap  + Create', T.create]],
+  sport: [['Cricket', T.tapCricket]],
+  type: [['Public  ·  ranked, earns XP', T.tapPublic], ['Casual / Gully  ·  up to 25 XP', T.tapCasual]],
+  rules: [['Gully  ·  6 overs', T.tapGully], ['Tennis ball', T.tapTennis], ['Cement ground', T.tapCement], ['8 players a side', T.minus[2]], ['Location captured', T.located], ['Ramnagar School Ground', T.field + 2]],
+  teams: [['Ramnagar Royals  vs  Gully Strikers', T.nameB + 1.4], ['Players added by @username', T.add1], ['Guest added  ·  no XP', T.guestAdd], ['Captain & vice-captain', T.capVC]],
+  review: [['Details checked', Ln('v2').a + 1.2], ['Play now', T.ringPlay], ['Create Match', T.createM]],
+  toss: [['Coin flipped', T.coinDone], ['Ramnagar Royals chose to bat', T.bat], ['Striker, non-striker, bowler', T.bowler], ['Match is live', T.live]],
+};
+const SCENE_ORDER = ['intro', 'open', 'sport', 'type', 'rules', 'teams', 'review', 'toss', 'outro'];
+const sceneAt = t => { let s = 'intro'; for (const n of SCENE_ORDER) if (t >= Sc(n).a - 0.3) s = n; return s; };
+const lineAt = t => { let best = null; for (const id in TL.lines) { const l = TL.lines[id]; if (t >= l.a - 0.15 && t <= l.b + 0.35) best = l; } return best; };
+
+// camera: zoom per scene, focus follows the taps
+const ZOOM = { intro: 1.0, open: 1.18, sport: 1.32, type: 1.36, rules: 1.36, teams: 1.36, review: 1.34, toss: 1.3, outro: 1.0 };
+const PX = 1360, PY = 540, PS = 1.0;
+function camera(t) {
+  // zoom eased between scenes
+  let z = 1; let prevZ = 1;
+  for (const n of SCENE_ORDER) { const a = Sc(n).a - 0.3; z = lerp(prevZ, ZOOM[n], E.inOut(p(t, a, a + 0.9))); if (t < a) break; prevZ = ZOOM[n]; }
+  if (t >= Sc('outro').a - .3) z = lerp(ZOOM.toss, 1, E.inOut(p(t, Sc('outro').a - .3, Sc('outro').a + .9)));
+  if (t > T.create - 1.2 && t < T.wiz + 0.8) z = lerp(z, 1.55, Math.min(E.inOut(p(t, T.create - 1.2, T.create - .5)), 1 - E.inOut(p(t, T.wiz + .1, T.wiz + .8))));
+  // focus y follows the taps
+  const DEF = 330;   // resting focus: keeps the top bar and step progress in shot
+  // weight of each tap: rises before it, holds, lets go after; nearest strong tap wins
+  let best = null, w = 0;
+  for (const tp of TAPS) { if (!tp.pos) continue;
+    const k = Math.min(E.inOut(p(t, tp.t - 1.1, tp.t - 0.45)), 1 - E.inOut(p(t, tp.t + 0.6, tp.t + 1.4)));
+    if (k > w) { w = k; best = tp; } }
+  let ty = best ? best.pos.y : DEF;
+  // two taps close together: glide straight from one to the next instead of dipping back
+  if (best && t > best.t) { const nx = TAPS[TAPS.indexOf(best) + 1];
+    if (nx && nx.pos && nx.t - best.t < 2.2) { ty = lerp(best.pos.y, nx.pos.y, E.inOut(p(t, best.t + .1, nx.t - .45))); w = 1; } }
+  let fy = lerp(DEF, ty, w);
+  if (t > T.count - .2) fy = lerp(fy, 400, E.inOut(p(t, T.count - .2, T.count + .5)));
+  const half = (H / 2 - 40) / (PS * z);
+  fy = clamp(fy, half - 30, SH - half + 30);
+  if (z < 1.05) fy = SH / 2;
+  return { z, fy };
+}
+
+function stageBg() {
+  main.fillStyle = '#EEF2F8'; main.fillRect(0, 0, W, H);
+  // one soft pool of light behind the phone
+  const gr = main.createRadialGradient(PX, PY, 80, PX, PY, 760); gr.addColorStop(0, 'rgba(255,255,255,.95)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  main.fillStyle = gr; main.fillRect(0, 0, W, H);
+}
+function drawPhone(t, cam) {
+  const { z, fy } = cam, s = PS * z;
+  const enter = E.out(p(t, 3.0, 4.4)); if (enter <= 0) return;
+  main.save();
+  main.translate(PX + (1 - enter) * 520, PY - (fy - SH / 2) * s + 0);
+  main.scale(s, s); main.translate(-SW / 2, -SH / 2 + (fy - SH / 2) * 0);
+  // device body
+  main.shadowColor = 'rgba(15,23,42,.28)'; main.shadowBlur = 60 / s; main.shadowOffsetY = 26 / s;
+  main.beginPath(); main.roundRect(-13, -13, SW + 26, SH + 26, 58); main.fillStyle = '#10151F'; main.fill(); main.shadowColor = 'transparent';
+  main.beginPath(); main.roundRect(-11, -11, SW + 22, SH + 22, 56); main.strokeStyle = '#3A4252'; main.lineWidth = 1.5; main.stroke();
+  main.save(); main.beginPath(); main.roundRect(0, 0, SW, SH, 46); main.clip();
+  main.drawImage(scr, 0, 0, SW, SH);
+  main.restore();
+  // camera punch-hole
+  main.beginPath(); main.arc(SW / 2, 17, 6, 0, 7); main.fillStyle = '#05070B'; main.fill();
+  main.restore();
+}
+
+function M(fn) { const s = g; g = main; fn(); g = s; }
+function drawLeft(t) {
+  const sn = sceneAt(t), S = SCENES[sn], a = Sc(sn).a - 0.3, k = E.out(p(t, a, a + .6));
+  M(() => {
+    // brand line
+    txt('HARAAN', 120, 104, 22, 800, C.t1, 'left', 3);
+    line(242, 97, 282, 97, C.t3, 1.2);
+    txt('ACTIONBOARD GUIDES', 296, 104, 15, 700, C.t2, 'left', 2.2);
+
+    if (sn === 'intro') {
+      const k1 = E.out(p(t, .2, 1.0)), k2 = E.out(p(t, .6, 1.5)), k3 = E.out(p(t, 1.2, 2.0));
+      main.globalAlpha = k1; txt('EPISODE 01', 120, 380 + (1 - k1) * 20, 22, 800, C.blue, 'left', 3);
+      main.globalAlpha = k2; txt('How to create', 116, 486 + (1 - k2) * 26, 104, 800, C.t1, 'left', -2); txt('a cricket match', 116, 600 + (1 - k2) * 26, 104, 800, C.t1, 'left', -2);
+      main.globalAlpha = k3; txt('Five steps in the Haraan app, from the Create button to the first ball.', 120, 680, 28, 500, C.t2);
+      main.globalAlpha = 1; return;
+    }
+    if (sn === 'outro') {
+      const k1 = E.out(p(t, a, a + .7)), k2 = E.out(p(t, a + .4, a + 1.2));
+      main.globalAlpha = k1; txt('UP NEXT · EPISODE 02', 120, 330, 22, 800, C.blue, 'left', 3);
+      txt('Scoring your', 116, 440, 92, 800, C.t1, 'left', -2); txt('first over', 116, 544, 92, 800, C.t1, 'left', -2);
+      main.globalAlpha = k2;
+      const eps = ['03  Join a match with a code', '04  Ball tracking with one phone', '05  Insights, XP and the leaderboard'];
+      eps.forEach((e, i) => txt(e, 120, 636 + i * 46, 28, 600, C.t2));
+      // subscribe
+      fillRR(120, 790, 238, 64, 32, '#DC2626'); txt('Subscribe', 239, 832, 26, 800, '#fff', 'center');
+      main.globalAlpha = 1; return;
+    }
+    main.globalAlpha = k;
+    txt(S.kick, 120, 300 + (1 - k) * 14, 22, 800, C.blue, 'left', 3);
+    txt(S.head, 116, 390 + (1 - k) * 20, 78, 800, C.t1, 'left', -1.5);
+    // checklist of what has been set
+    const rows = CHECKS[sn] || [];
+    rows.forEach(([label, when], i) => {
+      const y = 470 + i * 56, on = t >= when, kk = E.out(p(t, when, when + .35));
+      if (on) { circ(140, y, 16, C.blue); main.save(); main.globalAlpha *= kk; g = main; icon('check', 129, y - 11, 22, '#fff', 2.6); main.restore(); }
+      else circ(140, y, 15, null, '#CBD5E1', 2);
+      txt(label, 174, y + 10, 30, on ? 700 : 500, on ? C.t1 : C.t3);
+    });
+    main.globalAlpha = 1;
+    // captions: the line being spoken
+    const ln = lineAt(t);
+    if (ln) {
+      const ka = Math.min(p(t, ln.a - .15, ln.a + .1), 1 - p(t, ln.b + .15, ln.b + .35));
+      main.globalAlpha = ka;
+      const ls = wrapLines(ln.text, 720, 30, 600);
+      const y0 = 900 - (ls.length - 1) * 42;
+      ls.forEach((l, i) => txt(l, 120, y0 + i * 42, 30, 600, C.t1));
+      main.globalAlpha = 1;
+    }
+    // step rail
+    if (S.step >= 0) {
+      const names = ['Sport', 'Type', 'Rules', 'Teams', 'Review'];
+      names.forEach((n, i) => { const x = 120 + i * 140, done = i < S.step, cur = i === S.step;
+        fillRR(x, 970, 124, 6, 3, done || cur ? C.blue : '#D5DCE6'); txt(n, x, 1004, 19, cur ? 800 : 600, cur ? C.t1 : done ? C.t2 : C.t3); });
+    }
+  });
+}
+
+// =============================================================== RENDER ==
+function renderFrame(t) {
+  main.setTransform(1, 0, 0, 1, 0, 0); g = main;
+  stageBg();
+  drawScreen(t);
+  drawPhone(t, camera(t));
+  drawLeft(t);
+  // fade from / to black at the very ends
+  const f = Math.max(1 - p(t, 0, .5), p(t, DURATION - .8, DURATION));
+  if (f > 0) { main.fillStyle = `rgba(0,0,0,${f})`; main.fillRect(0, 0, W, H); }
+}
+
+window.DURATION = DURATION; window.FPS = FPS; window.renderFrame = renderFrame;
+window.ready = document.fonts.load('800 40px PJS').then(() => Promise.all([500, 600, 700].map(w => document.fonts.load(`${w} 40px PJS`))))
+  .then(() => { collect(); renderFrame(0); return true; });
+</script>
+</body></html>

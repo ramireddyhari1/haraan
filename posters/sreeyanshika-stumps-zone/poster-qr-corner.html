@@ -1,0 +1,198 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Sreeyanshika poster B</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=block" rel="stylesheet">
+<style>
+  /* Authored at 1500 x 1200 units = 5 ft wide x 4 ft tall. */
+  @page { size: 60in 48in; margin: 0; }
+  :root { --navy: #0B1B4D; --blue: #2563EB; --deep: #1E40AF; --mid: #2F6BF0; --muted: #5B6B8F; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #fff; }
+  html.print { zoom: 3.84; }
+  body { font-family: 'Plus Jakarta Sans', sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+  .poster { position: relative; width: 1500px; height: 1200px; overflow: hidden; background: #fff; color: var(--navy); }
+
+  .head { position: absolute; left: 96px; top: 92px; }
+  .head h1 { font-size: 84px; font-weight: 800; line-height: 1.02; letter-spacing: -.03em; }
+  .head h1 em { font-style: normal; color: var(--blue); }
+  .head p { margin-top: 22px; font-size: 30px; font-weight: 600; color: var(--muted); }
+
+  .logo { position: absolute; right: 96px; top: 100px; height: 66px; }
+
+  .venue { position: absolute; left: 96px; top: 418px; width: 1308px; height: 150px; border-radius: 30px;
+    background: var(--blue); color: #fff; display: flex; align-items: center; justify-content: center;
+    font-size: 76px; font-weight: 800; letter-spacing: -.02em; }
+
+  .perks { position: absolute; right: 96px; top: 222px; list-style: none; text-align: right; }
+  .perks li { font-size: 30px; font-weight: 700; line-height: 1.75; color: var(--navy); }
+  .perks li::after { content: ''; display: inline-block; width: 14px; height: 14px; margin-left: 16px; border-radius: 4px;
+    background: var(--blue); vertical-align: 3px; }
+
+  .scan { position: absolute; right: 0; bottom: 0; width: 450px; height: 435px; z-index: 2; background: #fff;
+    border-top-left-radius: 40px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .qr { width: 262px; height: 262px; padding: 16px; border: 4px solid var(--navy); border-radius: 22px; position: relative; }
+  .qr img { width: 100%; height: 100%; display: block; }
+  .qr .mono { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; transform: translate(-50%,-50%);
+    background: var(--blue); border: 6px solid #fff; border-radius: 16px; color: #fff; font-weight: 800; font-size: 34px;
+    display: flex; align-items: center; justify-content: center; }
+  .scan b { margin-top: 18px; font-size: 36px; font-weight: 800; }
+  .scan span { margin-top: 2px; font-size: 24px; font-weight: 700; color: var(--blue); }
+
+  .grid { position: absolute; left: 0; bottom: 0; width: 1500px; height: 580px;
+    display: grid; grid-template-columns: repeat(10, 150px); grid-template-rows: repeat(4, 145px); background: var(--deep); }
+  .grid div { display: flex; align-items: center; justify-content: center; background: var(--deep); }
+  .grid div.a { background: var(--blue); }
+  .grid svg { width: 132px; height: 132px; overflow: visible; }
+</style>
+</head>
+<body>
+<div class="poster">
+  <div class="head">
+    <h1>Book your slot.<br><em>Play every ball.</em></h1>
+    <p>Cricket ground · now on Haraan</p>
+  </div>
+  <img class="logo" src="haraan-blue.png" alt="Haraan">
+  <ul class="perks"><li>Book slots online</li><li>Live ball-by-ball scores</li><li>Your match stats saved</li></ul>
+
+  <div class="scan">
+    <div class="qr"><img src="qr.svg" alt="QR code to the venue page on haraan.app"><div class="mono">H</div></div>
+    <b>Scan to book</b>
+    <span>haraan.app</span>
+  </div>
+
+  <div class="venue">Sreeyanshika Stumps Zone</div>
+
+  <div class="grid" id="grid"></div>
+</div>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <clipPath id="c-ball"><circle cx="60" cy="60" r="42"/></clipPath>
+    <clipPath id="c-head"><ellipse cx="60" cy="38" rx="19" ry="25"/></clipPath>
+
+    <!-- cricket bat + ball -->
+    <g id="i-bat">
+      <g transform="rotate(38 56 58)">
+        <rect x="52" y="4" width="8" height="34" rx="4" fill="#fff"/>
+        <path d="M52 12h8M52 18h8M52 24h8M52 30h8" stroke="#2563EB" stroke-width="2.5"/>
+        <path d="M42 38h28v56q0 12-14 14q-14-2-14-14z" fill="#fff"/>
+        <path d="M56 46v54" stroke="#2563EB" stroke-width="3" stroke-linecap="round"/>
+      </g>
+      <circle cx="94" cy="90" r="12" fill="#fff"/>
+      <path d="M85 82q9 8 18 16" stroke="#2563EB" stroke-width="2.5" fill="none"/>
+    </g>
+
+    <!-- cricket ball -->
+    <g id="i-cball">
+      <circle cx="60" cy="60" r="40" fill="#fff"/>
+      <g transform="rotate(-35 60 60)" stroke="#2563EB" fill="none" stroke-linecap="round">
+        <path d="M20 54q40 10 80 0M20 66q40 10 80 0" stroke-width="3.5"/>
+        <path d="M28 50v-6M38 52v-6M48 53v-6M60 54v-6M72 53v-6M82 52v-6M92 50v-6M28 76v-6M38 78v-6M48 79v-6M60 80v-6M72 79v-6M82 78v-6M92 76v-6" stroke-width="2.5"/>
+      </g>
+    </g>
+
+    <!-- stumps + bails -->
+    <g id="i-stumps" fill="#fff" transform="translate(6 2) scale(.9)">
+      <rect x="31" y="34" width="10" height="76" rx="5"/>
+      <rect x="55" y="34" width="10" height="76" rx="5"/>
+      <rect x="79" y="34" width="10" height="76" rx="5"/>
+      <rect x="29" y="22" width="29" height="8" rx="4"/>
+      <rect x="62" y="22" width="29" height="8" rx="4"/>
+    </g>
+
+    <!-- football -->
+    <g id="i-football">
+      <circle cx="60" cy="60" r="42" fill="#fff"/>
+      <g clip-path="url(#c-ball)" fill="#2563EB" stroke="#2563EB" stroke-width="4" stroke-linejoin="round">
+        <path d="M60 45L74.3 55.4L68.8 72.1H51.2L45.7 55.4z"/>
+        <path d="M60 45V18M74.3 55.4L100 47M68.8 72.1L84.7 94M51.2 72.1L35.3 94M45.7 55.4L20 47" fill="none"/>
+        <circle cx="60" cy="12" r="11"/><circle cx="106" cy="45" r="11"/><circle cx="88" cy="99" r="11"/>
+        <circle cx="32" cy="99" r="11"/><circle cx="14" cy="45" r="11"/>
+      </g>
+    </g>
+
+    <!-- shuttlecock -->
+    <g id="i-shuttle" transform="rotate(22 60 60)">
+      <path d="M32 18H88L71 80H49z" fill="#fff"/>
+      <path d="M60 80L42 18M60 80L51 18M60 80V18M60 80L69 18M60 80L78 18" stroke="#2563EB" stroke-width="2.5"/>
+      <path d="M38 40H82" stroke="#2563EB" stroke-width="4"/>
+      <path d="M47 82h26v4a13 13 0 0 1-26 0z" fill="#fff"/>
+    </g>
+
+    <!-- badminton racket -->
+    <g id="i-racket" transform="rotate(-35 60 60)">
+      <g clip-path="url(#c-head)" stroke="#fff" stroke-width="2" opacity=".9">
+        <path d="M44 10v60M52 10v60M60 10v60M68 10v60M76 10v60M36 18h48M36 26h48M36 34h48M36 42h48M36 50h48M36 58h48"/>
+      </g>
+      <ellipse cx="60" cy="38" rx="22" ry="28" fill="none" stroke="#fff" stroke-width="7"/>
+      <rect x="57" y="64" width="6" height="28" rx="3" fill="#fff"/>
+      <rect x="54" y="88" width="12" height="28" rx="6" fill="#fff"/>
+    </g>
+
+    <!-- tennis ball -->
+    <g id="i-tennis">
+      <circle cx="60" cy="60" r="40" fill="#fff"/>
+      <path d="M27 36C46 48 46 72 27 84M93 36C74 48 74 72 93 84" fill="none" stroke="#2563EB" stroke-width="5" stroke-linecap="round"/>
+    </g>
+
+    <!-- basketball -->
+    <g id="i-basket">
+      <circle cx="60" cy="60" r="42" fill="#fff"/>
+      <path d="M18 60H102M60 18V102M32 29C47 46 47 74 32 91M88 29C73 46 73 74 88 91" fill="none" stroke="#2563EB" stroke-width="4"/>
+    </g>
+
+    <!-- pickleball paddle + ball -->
+    <g id="i-paddle">
+      <g transform="rotate(-22 55 60)">
+        <rect x="28" y="6" width="52" height="64" rx="22" fill="#fff"/>
+        <rect x="35" y="13" width="38" height="50" rx="16" fill="none" stroke="#2563EB" stroke-width="3"/>
+        <rect x="48" y="68" width="12" height="10" fill="#fff"/>
+        <rect x="46" y="76" width="16" height="32" rx="7" fill="#fff"/>
+        <path d="M46 84h16M46 92h16M46 100h16" stroke="#2563EB" stroke-width="2.5"/>
+      </g>
+      <circle cx="96" cy="94" r="14" fill="#fff"/>
+      <g fill="#2563EB"><circle cx="90" cy="88" r="2.4"/><circle cx="100" cy="87" r="2.4"/><circle cx="96" cy="96" r="2.4"/><circle cx="88" cy="99" r="2.4"/><circle cx="104" cy="99" r="2.4"/></g>
+    </g>
+
+    <!-- volleyball -->
+    <g id="i-volley">
+      <circle cx="60" cy="60" r="42" fill="#fff"/>
+      <g clip-path="url(#c-ball)" fill="none" stroke="#2563EB" stroke-width="4" stroke-linecap="round">
+        <path d="M60 60C58 42 64 28 78 20M60 60C76 66 92 64 102 54M60 60C50 74 46 88 50 102"/>
+        <path d="M44 20C38 38 42 52 54 62M102 72C88 74 74 70 64 64M30 92C42 86 52 76 56 66"/>
+      </g>
+    </g>
+
+    <!-- trophy -->
+    <g id="i-trophy" fill="#fff">
+      <path d="M36 16h48v26a24 24 0 0 1-48 0z"/>
+      <path d="M36 24H24a12 12 0 0 0 14 22M84 24h12a12 12 0 0 1-14 22" fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round"/>
+      <rect x="54" y="64" width="12" height="16"/>
+      <rect x="42" y="78" width="36" height="10" rx="3"/>
+      <rect x="36" y="90" width="48" height="14" rx="4"/>
+      <path d="M60 28l3.5 7.2 7.9 1.1-5.7 5.6 1.4 7.9-7.1-3.8-7.1 3.8 1.4-7.9-5.7-5.6 7.9-1.1z" fill="#2563EB"/>
+    </g>
+  </defs>
+</svg>
+
+<script>
+  if (location.hash === '#print') document.documentElement.classList.add('print');
+  // 10 x 4 checkerboard; sport icons sit on the lighter tiles.
+  const icons = { '1,0':'i-cball', '3,0':'i-shuttle', '5,0':'i-trophy', '7,0':'i-stumps', '9,0':'i-tennis',
+                  '0,1':'i-volley', '4,1':'i-bat', '2,1':'i-football',
+                  '1,2':'i-basket', '5,2':'i-paddle', '3,2':'i-stumps',
+                  '0,3':'i-cball', '4,3':'i-racket', '6,3':'i-bat' };
+  const g = document.getElementById('grid');
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 10; c++) {
+    const d = document.createElement('div');
+    if ((r + c) % 2) d.className = 'a';
+    const id = icons[c + ',' + r];
+    if (id) d.innerHTML = '<svg viewBox="0 0 120 120"><use href="#' + id + '"/></svg>';
+    g.appendChild(d);
+  }
+</script>
+</body>
+</html>

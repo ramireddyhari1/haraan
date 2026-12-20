@@ -1,0 +1,27 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Own the crease block</title><style>
+__BASE__
+@font-face{font-family:BCN;src:url(fonts/BarlowCondensed-Black.ttf);font-weight:900}
+@font-face{font-family:BCN;src:url(fonts/BarlowCondensed-Bold.ttf);font-weight:700}
+body{background:#2563EB}
+.stage{background:
+ radial-gradient(circle at 1px 1px,rgba(255,255,255,.16) 1.6px,transparent 2px) 0 0/14px 14px,
+ radial-gradient(900px 900px at 700px 500px,#2F6BF0 0%,#2259DE 55%,#1A47BE 100%)}
+.word{position:absolute;left:112px;top:120px;font-family:BCN;font-weight:900;font-size:220px;line-height:.82;letter-spacing:-.015em;color:#fff}
+.word span{display:block}
+.word .o{color:transparent;-webkit-text-stroke:3px #fff}
+.st{position:absolute;display:block;filter:drop-shadow(7px 0 0 #fff) drop-shadow(-7px 0 0 #fff) drop-shadow(0 7px 0 #fff) drop-shadow(0 -7px 0 #fff) drop-shadow(0 26px 30px rgba(5,15,50,.45))}
+.s1{left:20px;top:700px;width:400px;transform:rotate(5deg)}
+.s2{left:390px;top:560px;width:560px;transform:rotate(-3deg)}
+.tape{position:absolute;left:140px;top:1100px;padding:16px 28px;background:#0A0F1C;color:#fff;transform:rotate(-2.5deg);
+ font-family:BCN;font-weight:700;font-size:30px;letter-spacing:.24em;display:flex;align-items:center;gap:16px;box-shadow:0 14px 24px rgba(0,0,0,.3)}
+.tape svg{width:24px;height:28px}
+.fade{position:absolute;left:0;right:0;top:1180px;height:740px;background:linear-gradient(180deg,rgba(26,71,190,0),#1A47BE 30%)}
+.grain{position:absolute;inset:0;opacity:.10;mix-blend-mode:overlay}
+</style></head><body><div class="stage">
+<div class="word"><span>OWN</span><span class="o">THE</span><span>CREASE</span></div>
+<img class="st s1" src="src/c-shoulder-bw.png">
+<img class="st s2" src="src/c-bat-bw.png">
+<div class="fade"></div>
+<div class="tape"><svg viewBox="0 0 87.1 100"><path d="__H__" fill="#fff"/></svg>HARAAN · THE GULLY SERIES</div>
+<svg class="grain" width="1080" height="1920"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1 0"/></filter><rect width="100%" height="100%" filter="url(#n)"/></svg>
+</div></body></html>

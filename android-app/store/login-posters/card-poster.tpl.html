@@ -1,0 +1,37 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Gully card poster</title><style>
+__BASE__
+@font-face{font-family:BCN;src:url(fonts/BarlowCondensed-Black.ttf);font-weight:900}
+@font-face{font-family:BCN;src:url(fonts/BarlowCondensed-BlackItalic.ttf);font-weight:900;font-style:italic}
+@font-face{font-family:BCN;src:url(fonts/BarlowCondensed-Bold.ttf);font-weight:700}
+body{background:#0B1630}
+.stage{background:repeating-linear-gradient(135deg,#0B1630 0 18px,#0D1A38 18px 36px)}
+.card{position:absolute;left:150px;top:300px;width:780px;height:820px;border-radius:34px;background:#F3EBD8;box-shadow:0 40px 80px rgba(0,0,0,.5)}
+.panel{position:absolute;left:170px;top:320px;width:740px;height:780px;border-radius:24px;overflow:hidden;
+ background:repeating-conic-gradient(from 0deg at 50% 62%,rgba(255,255,255,.07) 0 6deg,transparent 6deg 12deg),radial-gradient(600px 600px at 50% 60%,#3B7BFF,#2563EB 45%,#163A9E 100%)}
+.f{position:absolute;display:block}
+.inpanel{position:absolute;left:170px;top:320px;width:740px;height:780px;border-radius:24px;overflow:hidden}
+.inpanel img{position:absolute;left:30px;top:-12px;width:700px}
+.pop{left:200px;top:198px;width:700px;-webkit-mask-image:linear-gradient(180deg,#000 0,#000 1px,transparent 1px);}
+/* head that breaks out of the card top: only the part above the panel */
+.out{position:absolute;left:0;top:0;width:1080px;height:322px;overflow:hidden}
+.out img{position:absolute;left:200px;top:150px;width:700px}
+.plate{position:absolute;left:170px;top:930px;width:740px;height:170px;border-radius:0 0 24px 24px;background:#F3EBD8;display:flex;align-items:center;justify-content:space-between;padding:0 40px}
+.plate .n{font-family:BCN;font-weight:900;font-style:italic;font-size:76px;line-height:.9;color:#0D1B3D;text-transform:uppercase;letter-spacing:-.01em}
+.plate .n small{display:block;font-family:BCN;font-weight:700;font-style:normal;font-size:20px;letter-spacing:.32em;color:#2563EB;margin-bottom:6px}
+.badge{width:116px;height:116px;border-radius:50%;background:#0D1B3D;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#F3EBD8;font-family:BCN;font-weight:700;font-size:18px;letter-spacing:.2em}
+.badge b{font-family:BCN;font-weight:900;font-size:48px;letter-spacing:0;line-height:1}
+.corner{position:absolute;left:206px;top:352px;display:flex;align-items:center;gap:12px;font-family:BCN;font-weight:700;font-size:22px;letter-spacing:.3em;color:#fff}
+.corner svg{width:24px;height:28px}
+.below{position:absolute;left:0;right:0;top:1150px;text-align:center;font-family:BCN;font-weight:700;font-size:22px;letter-spacing:.42em;color:rgba(243,235,216,.75)}
+</style></head><body><div class="stage">
+<div class="card"></div>
+<div class="panel"></div>
+<div class="inpanel"><img src="src/c-shoulder-nat.png" style="left:30px;top:-170px"></div>
+<div class="out"><img src="src/c-shoulder-nat.png"></div>
+<div class="corner"><svg viewBox="0 0 87.1 100"><path d="__H__" fill="#fff"/></svg>HARAAN</div>
+<div class="plate">
+ <div class="n"><small>THE GULLY SERIES</small>Born in<br>the gully</div>
+ <div class="badge"><b>04</b>CARD</div>
+</div>
+<div class="below">COLLECT · PLAY · SCORE LIVE</div>
+</div></body></html>

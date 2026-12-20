@@ -1,0 +1,6 @@
+file 'C:/Users/harih/Downloads/HARAAN/marketing/reel-source/slices/seg0.mp4'
+file 'C:/Users/harih/Downloads/HARAAN/marketing/reel-source/slices/seg1.mp4'
+file 'C:/Users/harih/Downloads/HARAAN/marketing/reel-source/slices/seg2.mp4'
+file 'C:/Users/harih/Downloads/HARAAN/marketing/reel-source/slices/seg3.mp4'
+file 'C:/Users/harih/Downloads/HARAAN/marketing/reel-source/slices/seg4.mp4'
+file 'C:/Users/harih/Downloads/HARAAN/marketing/reel-source/slices/seg5.mp4'

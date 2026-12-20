@@ -1,0 +1,86 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Partner venue Sreeyanshika</title>
+<style>
+  /* 2000 x 2000 units, same canvas as the reference design. Print: 48 x 48 in. */
+  @page { size: 48in 48in; margin: 0; }
+  @font-face { font-family: 'DINish'; src: local('Bahnschrift'), url('file:///C:/Windows/Fonts/bahnschrift.ttf'); }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #0A1E40; }
+  html.print { zoom: 2.304; }
+  body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .poster { position: relative; width: 2000px; height: 2000px; overflow: hidden; }
+  .poster > img { position: absolute; inset: 0; width: 2000px; height: 2000px; }
+
+  /* venue name band, widened evenly about the original centre (x 1000) */
+  .band { position: absolute; left: 468px; top: 570px; width: 1064px; height: 103px; background: #0A1E40;
+    box-shadow: 0 14px 24px -10px rgba(10,30,64,.45);
+    display: flex; align-items: center; justify-content: center; gap: 30px; }
+  .band span { font-family: 'DINish'; font-variation-settings: 'wdth' 75, 'wght' 700; font-stretch: condensed; font-weight: 700;
+    font-size: 76px; line-height: 1; letter-spacing: .085em; color: #fff; padding-left: .085em; transform: translateY(2px); }
+  .band i { width: 15px; height: 15px; background: #F2A83D; transform: rotate(45deg); flex: none; }
+
+  /* texture clones: cover the old contact block with the same navy weave, copied whole repeats to the left */
+  .clone { position: absolute; background: url('reference-classic.webp') no-repeat; background-size: 2000px 2000px; }
+
+  /* bigger QR: 320 box (was 276), same right edge as the cards above */
+  .qr { position: absolute; left: 1580px; top: 1652px; width: 320px; height: 320px; background: #fff; padding: 18px; }
+
+  .info { position: absolute; right: 460px; top: 1664px; text-align: right; color: #fff; font-family: 'DINish'; }
+  .info .scan { font-variation-settings: 'wdth' 75, 'wght' 700; font-weight: 700; font-size: 48px; line-height: 47px; letter-spacing: .02em; }
+  .info .url { margin-top: 20px; font-variation-settings: 'wdth' 100, 'wght' 700; font-weight: 700; font-size: 31px; letter-spacing: .14em; margin-right: -.14em; color: #F2A83D; }
+  .info hr { margin: 20px 0 18px auto; width: 340px; border: 0; height: 2px; background: rgba(157,180,221,.35); }
+  .info .who { font-variation-settings: 'wdth' 100, 'wght' 600; font-weight: 600; font-size: 20px; letter-spacing: .2em; margin-right: -.2em; color: #9DB4DD; }
+  .info .who b { color: #fff; font-weight: 700; font-variation-settings: 'wdth' 100, 'wght' 700; }
+  .info .tel { margin-top: 8px; font-variation-settings: 'wdth' 75, 'wght' 700; font-weight: 700; font-size: 50px; line-height: 1; letter-spacing: .02em; }
+  .info .tel small { font-size: 28px; margin-right: 6px; }
+
+  /* sport icons beside the titles */
+  .cell .row { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 8px; }
+  .cell .row span { margin-top: 0; }
+  .cell svg { width: 50px; height: 50px; flex: none; fill: none; stroke: #0F2550; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+  .cell svg .o { stroke: #F2A83D; }
+  .cell svg .of { fill: #F2A83D; stroke: none; }
+  .qr img { width: 100%; height: 100%; display: block; }
+
+  /* feature row: replace the four generic cells with what's played here */
+  .cell { position: absolute; top: 1487px; height: 131px; background: #FAFCFE; text-align: center; }
+  .cell b { display: block; margin-top: 24px; font-family: 'DINish'; font-variation-settings: 'wdth' 100, 'wght' 600;
+    font-size: 19px; letter-spacing: .32em; padding-left: .32em; color: #F2A83D; font-weight: 600; }
+  .cell span { display: block; margin-top: 10px; font-family: 'DINish'; font-variation-settings: 'wdth' 75, 'wght' 700;
+    font-weight: 700; font-size: 44px; line-height: 1.02; letter-spacing: .06em; padding-left: .06em; color: #0F2550; }
+</style>
+</head>
+<body>
+<div class="poster">
+  <img src="reference-classic.webp" alt="">
+  <div class="band"><i></i><span>SREEYANSHIKA STUMPS ZONE</span><i></i></div>
+  <div class="cell" style="left:101px;width:448px"><b>AVAILABLE</b><div class="row">
+    <svg viewBox="0 0 48 48"><path d="M33 5l10 10-21 21-10-10z"/><path d="M17 31l-9 9"/><path d="M6 38l4 4"/><circle class="of" cx="38" cy="37" r="6"/></svg>
+    <span>BOX CRICKET</span></div></div>
+  <div class="cell" style="left:551px;width:448px"><b>AVAILABLE</b><div class="row">
+    <svg viewBox="0 0 48 48"><path d="M4 44V18Q24 0 44 18v26"/><path d="M14 44V11M24 44V7M34 44V11M4 26h40M4 35h40"/><path class="o" d="M20 44V30M24 44V30M28 44V30M19 28h10"/></svg>
+    <span>CRICKET NETS</span></div></div>
+  <div class="cell" style="left:1001px;width:448px"><b>AVAILABLE</b><div class="row">
+    <svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="19"/><path class="of" d="M24 16l7.6 5.5-2.9 9H19.3l-2.9-9z"/><path d="M24 16V5M31.6 21.5l10.5-3.4M28.7 30.5l6.5 9M19.3 30.5l-6.5 9M16.4 21.5L5.9 18.1"/></svg>
+    <span>FOOTBALL</span></div></div>
+  <div class="cell" style="left:1452px;width:448px"><b>OPEN DAILY</b><div class="row">
+    <svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="19"/><path class="o" d="M24 12v12l8 5"/></svg>
+    <span>6 AM – 11 PM</span></div></div>
+
+  <div class="clone" style="left:1150px;top:1640px;width:250px;height:295px;background-position:-961px -1640px"></div>
+  <div class="clone" style="left:1400px;top:1640px;width:210px;height:295px;background-position:-1022px -1640px"></div>
+  <div class="info">
+    <div class="scan">SCAN TO BOOK<br>THIS VENUE</div>
+    <div class="url">HARAAN.APP</div>
+    <hr>
+    <div class="who">VENUE CONTACT · <b>RAVI KUMAR</b></div>
+    <div class="tel"><small>+91</small>78426 25965</div>
+  </div>
+  <div class="qr"><img src="qr.svg" alt="QR code to the Sreeyanshika Stumps Zone page on haraan.app"></div>
+</div>
+<script>if (location.hash === '#print') document.documentElement.classList.add('print');</script>
+</body>
+</html>

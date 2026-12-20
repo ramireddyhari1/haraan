@@ -1,0 +1,123 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- YouTube channel art for "Haraan" - banner (2560x1440, safe area 1546x423 centred),
+     profile picture (800x800) and the Guide 01 thumbnail (1280x720).
+     ?asset=banner|avatar|thumb . The H is the brand's three-piece mark (h_path.js). -->
+<style>
+@font-face{font-family:PJS;src:url(plusjakartasans_medium.ttf);font-weight:500}
+@font-face{font-family:PJS;src:url(plusjakartasans_semibold.ttf);font-weight:600}
+@font-face{font-family:PJS;src:url(plusjakartasans_bold.ttf);font-weight:700}
+@font-face{font-family:PJS;src:url(plusjakartasans_extrabold.ttf);font-weight:800}
+html,body{margin:0;background:#000}canvas{display:block}
+</style>
+<script src="h_path.js"></script>
+</head><body>
+<canvas id="c"></canvas>
+<script>
+const asset = new URLSearchParams(location.search).get('asset') || 'banner';
+const SIZE = { banner: [2560, 1440], avatar: [800, 800], thumb: [1280, 720], thumb2: [1280, 720] }[asset];
+const cv = document.getElementById('c'); cv.width = SIZE[0]; cv.height = SIZE[1];
+const ctx = cv.getContext('2d');
+const font = (w, s) => `${w} ${s}px PJS`;
+function text(s, x, y, size, weight, col, align = 'left', track = 0) {
+  ctx.font = font(weight, size); ctx.fillStyle = col; ctx.textAlign = align; ctx.letterSpacing = track + 'px'; ctx.fillText(s, x, y); ctx.letterSpacing = '0px';
+}
+function hMark(cx, cy, hh, color) {
+  const hw = hh * 0.8706; ctx.save(); ctx.fillStyle = color;
+  window.H_PATH.forEach(loop => { ctx.beginPath(); loop.forEach((q, i) => { const X = cx - hw / 2 + q[0] * hh, Y = cy - hh / 2 + q[1] * hh; i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); }); ctx.closePath(); ctx.fill(); });
+  ctx.restore();
+}
+// the launcher icon's plate: diagonal royal-blue ramp, top-left light, bottom-right falloff
+function plate(w, h) {
+  const g = ctx.createLinearGradient(0, 0, w, h); g.addColorStop(0, '#4D8BFF'); g.addColorStop(.5, '#2563EB'); g.addColorStop(1, '#0A2A93');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  const r = ctx.createRadialGradient(w * .18, h * .12, 0, w * .18, h * .12, Math.max(w, h) * .7); r.addColorStop(0, 'rgba(255,255,255,.18)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = r; ctx.fillRect(0, 0, w, h);
+  const d = ctx.createRadialGradient(w, h, 0, w, h, Math.max(w, h) * .8); d.addColorStop(0, 'rgba(5,15,60,.35)'); d.addColorStop(1, 'rgba(5,15,60,0)');
+  ctx.fillStyle = d; ctx.fillRect(0, 0, w, h);
+}
+
+function banner() {
+  const W = 2560, H = 1440; plate(W, H);
+  // one oversized mark, very faint, bleeding off the right - visible on TV and desktop edges
+  ctx.globalAlpha = .07; hMark(W - 330, H / 2 + 40, 1500, '#fff'); ctx.globalAlpha = 1;
+  // safe area: 1546 x 423, centred
+  const sx = (W - 1546) / 2, sy = (H - 423) / 2;
+  hMark(sx + 120, H / 2 - 4, 210, '#fff');
+  const tx = sx + 290;
+  text('HARAAN', tx, sy + 168, 112, 800, '#fff', 'left', 10);
+  text('ActionBoard guides · live scores · ball tracking', tx + 4, sy + 248, 46, 600, 'rgba(255,255,255,.92)');
+  // a hairline, then the plain promise
+  ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(tx + 4, sy + 290, 1150, 2);
+  text('Step-by-step videos for gully, club and turf cricket on the Haraan app', tx + 4, sy + 352, 34, 500, 'rgba(255,255,255,.8)');
+}
+
+function avatar() {
+  const W = 800; plate(W, W);
+  hMark(W / 2, W / 2, 400, '#fff');
+}
+
+let still;
+function thumb() {
+  const W = 1280, H = 720; plate(W, H);
+  // phone with the real Review & create screen (redrawn from the app), tilted toward the text
+  const pw = 306, ph = pw * 892 / 412;
+  ctx.save(); ctx.translate(990, 362); ctx.rotate(0.06);
+  ctx.shadowColor = 'rgba(2,8,40,.6)'; ctx.shadowBlur = 70; ctx.shadowOffsetY = 30;
+  ctx.fillStyle = '#0B0F18'; ctx.beginPath(); ctx.roundRect(-pw / 2 - 12, -ph / 2 - 12, pw + 24, ph + 24, 46); ctx.fill(); ctx.shadowColor = 'transparent';
+  ctx.strokeStyle = '#3A4252'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.save(); ctx.beginPath(); ctx.roundRect(-pw / 2, -ph / 2, pw, ph, 36); ctx.clip();
+  ctx.drawImage(still, -pw / 2, -ph / 2, pw, ph); ctx.restore();
+  // a press on Create Match
+  const bx = 0, by = -ph / 2 + ph * (2142 / 2319);
+  ctx.beginPath(); ctx.arc(bx + 60, by, 34, 0, 7); ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 5; ctx.stroke();
+  ctx.beginPath(); ctx.arc(bx + 60, by, 24, 0, 7); ctx.fillStyle = 'rgba(15,23,42,.35)'; ctx.fill();
+  ctx.restore();
+  // brand
+  hMark(84, 78, 52, '#fff');
+  text('HARAAN ACTIONBOARD', 124, 90, 24, 800, 'rgba(255,255,255,.92)', 'left', 3);
+  // episode chip
+  ctx.fillStyle = 'rgba(255,255,255,.16)'; ctx.beginPath(); ctx.roundRect(60, 150, 190, 50, 25); ctx.fill();
+  text('GUIDE  01', 155, 184, 24, 800, '#fff', 'center', 3);
+  // headline: three lines, the sport word in yellow
+  ctx.shadowColor = 'rgba(2,8,40,.35)'; ctx.shadowBlur = 18; ctx.shadowOffsetY = 6;
+  text('CREATE A', 56, 318, 112, 800, '#fff', 'left', -1);
+  text('CRICKET', 56, 436, 128, 800, '#FACC15', 'left', -1);
+  text('MATCH', 56, 552, 112, 800, '#fff', 'left', -1);
+  ctx.shadowColor = 'transparent';
+  // the promise
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.roundRect(60, 590, 330, 70, 16); ctx.fill();
+  text('in 5 easy steps', 225, 637, 36, 800, '#1D4ED8', 'center');
+}
+
+// Guide 02: the real scorer keypad, a press on SIX
+function thumb2() {
+  const W = 1280, H = 720; plate(W, H);
+  const pw = 306, ph = pw * 892 / 412, k = pw / 412;
+  ctx.save(); ctx.translate(990, 362); ctx.rotate(0.06);
+  ctx.shadowColor = 'rgba(2,8,40,.6)'; ctx.shadowBlur = 70; ctx.shadowOffsetY = 30;
+  ctx.fillStyle = '#0B0F18'; ctx.beginPath(); ctx.roundRect(-pw / 2 - 12, -ph / 2 - 12, pw + 24, ph + 24, 46); ctx.fill(); ctx.shadowColor = 'transparent';
+  ctx.strokeStyle = '#3A4252'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.save(); ctx.beginPath(); ctx.roundRect(-pw / 2, -ph / 2, pw, ph, 36); ctx.clip();
+  ctx.drawImage(still, -pw / 2, -ph / 2, pw, ph); ctx.restore();
+  const bx = -pw / 2 + 155.5 * k, by = -ph / 2 + 674 * k;
+  ctx.beginPath(); ctx.arc(bx, by, 34, 0, 7); ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = 5; ctx.stroke();
+  ctx.beginPath(); ctx.arc(bx, by, 24, 0, 7); ctx.fillStyle = 'rgba(15,23,42,.3)'; ctx.fill();
+  ctx.restore();
+  hMark(84, 78, 52, '#fff');
+  text('HARAAN ACTIONBOARD', 124, 90, 24, 800, 'rgba(255,255,255,.92)', 'left', 3);
+  ctx.fillStyle = 'rgba(255,255,255,.16)'; ctx.beginPath(); ctx.roundRect(60, 150, 190, 50, 25); ctx.fill();
+  text('GUIDE  02', 155, 184, 24, 800, '#fff', 'center', 3);
+  ctx.shadowColor = 'rgba(2,8,40,.35)'; ctx.shadowBlur = 18; ctx.shadowOffsetY = 6;
+  text('SCORE YOUR', 56, 318, 104, 800, '#fff', 'left', -1);
+  text('FIRST', 56, 436, 128, 800, '#FACC15', 'left', -1);
+  text('OVER', 56, 552, 112, 800, '#fff', 'left', -1);
+  ctx.shadowColor = 'transparent';
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.roundRect(60, 590, 300, 70, 16); ctx.fill();
+  text('ball by ball', 210, 637, 36, 800, '#1D4ED8', 'center');
+}
+
+window.ready = document.fonts.load('800 40px PJS').then(() => Promise.all([500, 600, 700].map(w => document.fonts.load(`${w} 40px PJS`))))
+  .then(() => !asset.startsWith('thumb') ? null : new Promise(ok => { still = new Image(); still.onload = ok; still.src = asset === 'thumb2' ? 'stills-guide2/screen-keypad.png' : 'stills-guide1/screen-review.png'; }))
+  .then(() => { ({ banner, avatar, thumb, thumb2 })[asset](); return true; });
+</script></body></html>

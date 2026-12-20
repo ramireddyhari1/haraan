@@ -1,0 +1,625 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pulse Venue Partner Onboarding Guide</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=block" rel="stylesheet">
+<style>
+@page { size: A4; margin: 0; }
+:root{
+  --ink:#0F172A; --body:#334155; --muted:#64748B; --line:#E2E8F0; --line2:#CBD5E1;
+  --blue:#2563EB; --mid:#1D4ED8; --deep:#1E3A8A; --night:#0B1533; --wash:#EFF4FF; --paper:#FFFFFF;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff}
+body{font-family:"Plus Jakarta Sans",system-ui,sans-serif;color:var(--body);font-size:9.6pt;line-height:1.55;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.page{width:210mm;height:297mm;position:relative;overflow:hidden;page-break-after:always;padding:20mm 18mm 22mm}
+.page:last-child{page-break-after:auto}
+h1,h2,h3,h4{color:var(--ink);font-weight:800;letter-spacing:-0.02em;line-height:1.15}
+h2{font-size:25pt;margin-bottom:5mm}
+h3{font-size:12pt;font-weight:700;letter-spacing:-0.01em;margin-bottom:1.6mm}
+h4{font-size:9.6pt;font-weight:700;letter-spacing:0}
+p+p{margin-top:2.4mm}
+strong{color:var(--ink);font-weight:700}
+.eyebrow{font-size:7.4pt;font-weight:700;letter-spacing:.22em;text-transform:uppercase;color:var(--blue);margin-bottom:3mm;display:flex;align-items:center;gap:3mm}
+.eyebrow::after{content:"";height:1px;width:14mm;background:var(--blue);opacity:.5}
+.lede{font-size:11.2pt;line-height:1.55;color:var(--body);max-width:150mm;margin-bottom:8mm}
+.rule{height:1px;background:var(--line);margin:7mm 0}
+.mono{font-variant-numeric:tabular-nums}
+
+/* running head + foot */
+.head{position:absolute;top:9mm;left:18mm;right:18mm;display:flex;justify-content:space-between;align-items:center;font-size:7.2pt;color:var(--muted);letter-spacing:.04em}
+.head img{height:3.6mm}
+.foot{position:absolute;bottom:9mm;left:18mm;right:18mm;display:flex;justify-content:space-between;font-size:7.2pt;color:var(--muted);border-top:1px solid var(--line);padding-top:2.6mm}
+.foot b{color:var(--ink);font-weight:700}
+
+/* ---------- cover ---------- */
+.cover{background:var(--night);color:#fff;padding:0}
+.cover .light{position:absolute;inset:0;background:
+  radial-gradient(120mm 90mm at 100% 0%, rgba(37,99,235,.55), transparent 70%),
+  radial-gradient(90mm 70mm at 0% 100%, rgba(37,99,235,.35), transparent 70%);}
+.cover .court{position:absolute;right:-30mm;top:24mm;width:112mm;opacity:.9}
+.cover .inner{position:absolute;inset:0;padding:22mm 20mm;display:flex;flex-direction:column}
+.cover .logo{height:9mm;align-self:flex-start}
+.cover .tag{margin-top:auto;font-size:7.8pt;font-weight:700;letter-spacing:.3em;text-transform:uppercase;color:#93B4FF;display:flex;align-items:center;gap:3mm}
+.cover .tag::before{content:"";width:10mm;height:1px;background:#93B4FF}
+.cover h1{color:#fff;font-size:44pt;line-height:1.02;letter-spacing:-0.035em;margin:5mm 0 6mm;max-width:150mm}
+.cover h1 span{color:#93B4FF}
+.cover .sub{font-size:12pt;line-height:1.5;color:#CBD5E1;max-width:120mm}
+.cover .meta{margin-top:16mm;display:flex;gap:12mm;border-top:1px solid rgba(255,255,255,.18);padding-top:5mm;font-size:8pt;color:#94A3B8}
+.cover .meta b{display:block;color:#fff;font-weight:600;font-size:9pt;margin-top:.8mm}
+
+/* ---------- letter ---------- */
+.lh{display:flex;justify-content:space-between;align-items:flex-start;padding-bottom:5mm;border-bottom:2px solid var(--ink)}
+.lh img{height:7mm}
+.lh .addr{text-align:right;font-size:7.8pt;color:var(--muted);line-height:1.55}
+.lh .addr b{color:var(--ink);font-weight:700}
+.lmeta{display:flex;justify-content:space-between;margin:4.5mm 0 3.5mm;font-size:8.6pt}
+.lmeta .to b{display:block;color:var(--ink);font-size:9.6pt}
+.lmeta .to span{display:inline-block;min-width:60mm;border-bottom:1px solid var(--line2);height:5mm;margin-top:1mm}
+.subj{font-size:15pt;font-weight:800;color:var(--ink);letter-spacing:-0.015em;margin-bottom:2.5mm}
+.lbody{font-size:9.5pt;line-height:1.55}
+.terms{width:100%;border-collapse:collapse;margin:3.5mm 0 4mm}
+.terms td{padding:2.7mm 0;border-top:1px solid var(--line);vertical-align:top}
+.terms tr:last-child td{border-bottom:1px solid var(--line)}
+.terms td.k{width:38mm;font-size:7.4pt;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);padding-top:4.4mm}
+.terms .big{font-size:20pt;font-weight:800;color:var(--blue);letter-spacing:-0.03em;line-height:1;display:inline-block;margin-right:3mm;vertical-align:-1mm}
+.terms .head2{font-size:10.4pt;font-weight:700;color:var(--ink)}
+.terms p{font-size:9pt;margin-top:1mm}
+.terms ul{list-style:none;margin-top:.4mm}
+.terms li{font-size:9pt;padding:.5mm 0;display:grid;grid-template-columns:4mm 1fr}
+.terms li::before{content:"";width:1.6mm;height:1.6mm;border-radius:50%;background:var(--blue);margin-top:1.8mm}
+.terms li b{color:var(--ink)}
+.send{display:grid;grid-template-columns:repeat(3,1fr);gap:4mm;margin:2mm 0 3.5mm}
+.send div{border:1px solid var(--line);border-radius:2.4mm;padding:3.4mm 4mm;position:relative}
+.send div::before{content:"";position:absolute;left:-1px;top:-1px;width:4mm;height:4mm;border-left:2px solid var(--blue);border-top:2px solid var(--blue);border-top-left-radius:2.4mm}
+.send .n{font-size:7.4pt;font-weight:800;color:var(--blue);letter-spacing:.14em}
+.send b{display:block;color:var(--ink);font-size:10pt;margin:.8mm 0 .6mm}
+.send span{font-size:8.2pt}
+.lsign{display:flex;justify-content:space-between;align-items:flex-end;margin-top:3mm}
+.lsign .who{font-size:9.4pt;color:var(--ink);font-weight:700}
+.lsign .who span{display:block;font-weight:500;color:var(--muted);font-size:8.2pt}
+.lsign .who i{display:block;width:48mm;border-bottom:1px solid var(--ink);margin-bottom:2mm;height:8mm}
+.lsign .apply{text-align:right;font-size:8.2pt;color:var(--muted)}
+.lsign .apply b{display:block;font-size:10.5pt;color:var(--blue)}
+/* ---------- contents ---------- */
+.toc{display:grid;grid-template-columns:1fr;margin-top:2mm}
+.toc a{display:grid;grid-template-columns:12mm 1fr auto;align-items:baseline;padding:3.3mm 0;border-bottom:1px solid var(--line);color:var(--ink);text-decoration:none}
+.toc .n{font-size:8pt;font-weight:700;color:var(--blue)}
+.toc .t{font-size:11pt;font-weight:700}
+.toc .t small{display:block;font-size:8.4pt;font-weight:500;color:var(--muted);margin-top:.6mm}
+.toc .p{font-size:9pt;color:var(--muted)}
+.letter{margin-top:9mm;display:grid;grid-template-columns:42mm 1fr;gap:8mm}
+.letter .side{font-size:8pt;color:var(--muted);border-top:2px solid var(--ink);padding-top:3mm}
+.letter .side b{display:block;color:var(--ink);font-size:10pt;margin-bottom:1mm}
+.letter .body{font-size:10pt;line-height:1.65}
+.sig{margin-top:5mm;font-size:9pt;color:var(--ink);font-weight:700}
+.sig span{display:block;font-weight:500;color:var(--muted);font-size:8pt}
+
+/* ---------- about ---------- */
+.twocol{display:grid;grid-template-columns:1fr 1fr;gap:9mm}
+.where{display:grid;grid-template-columns:repeat(3,1fr);gap:0;border-top:2px solid var(--ink);margin-bottom:9mm}
+.where div{padding:4mm 4mm 0 0}
+.where div+div{padding-left:4mm;border-left:1px solid var(--line)}
+.where .k{font-size:7.4pt;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--blue);margin-bottom:1.5mm}
+.leaks{width:100%;border-collapse:collapse;margin-top:3mm}
+.leaks th{font-size:7.4pt;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);text-align:left;padding:0 0 2.5mm;border-bottom:2px solid var(--ink)}
+.leaks td{padding:3.6mm 4mm 3.6mm 0;border-bottom:1px solid var(--line);vertical-align:top}
+.leaks td:first-child{width:9mm;font-weight:800;color:var(--blue);font-size:10pt}
+.leaks td:nth-child(2){width:52mm;color:var(--ink);font-weight:700;font-size:10pt}
+.callout{margin-top:8mm;padding:5mm 6mm;background:var(--wash);border-left:3px solid var(--blue);font-size:9.8pt;color:var(--ink)}
+.callout b{color:var(--deep)}
+
+/* ---------- journey ---------- */
+.steps{position:relative;margin-top:2mm}
+.step{display:grid;grid-template-columns:16mm 1fr 52mm;gap:5mm;padding:3.3mm 0;border-bottom:1px solid var(--line);position:relative}
+.step .num{width:11mm;height:11mm;border-radius:50%;border:1.5px solid var(--blue);color:var(--blue);font-weight:800;font-size:9.5pt;display:flex;align-items:center;justify-content:center;background:#fff;position:relative;z-index:1}
+.step:first-child .num{background:var(--blue);color:#fff}
+.steps::before{content:"";position:absolute;left:5.5mm;top:9mm;bottom:9mm;width:1.5px;background:linear-gradient(var(--blue),#BFD0FA)}
+.step h3{margin-bottom:1mm}
+.step .who{font-size:7.4pt;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:1.2mm}
+.step .get{font-size:8.6pt;color:var(--ink);border-left:1px solid var(--line2);padding-left:4mm}
+.step .get b{display:block;font-size:7.2pt;letter-spacing:.14em;text-transform:uppercase;color:var(--blue);margin-bottom:1mm}
+.url{font-weight:700;color:var(--blue)}
+
+/* ---------- checklist ---------- */
+.check{display:grid;grid-template-columns:1fr 1fr;column-gap:9mm}
+.grp{break-inside:avoid;padding:3.6mm 0 3mm;border-top:1px solid var(--line)}
+.grp h4{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:1.8mm;font-size:10pt}
+.grp h4 em{font-style:normal;font-size:7.2pt;font-weight:700;color:var(--blue);letter-spacing:.14em}
+.grp ul{list-style:none}
+.grp li{display:grid;grid-template-columns:5mm 1fr;align-items:start;font-size:8.8pt;padding:.7mm 0}
+.grp li::before{content:"";width:3mm;height:3mm;border:1.2px solid var(--line2);border-radius:.6mm;margin-top:.9mm}
+.photo{margin-top:6mm;display:grid;grid-template-columns:44mm 1fr;gap:7mm;padding-top:5mm;border-top:2px solid var(--ink)}
+.photo ol{padding-left:4.5mm;font-size:8.8pt}
+.photo li{padding:.5mm 0}
+
+/* ---------- inventory ---------- */
+.defs{display:grid;grid-template-columns:1fr 1fr;column-gap:9mm;row-gap:5mm;margin-bottom:8mm}
+.def h3{display:flex;align-items:center;gap:2.4mm}
+.def svg{width:5mm;height:5mm;flex:none}
+.board{border:1px solid var(--line);border-radius:3mm;padding:5mm 5.5mm 4.5mm}
+.board .bh{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:3.5mm}
+.board .bh b{color:var(--ink);font-size:10pt}
+.board .bh span{font-size:7.4pt;color:var(--muted);letter-spacing:.12em;text-transform:uppercase;font-weight:700}
+.grid{display:grid;grid-template-columns:24mm repeat(8,1fr);gap:1.2mm;font-size:7.4pt}
+.grid .h{color:var(--muted);text-align:center;font-weight:600}
+.grid .c{color:var(--ink);font-weight:700;display:flex;align-items:center}
+.cell{height:8mm;border-radius:1.4mm;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:6.8pt}
+.o{border:1px solid var(--line2);color:var(--muted)}
+.b{background:var(--blue);color:#fff}
+.hd{background:repeating-linear-gradient(135deg,#DBE6FE 0 1.4mm,#EFF4FF 1.4mm 2.8mm);color:var(--deep)}
+.bl{background:#E2E8F0;color:#475569}
+.pk{border:1px solid #F59E0B;color:#B45309}
+.legend{display:flex;gap:5mm;margin-top:3.5mm;font-size:7.6pt;color:var(--muted);flex-wrap:wrap}
+.legend span{display:flex;align-items:center;gap:1.6mm}
+.legend i{width:4mm;height:3mm;border-radius:.8mm;display:inline-block}
+
+.tips{display:grid;grid-template-columns:repeat(3,1fr);margin-top:8mm;border-top:2px solid var(--ink)}
+.tips>div{padding:4mm 5mm 0 0}
+.tips>div+div{padding-left:5mm;border-left:1px solid var(--line)}
+.tips .k{font-size:10pt;font-weight:700;color:var(--ink);margin-bottom:1.4mm}
+.tips p{font-size:8.8pt}
+.eve{margin-top:7mm;padding:5mm 6mm;background:var(--wash);border-radius:3mm}
+.eve h3{margin-bottom:3.5mm}
+.evrow{display:grid;grid-template-columns:repeat(4,1fr);gap:5mm}
+.evrow .t{font-size:9pt;font-weight:800;color:var(--blue);margin-bottom:1mm;padding-top:2mm;border-top:1.5px solid var(--blue)}
+.evrow p{font-size:8.4pt;color:var(--ink)}
+/* ---------- desk ---------- */
+.feat{display:grid;grid-template-columns:1fr 1fr;column-gap:9mm}
+.f{display:grid;grid-template-columns:9mm 1fr;gap:3mm;padding:4mm 0;border-top:1px solid var(--line);break-inside:avoid}
+.f svg{width:6.5mm;height:6.5mm;margin-top:.5mm}
+.f h3{font-size:10.4pt;margin-bottom:1mm}
+.f p{font-size:8.8pt}
+.apps{display:grid;grid-template-columns:1fr 1fr;gap:0;border-top:2px solid var(--ink);margin-bottom:6mm}
+.apps div{padding:4mm 5mm 0 0}
+.apps div+div{padding-left:5mm;border-left:1px solid var(--line)}
+
+/* ---------- money ---------- */
+.flow{display:grid;grid-template-columns:repeat(4,1fr);margin:3mm 0 6mm;position:relative}
+.flow .s{padding:0 4mm 0 0;position:relative}
+.flow .dot{width:9mm;height:9mm;border-radius:50%;background:var(--wash);border:1.5px solid var(--blue);display:flex;align-items:center;justify-content:center;margin-bottom:3.5mm;position:relative;z-index:1}
+.flow .dot svg{width:4.6mm;height:4.6mm}
+.flow::before{content:"";position:absolute;left:4.5mm;right:20%;top:4.5mm;height:1.5px;background:var(--blue);opacity:.35}
+.flow h4{font-size:10pt;margin-bottom:1mm}
+.flow p{font-size:8.6pt}
+.ledger{width:100%;border-collapse:collapse}
+.ledger th{font-size:7.4pt;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);text-align:left;padding:0 3mm 2.5mm 0;border-bottom:2px solid var(--ink)}
+.ledger td{padding:2.5mm 3mm 2.5mm 0;border-bottom:1px solid var(--line);vertical-align:top;font-size:8.9pt}
+.ledger td:first-child{color:var(--ink);font-weight:700;width:40mm}
+.docs{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);margin-top:5mm}
+.docs div{padding:4mm 3mm 0 0}
+.docs div+div{padding-left:3.5mm;border-left:1px solid var(--line)}
+.docs b{display:block;color:var(--ink);font-size:9.6pt;margin-bottom:1mm}
+.docs span{font-size:8.2pt}
+
+/* ---------- standards ---------- */
+.pledge{display:grid;grid-template-columns:1fr 1fr;gap:9mm;margin-bottom:8mm}
+.pledge .col{border-top:2px solid var(--ink);padding-top:4mm}
+.pledge .col.h{border-top-color:var(--blue)}
+.pledge ul{list-style:none}
+.pledge li{padding:2mm 0;border-bottom:1px solid var(--line);font-size:8.9pt;display:grid;grid-template-columns:5mm 1fr}
+.pledge li::before{content:"";width:1.6mm;height:1.6mm;background:var(--ink);border-radius:50%;margin-top:1.9mm}
+.pledge .h li::before{background:var(--blue)}
+.golive{border:1px solid var(--line);border-radius:3mm;padding:5mm 6mm}
+.golive .gl{display:grid;grid-template-columns:1fr 1fr;column-gap:8mm}
+.golive li{list-style:none;display:grid;grid-template-columns:6mm 1fr;padding:1.6mm 0;font-size:8.9pt;border-bottom:1px dashed var(--line)}
+.golive li::before{content:"";width:3.2mm;height:3.2mm;border:1.2px solid var(--blue);border-radius:.6mm;margin-top:.8mm}
+.thirty{display:grid;grid-template-columns:repeat(3,1fr);margin-top:7mm}
+.thirty div{padding-right:5mm}
+.thirty div+div{padding-left:5mm;border-left:1px solid var(--line)}
+.thirty .k{font-size:7.4pt;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--blue);margin-bottom:1.4mm}
+
+/* ---------- contact ---------- */
+.contacts{display:grid;grid-template-columns:repeat(3,1fr);border-top:2px solid var(--ink);margin-bottom:10mm}
+.contacts>div{padding:4.5mm 4mm 0 0}
+.contacts>div+div{padding-left:4.5mm;border-left:1px solid var(--line)}
+.contacts .k{font-size:7.4pt;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);margin-bottom:1.5mm}
+.contacts .v{font-size:11pt;font-weight:700;color:var(--blue);margin-bottom:1.2mm}
+.contacts p{font-size:8.4pt}
+.ack{border:1px solid var(--line2);border-radius:3mm;padding:6mm 7mm}
+.ack h3{margin-bottom:1mm}
+.ack .intro{font-size:8.6pt;color:var(--muted);margin-bottom:6mm}
+.fields{display:grid;grid-template-columns:1fr 1fr;column-gap:9mm;row-gap:8mm}
+.fields div{border-bottom:1px solid var(--ink);padding-bottom:1.2mm;height:12mm;display:flex;align-items:flex-end;font-size:7.4pt;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.fine{margin-top:7mm;font-size:7.6pt;color:var(--muted);line-height:1.6}
+</style>
+</head>
+<body>
+
+<!-- ============ 1. COVER ============ -->
+<section class="page cover">
+  <div class="light"></div>
+  <!-- drawn turf: line art only -->
+  <svg class="court" viewBox="0 0 300 420" fill="none" stroke="#FFFFFF" stroke-width="1.1">
+    <g opacity=".22">
+      <rect x="20" y="20" width="260" height="380" rx="3"/>
+      <line x1="20" y1="210" x2="280" y2="210"/>
+      <circle cx="150" cy="210" r="38"/>
+      <circle cx="150" cy="210" r="2" fill="#fff"/>
+      <rect x="85" y="20" width="130" height="58"/>
+      <rect x="118" y="20" width="64" height="22"/>
+      <path d="M122 78 A34 34 0 0 0 178 78"/>
+      <rect x="85" y="342" width="130" height="58"/>
+      <rect x="118" y="378" width="64" height="22"/>
+      <path d="M122 342 A34 34 0 0 1 178 342"/>
+    </g>
+    <g stroke="#93B4FF" opacity=".7">
+      <path d="M20 26 V20 H26"/><path d="M274 20 H280 V26"/>
+      <path d="M280 394 V400 H274"/><path d="M26 400 H20 V394"/>
+    </g>
+  </svg>
+  <div class="inner">
+    <img class="logo" src="logo-white.png" alt="Haraan">
+    <div class="tag">Pulse · Venue Partners</div>
+    <h1>Venue Partner<br>Onboarding <span>Guide</span></h1>
+    <p class="sub">Everything a turf, court or sports-venue owner needs to go from application to a live listing on Haraan Pulse — and to run the desk once players start booking.</p>
+    <div class="meta">
+      <div>Edition<b>November 2026</b></div>
+      <div>Version<b>1.0</b></div>
+      <div>Apply at<b>haraan.app/become-a-partner</b></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 2. ONBOARDING LETTER ============ -->
+<section class="page" style="padding-top:13mm">
+  <div class="lh">
+    <img src="logo-navy.png" alt="Haraan">
+    <div class="addr"><b>Haraan Pulse · Venue Partnerships</b><br>partners@haraan.app<br>haraan.app</div>
+  </div>
+  <div class="lmeta">
+    <div class="to"><b>To the Owner / Manager</b>Venue: <span></span></div>
+    <div style="text-align:right;color:var(--muted)">Date<br><b style="color:var(--ink)">November 2026</b></div>
+  </div>
+  <div class="subj">Partner onboarding letter</div>
+  <div class="lbody">
+    <p>Dear Venue Partner,</p>
+    <p>We would like to invite your venue to join Haraan Pulse, where players find courts, book slots and score their matches. Our terms are simple, and we have set them out below in full.</p>
+  </div>
+
+  <table class="terms">
+    <tr><td class="k">Commission</td><td><span class="big">8%</span><span class="head2">only on bookings generated through Haraan</span>
+      <p>That means bookings players make on the Haraan app or haraan.app. Walk-ins, phone calls and regulars you book at your own desk carry no commission, even when you record them in the partner app.</p></td></tr>
+    <tr><td class="k">Charges</td><td><span class="head2">No hidden charges</span>
+      <p>No joining fee, no listing fee and no monthly subscription. The 8% is the only charge, and every deduction is shown line by line on your statement.</p></td></tr>
+    <tr><td class="k">What you get</td><td><ul>
+      <li><span><b>Visibility on the Haraan app and website:</b> your venue page with photos, location, hours, prices and reviews, shown to players near you.</span></li>
+      <li><span><b>Live scoring:</b> matches played at your venue are scored ball by ball on ActionBoard and followed live by players and friends.</span></li>
+      <li><span><b>Ball tracking:</b> players who book their slot on Haraan unlock phone-camera ball tracking for that hour, with speed, path and 3D replays of every delivery.</span></li>
+      <li><span><b>Partner app:</b> a day grid for every court, desk payments, shift close-out and booking alerts, free to use.</span></li>
+    </ul></td></tr>
+  </table>
+
+  <div class="lbody"><p><strong>For quick onboarding, please send us three things:</strong></p></div>
+  <div class="send">
+    <div><span class="n">01</span><b>Turf photos</b><span>Recent daylight photos of each court, plus entrance and facilities.</span></div>
+    <div><span class="n">02</span><b>Location details</b><span>Full address, area and city, with the Google Maps pin of your entrance.</span></div>
+    <div><span class="n">03</span><b>Contact number</b><span>The owner or manager's mobile, and a WhatsApp number for updates.</span></div>
+  </div>
+  <div class="lbody"><p>Once we have these, a member of our team will call you, set up your listing with you, and take you live. The rest of this guide explains each step. We look forward to working with you.</p></div>
+
+  <div class="lsign">
+    <div class="who"><i></i>Partnerships Team, Haraan<span>partners@haraan.app</span></div>
+    <div class="apply">Apply online<b>haraan.app/become-a-partner</b></div>
+  </div>
+  <div class="foot"><span><b>Haraan Pulse</b> · Venue Partner Onboarding Guide</span><span class="mono">2 / 11</span></div>
+</section>
+
+<!-- ============ 3. CONTENTS + WELCOME ============ -->
+<section class="page">
+  <div class="head"><img src="logo-navy.png" alt="Haraan"><span>Venue Partner Onboarding Guide</span></div>
+  <div class="eyebrow">Contents</div>
+  <h2>Inside this guide</h2>
+  <nav class="toc">
+    <a><span class="n">01</span><span class="t">About Pulse<small>Where players find you, and the four places a venue loses money</small></span><span class="p">4</span></a>
+    <a><span class="n">02</span><span class="t">Your onboarding journey<small>Six steps from application to first booking</small></span><span class="p">5</span></a>
+    <a><span class="n">03</span><span class="t">What to keep ready<small>A checklist that mirrors the application form</small></span><span class="p">6</span></a>
+    <a><span class="n">04</span><span class="t">Courts, slots &amp; pricing<small>How your inventory is set up and sold</small></span><span class="p">7</span></a>
+    <a><span class="n">05</span><span class="t">Running your desk<small>The partner app and web app, day to day</small></span><span class="p">8</span></a>
+    <a><span class="n">06</span><span class="t">Payments &amp; payouts<small>How money moves, commission, statements and tax documents</small></span><span class="p">9</span></a>
+    <a><span class="n">07</span><span class="t">Standards &amp; go-live<small>What we expect of each other, and the launch checklist</small></span><span class="p">10</span></a>
+    <a><span class="n">08</span><span class="t">Support &amp; acknowledgement<small>Who to contact, and the sign-off sheet</small></span><span class="p">11</span></a>
+  </nav>
+  <div class="letter">
+    <div class="side"><b>Welcome</b>A note from the partnerships team</div>
+    <div class="body">
+      <p>Thank you for choosing to list your venue on Haraan. Pulse is the part of Haraan where players book courts, find games and follow live scores — and every venue on it is set up by our team, with you, rather than left to a self-serve form.</p>
+      <p>This guide walks you through that process: what we will ask for, what happens on our side, and how the partner tools work once you are live. Keep it handy for the first few weeks; most owners find the desk sections most useful after their first busy weekend.</p>
+      <div class="sig">Partnerships team, Haraan<span>partners@haraan.app</span></div>
+    </div>
+  </div>
+  <div class="foot"><span><b>Haraan Pulse</b> · Venue Partner Onboarding Guide</span><span class="mono">3 / 11</span></div>
+</section>
+
+<!-- ============ 3. ABOUT PULSE ============ -->
+<section class="page">
+  <div class="head"><img src="logo-navy.png" alt="Haraan"><span>01 · About Pulse</span></div>
+  <div class="eyebrow">01 — About Pulse</div>
+  <h2>A venue sells time.</h2>
+  <p class="lede">Pulse puts your courts in front of the players already using Haraan to book, play and score their matches — and gives your front desk the tools to keep every hour sold and every rupee accounted for.</p>
+
+  <div class="where">
+    <div><div class="k">Haraan app</div><p>Players browse venues near them, pick a sport, court and slot, and pay in the app.</p></div>
+    <div><div class="k">haraan.app</div><p>Your venue page on the web: photos, hours, location, price chart, amenities and reviews.</p></div>
+    <div><div class="k">Live scoring &amp; tracking</div><p>Matches at your venue are scored live on ActionBoard, and Haraan bookings unlock phone-camera ball tracking — a reason to come back that isn't price.</p></div>
+  </div>
+
+  <h3>The four places a venue loses money</h3>
+  <p>Every lost rupee at a sports venue falls into one of four leaks. Pulse is built to close each one.</p>
+  <table class="leaks">
+    <thead><tr><th></th><th>The leak</th><th>How Pulse closes it</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>The empty slot</td><td>Your free hours are listed live to players nearby. When a booking is cancelled, the waitlist offers that slot to the next players who asked for it.</td></tr>
+      <tr><td>2</td><td>Booked but unpaid</td><td>Online bookings are paid before the court is confirmed. Desk bookings carry a clear paid, part-paid or unpaid status, so the balance is chased before play — not after.</td></tr>
+      <tr><td>3</td><td>Cash that never reached you</td><td>Every desk payment is recorded against the staff member who took it, and each shift closes with a counted-cash check that shows any shortfall.</td></tr>
+      <tr><td>4</td><td>The regular group that drifts away</td><td>Booking records, match history and reviews show you who plays at your venue and how often.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout"><b>Most turf bookings in India still arrive by phone and WhatsApp.</b> Pulse doesn't ask you to give that up — walk-ins and phone bookings go on the same court grid as online ones, so there is one calendar and no double-booking.</div>
+  <div class="foot"><span><b>Haraan Pulse</b> · Venue Partner Onboarding Guide</span><span class="mono">4 / 11</span></div>
+</section>
+
+<!-- ============ 4. JOURNEY ============ -->
+<section class="page">
+  <div class="head"><img src="logo-navy.png" alt="Haraan"><span>02 · Your onboarding journey</span></div>
+  <div class="eyebrow">02 — Your onboarding journey</div>
+  <h2>From application to first booking</h2>
+  <p class="lede" style="margin-bottom:5mm">Six steps. You fill in one form; a person from Haraan does the rest with you on a call.</p>
+
+  <div class="steps">
+    <div class="step"><div class="num">01</div>
+      <div><div class="who">You</div><h3>Apply online</h3><p>Fill in the partner application at <span class="url">haraan.app/become-a-partner</span>. It asks what we need to list a venue — courts, prices, hours, photos — plus contact and payout details.</p></div>
+      <div class="get"><b>You receive</b>A reference number on screen, and on WhatsApp on the number you choose for updates.</div></div>
+    <div class="step"><div class="num">02</div>
+      <div><div class="who">Haraan</div><h3>We call you back</h3><p>A member of the team calls from a Haraan number — the form tells you the call-back window (currently within 24 hours). We go through listing, pricing and payouts.</p></div>
+      <div class="get"><b>You receive</b>Answers to your questions and the commercial terms for your venue.</div></div>
+    <div class="step"><div class="num">03</div>
+      <div><div class="who">Haraan</div><h3>We build your listing</h3><p>Venues on Pulse are created by the Haraan team. Your application becomes a draft venue — courts, slots, prices and photos already filled in from what you sent.</p></div>
+      <div class="get"><b>You receive</b>A draft venue page, not yet visible to players.</div></div>
+    <div class="step"><div class="num">04</div>
+      <div><div class="who">Together</div><h3>Set up your partner account</h3><p>We create your partner account and add your bank or UPI settlement account. You sign in to the Haraan Partner app or the partner web app and invite your desk staff.</p></div>
+      <div class="get"><b>You receive</b>Partner app access, staff invites, and your settlement account on file.</div></div>
+    <div class="step"><div class="num">05</div>
+      <div><div class="who">You</div><h3>Review and approve</h3><p>Check court names, slot times, prices, hours, cancellation terms and photos. We make every change before anything goes public.</p></div>
+      <div class="get"><b>You receive</b>A final walkthrough of your venue page and the go-live checklist (page 10).</div></div>
+    <div class="step"><div class="num">06</div>
+      <div><div class="who">Together</div><h3>Go live</h3><p>We publish your venue. Players can book online immediately, and your desk starts recording walk-ins and phone bookings on the same grid.</p></div>
+      <div class="get"><b>You receive</b>Booking alerts on the partner app and on WhatsApp.</div></div>
+  </div>
+  <div class="foot"><span><b>Haraan Pulse</b> · Venue Partner Onboarding Guide</span><span class="mono">5 / 11</span></div>
+</section>
+
+<!-- ============ 5. CHECKLIST ============ -->
+<section class="page">
+  <div class="head"><img src="logo-navy.png" alt="Haraan"><span>03 · What to keep ready</span></div>
+  <div class="eyebrow">03 — What to keep ready</div>
+  <h2>Before you apply</h2>
+  <p class="lede">The form follows this order. For the quickest onboarding, start with three: <strong>turf photos, location details and a contact number</strong>. Anything else can be settled on the call.</p>
+
+  <div class="check">
+    <div class="grp"><h4>Basics <em>STEP 1</em></h4><ul>
+      <li>Venue name as players know it</li><li>Sports played (cricket, football, badminton, pickleball, basketball, tennis, volleyball, or your own)</li><li>A short description of the venue</li></ul></div>
+    <div class="grp"><h4>Courts &amp; pricing <em>STEP 3</em></h4><ul>
+      <li>Number of courts, turfs or nets, and the sport on each</li><li>Price per hour for each court</li><li>Peak hours and peak price, if you charge more at certain times</li><li>Slot length you prefer: 30 or 60 minutes</li></ul></div>
+    <div class="grp"><h4>Location <em>STEP 2</em></h4><ul>
+      <li>Full address with area and city</li><li>Google Maps pin of the entrance players should use</li><li>Landmark that helps first-time visitors</li></ul></div>
+    <div class="grp"><h4>Hours &amp; cancellation <em>STEP 4</em></h4><ul>
+      <li>Opening and closing time for each day</li><li>Different hours per sport, if any</li><li>Your cancellation and rescheduling terms</li></ul></div>
+    <div class="grp"><h4>Photos <em>STEP 5</em></h4><ul>
+      <li>Recent photos of each court, in daylight</li><li>Entrance, seating, parking and washrooms</li><li>Floodlights on, if you run night slots</li></ul></div>
+    <div class="grp"><h4>Amenities &amp; rules <em>STEP 6</em></h4><ul>
+      <li>Parking, washrooms, drinking water, changing room, floodlights, equipment on hire</li><li>House rules — footwear, arrival time, guests</li></ul></div>
+    <div class="grp"><h4>Contact <em>STEP 7</em></h4><ul>
+      <li>Owner or manager name and mobile number</li><li>WhatsApp number for updates, if different</li><li>Best time for us to call</li></ul></div>
+    <div class="grp"><h4>Payouts <em>STEP 8</em></h4><ul>
+      <li><span>Bank account holder name, account number and IFSC — or a UPI ID</span></li><li>Or choose to share these on the call instead</li></ul></div>
+  </div>
+
+  <div class="photo">
+    <div><h3>Photos that book</h3><p style="font-size:8.6pt">Players decide from the first photo. These are the ones that work.</p></div>
+    <ol>
+      <li><strong>Real and current.</strong> Your own venue as it looks today — no stock images or renders.</li>
+      <li><strong>Landscape, well lit.</strong> Shoot from a corner at chest height so the whole playing area is visible.</li>
+      <li><strong>One court per photo first,</strong> then the facilities. Large files are fine; we prepare sizes for every screen.</li>
+    </ol>
+  </div>
+  <div class="foot"><span><b>Haraan Pulse</b> · Venue Partner Onboarding Guide</span><span class="mono">6 / 11</span></div>
+</section>
+
+<!-- ============ 6. INVENTORY ============ -->
+<section class="page">
+  <div class="head"><img src="logo-navy.png" alt="Haraan"><span>04 · Courts, slots &amp; pricing</span></div>
+  <div class="eyebrow">04 — Courts, slots &amp; pricing</div>
+  <h2>How your inventory is sold</h2>
+  <p class="lede">Players don't book "the venue" — they book a court, for a slot, at a price. Getting these three right is most of what makes a listing sell.</p>
+
+  <div class="defs">
+    <div class="def"><h3><svg viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.6"><rect x="3" y="5" width="18" height="14" rx="1"/><line x1="12" y1="5" x2="12" y2="19"/><circle cx="12" cy="12" r="2.5"/></svg>Courts</h3>
+      <p>Each turf, court or net is listed separately with its own sport and price, so two players can book side-by-side courts at the same time.</p></div>
+    <div class="def"><h3><svg viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.6"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg>Slots</h3>
+      <p>30- or 60-minute slots, generated across your opening hours in one step. Hours can differ by sport — badminton till 11 pm, cricket nets till 9 pm.</p></div>
+    <div class="def"><h3><svg viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.6"><path d="M4 19h16"/><path d="M6 19V11M10 19V7M14 19V13M18 19V5"/></svg>Peak pricing</h3>
+      <p>Set a higher rate for evenings and weekends. The same price shows on the app, the website and your desk, so players never see two numbers.</p></div>
+    <div class="def"><h3><svg viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.6"><rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 4l16 16"/></svg>Blocks</h3>
+      <p>Take a court off sale for maintenance, coaching, a tournament or a private event — a few hours or a whole day — without cancelling anything.</p></div>
+  </div>
+
+  <div class="board">
+    <div class="bh"><b>Your day at a glance</b><span>Illustration · Day grid</span></div>
+    <div class="grid">
+      <div></div><div class="h">6 PM</div><div class="h">6:30</div><div class="h">7 PM</div><div class="h">7:30</div><div class="h">8 PM</div><div class="h">8:30</div><div class="h">9 PM</div><div class="h">9:30</div>
+      <div class="c">Turf A</div><div class="cell b">Booked</div><div class="cell b">Booked</div><div class="cell b">Booked</div><div class="cell b">Booked</div><div class="cell pk">Open</div><div class="cell pk">Open</div><div class="cell b">Booked</div><div class="cell b">Booked</div>
+      <div class="c">Turf B</div><div class="cell o">Open</div><div class="cell o">Open</div><div class="cell hd">Holding</div><div class="cell hd">Holding</div><div class="cell b">Booked</div><div class="cell b">Booked</div><div class="cell o">Open</div><div class="cell o">Open</div>
+      <div class="c">Box nets</div><div class="cell bl">Blocked</div><div class="cell bl">Blocked</div><div class="cell bl">Blocked</div><div class="cell bl">Blocked</div><div class="cell o">Open</div><div class="cell b">Booked</div><div class="cell b">Booked</div><div class="cell o">Open</div>
+    </div>
+    <div class="legend">
+      <span><i class="o" style="border:1px solid #CBD5E1"></i>Open — on sale</span>
+      <span><i style="border:1px solid #F59E0B"></i>Open at peak price</span>
+      <span><i style="background:#2563EB"></i>Booked — online or desk</span>
+      <span><i class="hd"></i>Holding — a player is paying</span>
+      <span><i style="background:#E2E8F0"></i>Blocked by you</span>
+    </div>
+  </div>
+  <p style="margin-top:5mm;font-size:8.8pt"><strong>Holding</strong> means a player has started checkout. The court is kept for them for a few minutes; if they don't finish paying, it returns to sale on its own.</p>
+  <div class="tips">
+    <div><div class="k">Start from today's rate</div><p>List the price your walk-ins already pay. A first online price that undercuts your own desk creates arguments at the counter.</p></div>
+    <div><div class="k">Price the evening, not the day</div><p>Evenings and weekends sell first. Peak pricing earns on those hours without raising the price of the quiet ones.</p></div>
+    <div><div class="k">Block, don't cancel</div><p>If a court is going out for repair or coaching, block it ahead. Cancelling a paid booking costs you the player's trust.</p></div>
+  </div>
+  <div class="foot"><span><b>Haraan Pulse</b> · Venue Partner Onboarding Guide</span><span class="mono">7 / 11</span></div>
+</section>
+
+<!-- ============ 7. DESK ============ -->
+<section class="page">
+  <div class="head"><img src="logo-navy.png" alt="Haraan"><span>05 · Running your desk</span></div>
+  <div class="eyebrow">05 — Running your desk</div>
+  <h2>The partner tools, day to day</h2>
+  <p class="lede">The same desk runs on a phone at the counter or a laptop in the office. Staff see only what their role allows.</p>
+
+  <div class="apps">
+    <div><h3>Haraan Partner app</h3><p>Android app for owners and desk staff. Booking alerts can appear over other apps while you are on duty, so a new booking is never missed.</p></div>
+    <div><h3>Partner web app</h3><p>The same screens in a browser at haraan.app — works on a desktop or iPhone, and can be added to the home screen like an app.</p></div>
+  </div>
+
+  <div class="feat">
+    <div class="f"><svg viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 9h18M9 9v11M15 9v11"/></svg><div><h3>Day grid &amp; walk-ins</h3><p>Every court and hour on one screen. Tap an open cell to book a walk-in or phone caller — it is blocked online the same instant.</p></div></div>
+    <div class="f"><svg viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.6"><rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/></svg><div><h3>UPI QR at the desk</h3><p>Show a QR for the exact amount due. The payment is recorded against the booking — no separate notebook.</p></div></div>
+    <div class="f"><svg viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.6"><path d="M5 4h14v16l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 9h6M9 13h4"/></svg><div><h3>Paid, part-paid, unpaid</h3><p>Take an advance now and the balance at the court. Collect and refund are recorded with who did it and when.</p></div></div>
+    <div class="f"><svg viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.6"><rect x="3" y="7" width="18" height="12" rx="1.5"/><path d="M3 11h18"/><circle cx="16.5" cy="15" r="1.2"/></svg><div><h3>Shift close-out</h3><p>A shift opens when the first cash is taken. At close, staff count the drawer; Pulse shows expected cash and any difference, by name.</p></div></div>
+    <div class="f"><svg viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.6"><circle cx="9" cy="8" r="3"/><path d="M3 19c0-3.3 2.7-5 6-5s6 1.7 6 5"/><path d="M17 8h4M19 6v4"/></svg><div><h3>Waitlist</h3><p>When a slot frees up, it is offered to three waiting players at once. If nobody takes it in 90 minutes, it goes back on sale.</p></div></div>
+    <div class="f"><svg viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.6"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><div><h3>Booking alerts</h3><p>Each new booking reaches the partner app and the owner's WhatsApp, with court, time and amount.</p></div></div>
+    <div class="f"><svg viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.6"><circle cx="8" cy="9" r="2.6"/><circle cx="16" cy="9" r="2.6"/><path d="M3 18c.6-2.6 2.6-4 5-4s4.4 1.4 5 4M11 18c.6-2.6 2.6-4 5-4s4.4 1.4 5 4"/></svg><div><h3>Desk team</h3><p>Invite staff by phone number and choose what each can do — take bookings, change prices, see reports. Pause access when someone leaves.</p></div></div>
+    <div class="f"><svg viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.6"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9 6.8 19.6l1-5.8L3.5 9.7l5.9-.9z"/></svg><div><h3>Reviews</h3><p>Players who played at your venue can rate it. Read every review in one place and see what regulars say.</p></div></div>
+  </div>
+  <div class="eve">
+    <h3>An evening at the desk</h3>
+    <div class="evrow">
+      <div><div class="t">5:45 PM</div><p>Open the day grid. Check the part-paid bookings for tonight.</p></div>
+      <div><div class="t">6:10 PM</div><p>A walk-in team takes Turf B. Book it on the grid; they pay on the UPI QR.</p></div>
+      <div><div class="t">8:05 PM</div><p>A 9 PM booking cancels. The waitlist offers the slot to three players.</p></div>
+      <div><div class="t">11:15 PM</div><p>Count the drawer and close the shift. Any difference shows by name.</p></div>
+    </div>
+  </div>
+  <div class="foot"><span><b>Haraan Pulse</b> · Venue Partner Onboarding Guide</span><span class="mono">8 / 11</span></div>
+</section>
+
+<!-- ============ 8. MONEY ============ -->
+<section class="page">
+  <div class="head"><img src="logo-navy.png" alt="Haraan"><span>06 · Payments &amp; payouts</span></div>
+  <div class="eyebrow">06 — Payments &amp; payouts</div>
+  <h2>How money reaches you</h2>
+  <p class="lede">There are two ways a booking is paid. Both land in one ledger, so your earnings screen always matches what was actually collected.</p>
+
+  <h3 style="margin-bottom:4mm">An online booking</h3>
+  <div class="flow">
+    <div class="s"><div class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.8"><rect x="6" y="3" width="12" height="18" rx="2"/><path d="M10 18h4"/></svg></div><h4>Player pays</h4><p>In the Haraan app or on haraan.app, through Razorpay — UPI, cards or netbanking.</p></div>
+    <div class="s"><div class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.8"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div><h4>Booking confirmed</h4><p>The court is yours to host. It shows as paid on your day grid and in your ledger.</p></div>
+    <div class="s"><div class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.8"><path d="M7 17L17 7"/><circle cx="7.5" cy="7.5" r="2"/><circle cx="16.5" cy="16.5" r="2"/></svg></div><h4>8% commission</h4><p>Deducted only from bookings that came through Haraan. Nothing else is taken.</p></div>
+    <div class="s"><div class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.8"><path d="M4 10l8-5 8 5"/><path d="M6 10v7M10 10v7M14 10v7M18 10v7M4 19h16"/></svg></div><h4>Settlement</h4><p>Paid to your bank account or UPI ID on the schedule in your partner agreement.</p></div>
+  </div>
+
+  <table class="ledger">
+    <thead><tr><th>Topic</th><th>What to know</th></tr></thead>
+    <tbody>
+      <tr><td>Desk payments</td><td>Cash and desk UPI go straight to you, with no commission. They are recorded so your shift close-out and earnings are complete — Haraan does not hold this money.</td></tr>
+      <tr><td>Your commission</td><td><strong>8%, only on bookings generated through Haraan</strong> (the app or haraan.app). Desk bookings carry none. No joining fee, listing fee or subscription, and no hidden charges. The rate also shows on your venue details in the partner app.</td></tr>
+      <tr><td>Settlement account</td><td>One bank account or UPI ID per partner, shared by your staff. Account numbers are stored encrypted, and changing where money goes means entering the details again in full.</td></tr>
+      <tr><td>Refunds</td><td>Recorded in the same ledger as a negative entry, so a refunded booking never shows as income.</td></tr>
+      <tr><td>Earnings screen</td><td>Shows money collected — not money invoiced — with what has already been settled and what is still due to you.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="docs">
+    <div><b>Statements</b><span>Period statements of bookings, commission and settlements.</span></div>
+    <div><b>Tax invoices</b><span>For Haraan's commission, downloadable from the partner app.</span></div>
+    <div><b>TDS</b><span>Deductions shown line by line where they apply.</span></div>
+    <div><b>Form 16A</b><span>TDS certificates available for your tax filing.</span></div>
+  </div>
+  <div class="callout" style="margin-top:5mm"><b>Why is my settlement different from my bookings total?</b> Usually one of three reasons: desk payments are already in your hands, so they are never part of a settlement; the 8% commission and any TDS are deducted from Haraan bookings; and refunded bookings are netted off. Your statement lists each one line by line.</div>
+  <div class="foot"><span><b>Haraan Pulse</b> · Venue Partner Onboarding Guide</span><span class="mono">9 / 11</span></div>
+</section>
+
+<!-- ============ 9. STANDARDS ============ -->
+<section class="page">
+  <div class="head"><img src="logo-navy.png" alt="Haraan"><span>07 · Standards &amp; go-live</span></div>
+  <div class="eyebrow">07 — Standards &amp; go-live</div>
+  <h2>What we expect of each other</h2>
+  <p class="lede">Players trust a booking when it is honoured every time. These are the commitments that keep that trust — on both sides.</p>
+
+  <div class="pledge">
+    <div class="col"><h3>Your commitments</h3><ul>
+      <li>Honour every confirmed booking at the time and court booked.</li>
+      <li>Record walk-ins and phone bookings on the grid, so a court is never sold twice.</li>
+      <li>Block courts in advance for maintenance, coaching or private events.</li>
+      <li>Keep prices, hours and photos current — tell us when they change.</li>
+      <li>Follow the cancellation terms shown on your venue page.</li>
+      <li>Close each shift so cash is counted and accounted for.</li>
+    </ul></div>
+    <div class="col h"><h3>Haraan's commitments</h3><ul>
+      <li>Set up your venue with you and publish nothing you have not approved.</li>
+      <li>Show your venue accurately on the app and the web.</li>
+      <li>Collect online payments securely and settle them on schedule.</li>
+      <li>Give you statements, invoices and TDS documents for every period.</li>
+      <li>Protect your business and payout details.</li>
+      <li>Answer your questions through a named partnerships contact.</li>
+    </ul></div>
+  </div>
+
+  <div class="golive">
+    <h3 style="margin-bottom:3mm">Go-live checklist</h3>
+    <ul class="gl">
+      <li>Every court named the way your staff say it</li>
+      <li>Weekday and peak prices checked court by court</li>
+      <li>Slot length and opening hours correct for each sport</li>
+      <li>Upcoming blocks entered (coaching, events, holidays)</li>
+      <li>Cancellation terms read and agreed</li>
+      <li>At least one photo per court, taken recently</li>
+      <li>Settlement account added</li>
+      <li>Desk staff invited with the right permissions</li>
+      <li>Booking alerts switched on for the person on duty</li>
+      <li>One test walk-in booked and cancelled on the grid</li>
+    </ul>
+  </div>
+
+  <div class="thirty">
+    <div><div class="k">Week 1</div><p>Put every walk-in and phone booking on the grid, even regulars. This is what makes online availability true.</p></div>
+    <div><div class="k">Weeks 2–3</div><p>Close every shift. Review part-paid bookings before each evening rush.</p></div>
+    <div><div class="k">Day 30</div><p>Review with us: which hours sell, which sit empty, and whether peak pricing is set right.</p></div>
+  </div>
+  <div class="foot"><span><b>Haraan Pulse</b> · Venue Partner Onboarding Guide</span><span class="mono">10 / 11</span></div>
+</section>
+
+<!-- ============ 10. SUPPORT + ACK ============ -->
+<section class="page">
+  <div class="head"><img src="logo-navy.png" alt="Haraan"><span>08 · Support &amp; acknowledgement</span></div>
+  <div class="eyebrow">08 — Support &amp; acknowledgement</div>
+  <h2>We're a message away</h2>
+  <p class="lede">For anything about your listing, pricing or payouts, write to the partnerships team. For a player's booking problem, use support.</p>
+
+  <div class="contacts">
+    <div><div class="k">Partnerships</div><div class="v">partners@haraan.app</div><p>Listing changes, pricing, commission, payouts and statements.</p></div>
+    <div><div class="k">Support</div><div class="v">support@haraan.app</div><p>Player bookings, refunds and app issues.</p></div>
+    <div><div class="k">Apply</div><div class="v">haraan.app</div><p>/become-a-partner — share it with another owner you know.</p></div>
+  </div>
+
+  <div class="ack">
+    <h3>Onboarding acknowledgement</h3>
+    <p class="intro">To be completed at the go-live walkthrough. By signing, the venue partner confirms they have reviewed their draft listing and received this guide.</p>
+    <div class="fields">
+      <div>Venue name</div><div>Application reference</div>
+      <div>Partner / owner name</div><div>Mobile number</div>
+      <div>Partner signature</div><div>Date</div>
+      <div>Haraan representative</div><div>Go-live date</div>
+    </div>
+  </div>
+
+  <p class="fine">This guide describes the Haraan Pulse onboarding process and partner tools as of November 2026. Features may change as the product develops. The 8% commission applies only to bookings generated through Haraan. Settlement schedule, cancellation handling and all other commercial terms are governed by your partner agreement with Haraan; where this guide and the agreement differ, the agreement applies.</p>
+  <div class="foot"><span><b>Haraan Pulse</b> · Venue Partner Onboarding Guide</span><span class="mono">11 / 11</span></div>
+</section>
+
+</body>
+</html>

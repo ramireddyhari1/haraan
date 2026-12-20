@@ -1,0 +1,620 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!--
+  ActionBoard Guide 02 - "Scoring your first over". 1920x1080 YouTube tutorial.
+  The phone is the app's cricket scorer, redrawn from ScoringScreen.kt: top bar, hero score,
+  Crease (strike plate), bowler panel + ThisOver, BallGate (BALL / UNDO), BallInPlayStrip,
+  Keypad (0 1 2 3 / 4 6 5,7 UNDO / WD NB BYE LB / OUT), BowlerPicker + BowlerTypePicker,
+  DismissalPicker, FielderPicker, BatsmanPicker, and the reducer's scoring rules.
+  The clock comes from guide2_timeline.js (written by guide2_voice.py).
+-->
+<style>
+@font-face{font-family:PJS;src:url(plusjakartasans_medium.ttf);font-weight:500}
+@font-face{font-family:PJS;src:url(plusjakartasans_semibold.ttf);font-weight:600}
+@font-face{font-family:PJS;src:url(plusjakartasans_bold.ttf);font-weight:700}
+@font-face{font-family:PJS;src:url(plusjakartasans_extrabold.ttf);font-weight:800}
+@font-face{font-family:DSP;src:url(bahnschrift.ttf)}
+html,body{margin:0;background:#000}
+canvas{display:block}
+</style>
+<script src="guide2_timeline.js"></script>
+</head><body>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script>
+const W = 1920, H = 1080, FPS = 30;
+const DURATION = Math.ceil(TL.duration * FPS) / FPS;
+const cv = document.getElementById('c'), main = cv.getContext('2d');
+
+// scorer palette (ScoringScreen.kt)
+const C = { bg: '#F4F7FB', surf: '#FFFFFF', blue: '#2563EB', t1: '#0F172A', t2: '#64748B', t3: '#94A3B8', line: '#E2E8F0',
+  key: '#EEF2F7', olive: '#15803D', red: '#DC2626', four: '#2563EB', six: '#D97706', keyLine: '#CBD5E1', extra: '#E9EEF5' };
+
+// ---------------------------------------------------------------- helpers --
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const p = (t, a, b) => clamp((t - a) / (b - a));
+const lerp = (a, b, k) => a + (b - a) * k;
+const E = { out: k => 1 - Math.pow(1 - k, 3), inOut: k => k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2,
+  back: k => { const c1 = 1.7, c3 = c1 + 1; return 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2); } };
+const Ln = id => TL.lines[id], Sc = n => TL.scenes[n];
+let g = main;
+const font = (w, s, fam = 'PJS') => fam === 'DSP' ? `${s}px DSP` : `${w} ${s}px PJS`;
+function rr(x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
+function fillRR(x, y, w, h, r, col) { rr(x, y, w, h, r); g.fillStyle = col; g.fill(); }
+function strokeRR(x, y, w, h, r, col, lw = 1) { rr(x + lw / 2, y + lw / 2, w - lw, h - lw, r); g.strokeStyle = col; g.lineWidth = lw; g.stroke(); }
+function txt(s, x, y, size, weight, col, align = 'left', track = 0, fam) {
+  g.font = font(weight, size, fam); g.fillStyle = col; g.textAlign = align; g.textBaseline = 'alphabetic';
+  g.letterSpacing = track + 'px'; g.fillText(s, x, y); g.letterSpacing = '0px';
+}
+function tw(s, size, weight, fam, track = 0) { g.font = font(weight, size, fam); g.letterSpacing = track + 'px'; const w = g.measureText(s).width; g.letterSpacing = '0px'; return w; }
+function ellip(s, maxw, size, weight) { if (tw(s, size, weight) <= maxw) return s; while (s.length > 1 && tw(s + '…', size, weight) > maxw) s = s.slice(0, -1); return s + '…'; }
+function wrapLines(s, maxw, size, weight) {
+  g.font = font(weight, size); const out = []; let line = '';
+  for (const w of s.split(' ')) { const tst = line ? line + ' ' + w : w; if (g.measureText(tst).width > maxw && line) { out.push(line); line = w; } else line = tst; }
+  if (line) out.push(line); return out;
+}
+function line(x1, y1, x2, y2, col, lw) { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.strokeStyle = col; g.lineWidth = lw; g.lineCap = 'round'; g.stroke(); }
+function circ(x, y, r, fill, stroke, lw = 1.5) { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw; g.stroke(); } }
+const alpha = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+
+// ------------------------------------------------------------ line icons --
+function icon(kind, x, y, s, col, lw = 1.8) {
+  g.save(); g.translate(x, y); g.strokeStyle = col; g.fillStyle = col; g.lineWidth = lw; g.lineCap = 'round'; g.lineJoin = 'round';
+  const k = s / 24; g.scale(k, k); g.lineWidth = lw / k;
+  const P = pts => { g.beginPath(); pts.forEach(([a, b], i) => i ? g.lineTo(a, b) : g.moveTo(a, b)); g.stroke(); };
+  const O = (cx, cy, r) => { g.beginPath(); g.arc(cx, cy, r, 0, 7); g.stroke(); };
+  switch (kind) {
+    case 'back': P([[19, 12], [5, 12]]); P([[11, 6], [5, 12], [11, 18]]); break;
+    case 'plus': P([[12, 5], [12, 19]]); P([[5, 12], [19, 12]]); break;
+    case 'check': P([[5, 12.5], [10, 17.5], [19, 7]]); break;
+    case 'flag': P([[5, 21], [5, 4]]); g.beginPath(); g.moveTo(5, 4); g.lineTo(18, 4); g.lineTo(15, 8.5); g.lineTo(18, 13); g.lineTo(5, 13); g.stroke(); break;
+    case 'mic': g.beginPath(); g.roundRect(9, 3, 6, 11, 3); g.stroke(); g.beginPath(); g.arc(12, 10.5, 6.5, 0.15, Math.PI - 0.15); g.stroke(); P([[12, 17], [12, 21]]); break;
+    case 'share': O(18, 5.5, 2.6); O(6, 12, 2.6); O(18, 18.5, 2.6); P([[8.3, 10.8], [15.7, 6.7]]); P([[8.3, 13.2], [15.7, 17.3]]); break;
+    case 'translate': P([[3, 6], [12, 6]]); P([[7.5, 4], [7.5, 6]]); g.beginPath(); g.moveTo(10, 6); g.quadraticCurveTo(8.5, 12, 4, 15); g.stroke(); g.beginPath(); g.moveTo(5.5, 9); g.quadraticCurveTo(8, 13, 11, 14); g.stroke();
+      P([[12.5, 21], [16.5, 11], [20.5, 21]]); P([[14, 17.5], [19, 17.5]]); break;
+    case 'undo': P([[9, 14], [4, 9], [9, 4]]); g.beginPath(); g.moveTo(4, 9); g.lineTo(14, 9); g.arc(14, 14.5, 5.5, -Math.PI / 2, Math.PI / 2); g.lineTo(8, 20); g.stroke(); break;
+    case 'cricket': P([[17, 3.5], [20.5, 7]]); g.beginPath(); g.moveTo(18.5, 5); g.lineTo(8, 15.5); g.lineTo(5, 15.5); g.lineTo(5, 12.5); g.lineTo(15.5, 2); g.closePath(); g.stroke(); O(18, 18, 2.6); break;
+  }
+  g.restore();
+}
+
+// ================================================================= TIMES ==
+const T = {};
+const at = (id, k) => Ln(id).a + (Ln(id).b - Ln(id).a) * k;   // k = share of the way through a line
+T.dlg = Ln('o1').a + 1.2; T.mahesh = at('o2', 0.8); T.pace = at('o3', 0.33);
+T.ball1 = at('b1', 0.9); T.one = at('b3', 0.45);
+T.ball2 = at('b4', 0.42); T.dot = at('b4', 0.68);
+T.ball3 = at('w1', 0.14); T.wd = Ln('w1').b + 0.05;
+T.ball4 = at('f1', 0.04); T.four = Ln('f1').b - 0.15;
+T.ball5 = at('n1', 0.3); T.six = at('n1', 0.6); T.undo = Ln('n2').b - 0.15; T.two = at('n3', 0.9);
+T.ball6 = at('k1', 0.05); T.out = at('k1', 0.88); T.caught = at('k2', 0.9); T.arjun = Ln('k3').b + 0.2; T.suresh = Ln('k4').b + 0.1;
+T.ball7 = at('v1', 0.3); T.last = at('v1', 0.52); T.naveen = Ln('v2').b + 0.1; T.spin = T.naveen + 0.9;
+
+// every action on the scorer: [time, event, arg, tapped rect id]
+const EV = [
+  [T.dlg, 'dlgOpen'], [T.mahesh, 'pickBowler', 'Mahesh', 'bw_Mahesh'], [T.pace, 'type', 'pace', 'ty_pace'],
+  [T.ball1, 'BALL', 0, 'ballKey'], [T.one, '1', 0, 'k_1'],
+  [T.ball2, 'BALL', 0, 'ballKey'], [T.dot, '0', 0, 'k_0'],
+  [T.ball3, 'BALL', 0, 'ballKey'], [T.wd, 'WD', 0, 'k_WD'],
+  [T.ball4, 'BALL', 0, 'ballKey'], [T.four, '4', 0, 'k_4'],
+  [T.ball5, 'BALL', 0, 'ballKey'], [T.six, '6', 0, 'k_6'], [T.undo, 'UNDO', 0, 'undo'], [T.two, '2', 0, 'k_2'],
+  [T.ball6, 'BALL', 0, 'ballKey'], [T.out, 'OUT', 0, 'k_OUT'], [T.caught, 'caught', 0, 'dis_caught'],
+  [T.arjun, 'fielder', 'Arjun Reddy', 'fd_Arjun Reddy'], [T.suresh, 'bat', 'Suresh', 'bt_Suresh'],
+  [T.ball7, 'BALL', 0, 'ballKey'], [T.last, '1', 0, 'k_1'], [T.naveen, 'pickBowler', 'Naveen', 'bw_Naveen'], [T.spin, 'type', 'spin', 'ty_spin'],
+];
+const TAPS = EV.filter(e => e[3]).map(e => ({ t: e[0], id: e[3] }));
+// [from, to, rect id] - a soft ring that points at something without pressing it
+const RINGS = [
+  [Ln('u1').a, Ln('u1').b + .3, 'hero'], [Ln('u2').a, Ln('u2').b + .3, 'crease'], [Ln('u3').a, at('u3', .42), 'bowlerRow'], [at('u3', .42), Ln('u3').b + .5, 'overRow'],
+  [Ln('b2').a, Ln('b2').b + .2, 'inplay'], [at('b3', .62), Ln('b3').b + .4, 'crease'],
+  [at('w1', .3), T.wd - .25, 'extrasRow'], [Ln('w2').a + .3, Ln('w2').b + .3, 'overRow'],
+  [at('f1', .45), T.four - .3, 'boundRow'], [Ln('n2').a, T.undo - .3, 'undo'], [at('k3', .55), Ln('k3').b + .1, 'notSure'],
+  [at('v2', .4), Ln('v2').b - .05, 'bowlerList'], [Ln('v3').a, Ln('v3').b + .3, 'hero'], [Ln('e1').a + .2, Ln('e1').b, 'flag'],
+].map(([a, b, id]) => ({ a, b, id }));
+window.TAPS = TAPS.map(x => x.t);
+
+// ============================================================ SCORER STATE ==
+const BAT = [{ n: 'Ravi Teja', c: 1 }, { n: 'Kiran Rao', vc: 1 }, { n: 'Suresh' }];
+const BOWL = [{ n: 'Mahesh' }, { n: 'Arjun Reddy', c: 1 }, { n: 'Naveen' }, { n: 'Vinod', vc: 1 }];
+const MAX_OVERS = 6;
+const clone = o => JSON.parse(JSON.stringify(o));
+function reduce(s, ev) {
+  const rot = x => { const a = x.striker; x.striker = x.non; x.non = a; };
+  const overEnd = x => { if (x.balls > 0 && x.balls % 6 === 0) { rot(x); x.over = []; } };
+  if ('0123456'.includes(ev)) {
+    const r = +ev; s.runs += r; s.balls++; s.striker.r += r; s.striker.b++; s.bowler.b++; s.bowler.r += r; s.over.push(ev); s.log.push(ev);
+    if (r % 2) rot(s); overEnd(s);
+  } else if (ev === 'WD' || ev === 'NB') { s.runs++; s.bowler.r++; const tk = ev === 'WD' ? 'Wd' : 'Nb'; s.over.push(tk); s.log.push(tk); }
+  return s;
+}
+// replay every event up to t: the scorer's state plus what is on screen and when it changed
+function sim(t) {
+  let s = { runs: 0, wk: 0, balls: 0, striker: { n: 'Ravi Teja', r: 0, b: 0 }, non: { n: 'Kiran Rao', r: 0, b: 0 }, bowler: { n: 'Bowler', b: 0, r: 0, w: 0 },
+    over: [], log: [], dismissed: [] };
+  const ui = { hist: [], awaiting: true, inPlay: false, inPlayT: 0, openingSet: false, dlg: null, dlgT: -9, prevDlg: null, mode: 'keypad', modeT: -9, prevMode: null,
+    sides: ['Ravi Teja', 'Kiran Rao'], left: true, plateT: -9, newT: -9, ballT: -9, types: {} };
+  const setDlg = (d, tt) => { ui.prevDlg = ui.dlg; ui.dlg = d; ui.dlgT = tt; };
+  for (const [et, ev, arg] of EV) {
+    if (et > t) break;
+    const before = s.balls;
+    if (ev === 'dlgOpen') setDlg({ k: 'bowler', opening: true }, et);
+    else if (ev === 'pickBowler') { s.bowler = { n: arg, b: 0, r: 0, w: 0 }; setDlg({ k: 'type', name: arg, opening: ui.dlg.opening }, et); }
+    else if (ev === 'type') { ui.types[s.bowler.n] = arg; if (ui.dlg.opening) ui.openingSet = true; setDlg(null, et); }
+    else if (ev === 'BALL') { ui.awaiting = false; ui.inPlay = true; ui.inPlayT = et; ui.ballT = et; }
+    else if (ev === 'UNDO') { const h = ui.hist.pop(); s = h; ui.inPlay = false; ui.awaiting = false; }
+    else if (ev === 'OUT') setDlg({ k: 'dismissal' }, et);
+    else if (ev === 'caught') setDlg({ k: 'fielder' }, et);
+    else if (ev === 'fielder') setDlg({ k: 'batsman', atCrease: [s.striker.n, s.non.n] }, et);
+    else if (ev === 'bat') {
+      ui.hist.push(clone(s)); const out = s.striker.n;
+      s.wk++; s.balls++; s.bowler.b++; s.bowler.w++; s.striker = { n: arg, r: 0, b: 0 }; s.over.push('W'); s.log.push('W'); s.dismissed.push(out);
+      if (s.balls % 6 === 0) { const a = s.striker; s.striker = s.non; s.non = a; s.over = []; }
+      ui.inPlay = false; ui.awaiting = true; ui.newT = et; setDlg(null, et);
+    } else {   // a run or an extra
+      ui.hist.push(clone(s)); s = reduce(s, ev); ui.inPlay = false; ui.awaiting = true; ui.newT = et;
+      if (s.balls > before && s.balls % 6 === 0) setDlg({ k: 'bowler', opening: false, last: s.bowler.n }, et);
+    }
+    // which side each name stands on (Crease keeps batters where they stand; the strike moves)
+    const names = [s.striker.n, s.non.n], sd = ui.sides;
+    if (!(names.includes(sd[0]) && names.includes(sd[1]))) {
+      if (names.includes(sd[0])) sd[1] = names.find(n => n !== sd[0]); else if (names.includes(sd[1])) sd[0] = names.find(n => n !== sd[1]); else { sd[0] = names[0]; sd[1] = names[1]; }
+    }
+    const left = s.striker.n === sd[0]; if (left !== ui.left) { ui.left = left; ui.plateT = et; }
+    const mode = ui.awaiting && ui.openingSet ? 'gate' : 'keypad';
+    if (mode !== ui.mode) { ui.prevMode = ui.mode; ui.mode = mode; ui.modeT = et; }
+  }
+  return { s, ui };
+}
+
+// ============================================================ PHONE SCREEN ==
+const SW = 412, SH = 892, K = 2.6;
+const scr = document.createElement('canvas'); scr.width = SW * K; scr.height = SH * K;
+const sg = scr.getContext('2d');
+let R = {};
+const reg = (id, x, y, w, h) => { R[id] = { x, y, w, h }; };
+function pressAt(t, times) { let m = 0; for (const x of times || []) m = Math.max(m, p(t, x - 0.06, x + 0.08) * (1 - p(t, x + 0.08, x + 0.3))); return m; }
+const tapsOf = id => TAPS.filter(x => x.id === id).map(x => x.t);
+const initials = n => { const ps = n.trim().split(/\s+/); return ps.length === 1 ? ps[0].slice(0, 2).toUpperCase() : (ps[0][0] + ps[1][0]).toUpperCase(); };
+const oversText = b => `${Math.floor(b / 6)}.${b % 6}`;
+
+function statusBar() {
+  txt('9:41', 22, 21, 13, 700, C.t1);
+  g.fillStyle = C.t1; for (let i = 0; i < 4; i++) g.fillRect(SW - 76 + i * 5, 16 - i * 2.5, 3, 4 + i * 2.5);
+  strokeRR(SW - 48, 9, 24, 12, 3.5, C.t1, 1.2); g.fillStyle = C.t1; g.fillRect(SW - 45.5, 11.5, 15, 7); g.fillRect(SW - 23, 13, 2, 4);
+}
+function face(cx, cy, size, name, accent) {   // ScorerFace: initials in a tinted ring
+  circ(cx, cy, size / 2, alpha(accent, .14)); circ(cx, cy, size / 2 - (size >= 48 ? 1 : .75), null, alpha(accent, .55), size >= 48 ? 2 : 1.5);
+  txt(initials(name), cx, cy + size * .12, size * .34, 700, accent, 'center', .5);
+}
+function crest(cx, cy, r, code, col) { circ(cx, cy, r, alpha(col, .12)); circ(cx, cy, r - 1, null, col, 2); txt(code, cx, cy + r * .28, r * .72, 800, col, 'center'); }
+
+const TOPB = 88;           // top bar bottom (status bar + 60dp row)
+const HERO_END = 236, CREASE_Y = 247, PANEL_Y = 341, OVER_Y = 411, BOT_Y = 481, NAV = 18;
+
+function topBar(t) {
+  statusBar();
+  const cy = 58; const icons = ['flag', 'mic', 'plus', 'share', 'translate'];
+  circ(34, cy, 20, C.surf); icon('back', 24, cy - 10, 20, C.t1);
+  let x = SW - 14 - 20;
+  for (let i = icons.length - 1; i >= 0; i--) { circ(x, cy, 20, C.surf); icon(icons[i], x - 10, cy - 10, 20, C.t1); if (icons[i] === 'flag') reg('flag', x - 20, cy - 20, 40, 40); x -= 50; }
+  const left = 54, right = x + 50 - 20 - 10 + 0, w = (SW - 14 - 5 * 40 - 4 * 10) - left - 10;
+  txt(ellip('Ramnagar Royals', w, 17, 700), left + w / 2, cy + 6, 17, 700, C.t1, 'center');
+}
+function hero(st, t) {
+  const s = st.s, x = 18;
+  // runs / wickets in the display face; the number lands with a small lift when it changes
+  const lift = 1 - E.out(p(t, st.ui.newT, st.ui.newT + .25));
+  const by = 146;
+  g.save(); g.globalAlpha = 1 - lift * .6; txt(String(s.runs), x, by + lift * 10, 48, 400, C.t1, 'left', 0, 'DSP'); g.restore();
+  let xx = x + tw(String(s.runs), 48, 400, 'DSP');
+  txt('/', xx, by, 48, 400, alpha(C.t1, .35), 'left', 0, 'DSP'); xx += tw('/', 48, 400, 'DSP');
+  txt(String(s.wk), xx, by, 48, 400, C.t1, 'left', 0, 'DSP'); xx += tw(String(s.wk), 48, 400, 'DSP') + 12;
+  txt(oversText(s.balls), xx, by - 20, 19, 700, C.t1); txt(`of ${MAX_OVERS} overs`, xx, by - 4, 11, 500, C.t2);
+  // figures
+  const crr = s.balls ? (s.runs * 6 / s.balls).toFixed(2) : '0.00';
+  let fx = x; const fy = by + 28;
+  [['CRR', crr], ['BALLS LEFT', String(MAX_OVERS * 6 - s.balls)]].forEach(([l, v]) => {
+    txt(l, fx, fy, 10, 800, C.t2, 'left', .8); fx += tw(l, 10, 800, 'PJS', .8) + 6; txt(v, fx, fy + .5, 14, 700, C.t1); fx += tw(v, 14, 700) + 18; });
+  txt('Ramnagar Royals won the toss & chose to bat.  ·', x, fy + 26, 11.5, 500, C.t2);
+  txt('Ramnagar School Ground', x, fy + 41, 11.5, 500, C.t2);
+  crest(SW - 18 - 30, 160, 30, 'RR', C.blue);
+  reg('hero', 8, TOPB + 2, SW - 16, HERO_END - TOPB - 6);
+  line(0, HERO_END, SW, HERO_END, C.line, 1);
+}
+function batGlyph(x, y) { g.save(); g.translate(x + 6, y + 8); g.rotate(28 * Math.PI / 180); g.fillStyle = C.blue; rr(-1.5, -8, 3, 6, 1.5); g.fill(); rr(-2.1, -2.7, 4.2, 10.7, 1); g.fill(); g.restore(); }
+function crease(st, t) {
+  const { s, ui } = st, half = (SW - 20) / 2, y = CREASE_Y, h = 84;
+  const k = E.out(p(t, ui.plateT, ui.plateT + .35)), target = ui.left ? 0 : 1, plate = lerp(1 - target, target, k);
+  fillRR(10 + half * plate + 2, y, half - 4, h, 16, alpha(C.blue, .07)); strokeRR(10 + half * plate + 2, y, half - 4, h, 16, alpha(C.blue, .22), 1);
+  const byName = n => s.striker.n === n ? { ...s.striker, on: true } : { ...s.non, on: false };
+  [byName(ui.sides[0]), byName(ui.sides[1])].forEach((b, i) => {
+    const mir = i === 1, cy = y + h / 2;
+    const fx = mir ? 10 + 2 * half - 10 - 23 : 10 + 10 + 23;
+    face(fx, cy, 46, b.n, b.on ? C.blue : C.t2);
+    const tx = mir ? fx - 23 - 10 : fx + 23 + 10, al = mir ? 'right' : 'left';
+    const nm = b.n, nw = tw(nm, 14, 600);
+    if (mir) { txt(nm, tx, cy - 15, 14, 600, b.on ? C.blue : C.t1, 'right'); if (b.on) batGlyph(tx - nw - 16, cy - 28); }
+    else { txt(nm, tx, cy - 15, 14, 600, b.on ? C.blue : C.t1); if (b.on) batGlyph(tx + nw + 4, cy - 28); }
+    const rs = String(b.r), bs = ` (${b.b})`;
+    if (mir) { txt(bs, tx, cy + 12, 13, 500, C.t2, 'right'); txt(rs, tx - tw(bs, 13, 500), cy + 12, 22, 400, C.t1, 'right', 0, 'DSP'); }
+    else { txt(rs, tx, cy + 12, 22, 400, C.t1, 'left', 0, 'DSP'); txt(bs, tx + tw(rs, 22, 400, 'DSP'), cy + 12, 13, 500, C.t2); }
+    txt(b.b ? 'SR ' + (b.r * 100 / b.b).toFixed(1) : 'Yet to face', tx, cy + 28, 10.5, 500, C.t2, al);
+  });
+  reg('crease', 10, y, SW - 20, h);
+}
+function bubble(cx, cy, tok, sc = 1) {
+  const u = tok.toUpperCase(); const lab = u === '0' ? '•' : u === 'WD' ? 'wd' : u === 'NB' ? 'nb' : tok;
+  let bg, fg, ring = null;
+  if (u === '6') { bg = C.six; fg = '#fff'; } else if (u === '4') { bg = C.four; fg = '#fff'; } else if (u === 'W') { bg = C.red; fg = '#fff'; }
+  else if (u === '0') { bg = C.key; fg = C.t2; } else if (u === 'WD' || u === 'NB') { bg = alpha(C.six, .12); fg = '#B45309'; ring = alpha(C.six, .45); }
+  else { bg = C.surf; fg = C.t1; ring = C.t3; }
+  g.save(); g.translate(cx, cy); g.scale(sc, sc);
+  circ(0, 0, 19, bg); if (ring) circ(0, 0, 18.25, null, ring, 1.5);
+  txt(lab, 0, lab.length > 1 ? 4.5 : 5.5, lab.length > 1 ? 12 : 15, 700, fg, 'center'); g.restore();
+}
+function emptyBall(cx, cy) { g.save(); g.setLineDash([5, 4]); circ(cx, cy, 18, null, C.keyLine, 1.5); g.restore(); }
+function panel(st, t) {
+  const { s, ui } = st;
+  g.fillStyle = C.surf; g.fillRect(0, PANEL_Y, SW, BOT_Y - PANEL_Y);
+  const ry = PANEL_Y + 14;
+  face(37, ry + 21, 42, s.bowler.n, C.blue);
+  txt('BOWLING', 68, ry + 16, 9.5, 800, C.t2, 'left', 1); txt(s.bowler.n, 68, ry + 35, 15, 600, C.t1);
+  const b = s.bowler, cols = [['O', oversText(b.b)], ['R', String(b.r)], ['W', String(b.w), b.w ? C.red : C.t1], ['ECON', b.b ? (b.r * 6 / b.b).toFixed(1) : '–']];
+  let x = SW - 16;
+  for (let i = cols.length - 1; i >= 0; i--) { const [l, v, c] = cols[i]; const w = Math.max(tw(l, 9, 800, 'PJS', .6), tw(v, 15, 700));
+    txt(l, x - w / 2, ry + 14, 9, 800, C.t2, 'center', .6); txt(v, x - w / 2, ry + 34, 15, 700, c || C.t1, 'center'); x -= w + 14; }
+  reg('bowlerRow', 12, ry - 4, SW - 24, 50);
+  // this over: six places, extras sit between them
+  const oy = OVER_Y, toks = s.over;
+  const runs = toks.reduce((a, k) => a + (k === 'W' ? 0 : (k === 'Wd' || k === 'Nb') ? 1 : +k), 0);
+  txt(`OVER ${Math.floor(s.balls / 6) + 1}`, 16, oy + 11, 10, 800, C.t2, 'left', 1);
+  txt(`${runs} ${runs === 1 ? 'run' : 'runs'}`, SW - 16, oy + 11, 12, 700, C.t1, 'right');
+  let bx = 16 + 19; const cy = oy + 21 + 19;
+  toks.forEach((k, i) => { const newest = i === toks.length - 1; const sc = newest ? lerp(.55, 1, E.back(p(t, ui.newT, ui.newT + .35))) : 1; bubble(bx, cy, k, sc); bx += 46; });
+  const legal = toks.filter(k => k !== 'Wd' && k !== 'Nb').length;
+  for (let i = 0; i < 6 - legal; i++) { emptyBall(bx, cy); bx += 46; }
+  reg('overRow', 12, oy - 2, SW - 24, 64);
+}
+
+// ---- bottom: BALL gate or keypad --------------------------------------------
+function cricketBall(cx, cy, r, spin) {
+  circ(cx, cy + r * .12, r, 'rgba(0,0,0,.2)');
+  const gr = g.createRadialGradient(cx - r * .35, cy - r * .35, 0, cx - r * .35, cy - r * .35, r * 1.6); gr.addColorStop(0, '#fff'); gr.addColorStop(1, '#D6E0F0');
+  circ(cx, cy, r, gr);
+  g.save(); g.beginPath(); g.arc(cx, cy, r, 0, 7); g.clip(); g.translate(cx, cy); g.rotate(spin); g.setLineDash([r * .13, r * .09]); g.lineCap = 'round';
+  for (const dx of [-.12, .12]) { g.beginPath(); g.arc(-r * 2.55 + dx * r + r * 1.15, 0, r * 1.15, -58 * Math.PI / 180, 58 * Math.PI / 180); g.strokeStyle = C.blue; g.lineWidth = r * .08; g.stroke(); }
+  g.restore();
+}
+function gate(st, t) {
+  const { s, ui } = st, y0 = BOT_Y;
+  const gr = g.createLinearGradient(0, y0, 0, SH); gr.addColorStop(0, '#F8FAFC'); gr.addColorStop(1, C.key); g.fillStyle = gr; g.fillRect(0, y0, SW, SH - y0);
+  txt('NEXT DELIVERY', 12, y0 + 24, 10, 800, C.t2, 'left', 1);
+  txt(`${Math.floor(s.balls / 6)}.${s.balls % 6 + 1}`, 12 + tw('NEXT DELIVERY', 10, 800, 'PJS', 1) + 8, y0 + 24.5, 12, 700, C.t1);
+  const top = y0 + 38, bot = SH - NAV - 10, h = bot - top;
+  const canUndo = ui.hist.length > 0, full = SW - 16;
+  const bw = canUndo ? (full - 8) * 2.2 / 3.2 : full;
+  // BALL: a face on a darker base that it travels into
+  const press = pressAt(t, tapsOf('ballKey')), travel = press * 5;
+  fillRR(8, top, bw, h, 20, '#1E3A8A');
+  const fg = g.createLinearGradient(0, top, 0, top + h); fg.addColorStop(0, press > .3 ? '#2563EB' : '#3B82F6'); fg.addColorStop(1, press > .3 ? '#1D4ED8' : C.blue);
+  fillRR(8, top + travel, bw, h - 5, 20, fg);
+  g.save(); rr(8, top + travel, bw, h - 5, 20); g.clip(); const hl = g.createLinearGradient(0, top, 0, top + 20); hl.addColorStop(0, 'rgba(255,255,255,.38)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
+  strokeRR(8, top + travel, bw, h - 5, 20, hl, 1); g.restore();
+  const cx = 8 + bw / 2, cy = top + travel + (h - 5) / 2;
+  const last = tapsOf('ballKey').filter(x => x <= t).pop(), fl = last !== undefined && t - last < .3 ? p(t, last, last + .26) : 0;
+  g.save(); g.globalAlpha = 1 - fl; g.translate(cx, cy - 46 - fl * 46 * 2.4); g.scale(1 - fl * .45, 1 - fl * .45); cricketBall(0, 0, 23, t * 2 * Math.PI / 5.2); g.restore();
+  txt('BALL', cx + 2, cy + 22, 30, 400, '#fff', 'center', 4, 'DSP');
+  txt(`${s.bowler.n} to ${s.striker.n}`, cx, cy + 44, 12, 500, 'rgba(255,255,255,.85)', 'center');
+  reg('ballKey', 8, top, bw, h);
+  if (canUndo) {
+    const ux = 8 + bw + 8, uw = full - bw - 8, pr = pressAt(t, tapsOf('undo'));
+    g.save(); g.translate(ux + uw / 2, top + h / 2); g.scale(1 - pr * .05, 1 - pr * .05); g.translate(-ux - uw / 2, -top - h / 2);
+    fillRR(ux, top, uw, h, 16, pr > .2 ? alpha(C.blue, .16) : C.surf); strokeRR(ux, top, uw, h, 16, pr > .2 ? alpha(C.blue, .6) : C.keyLine, 1);
+    const mx = ux + uw / 2, my = top + h / 2;
+    circ(mx, my - 28, 16, alpha(C.blue, .12)); icon('undo', mx - 9, my - 37, 18, C.blue, 2);
+    txt('UNDO', mx, my + 8, 14, 700, C.t1, 'center', 1);
+    const word = { '0': 'dot', '4': 'four', '6': 'six', 'W': 'wicket', 'Wd': 'wide', 'Nb': 'no-ball' };
+    const lb = s.over.length ? s.over[s.over.length - 1] : s.log[s.log.length - 1];
+    txt(lb ? 'Last: ' + (word[lb] || ({ '1': 'one', '2': 'two', '3': 'three', '5': 'five' })[lb] || lb) : 'Last ball', mx, my + 25, 11, 500, C.t2, 'center');
+    g.restore(); reg('undo', ux, top, uw, h);
+  }
+}
+function inPlayStrip(st, t, y) {
+  const { s, ui } = st, h = 48;
+  g.fillStyle = alpha(C.blue, .07); g.fillRect(0, y, SW, h);
+  const ring = ((t - ui.inPlayT) % 1.1) / 1.1;
+  circ(23, y + 24, 9 * (.35 + ring * .65), alpha(C.blue, .5 * (1 - ring))); circ(23, y + 24, 3.5, C.blue);
+  txt('BALL IN PLAY', 40, y + 20, 10.5, 800, C.blue, 'left', 1);
+  const sec = Math.max(0, Math.floor(t - ui.inPlayT));
+  txt('0:' + String(sec).padStart(2, '0'), 40 + tw('BALL IN PLAY', 10.5, 800, 'PJS', 1) + 6, y + 20, 11, 600, C.t2);
+  txt(`${s.bowler.n} to ${s.striker.n}`, 40, y + 37, 12, 500, C.t1);
+  const dw = tw('Dead ball', 12, 600) + 24; fillRR(SW - 14 - dw, y + 8, dw, 32, 16, C.surf); strokeRR(SW - 14 - dw, y + 8, dw, 32, 16, C.keyLine, 1);
+  txt('Dead ball', SW - 14 - dw / 2, y + 28, 12, 600, C.t1, 'center');
+  reg('inplay', 4, y + 2, SW - 8, h - 4);
+  return h;
+}
+const KINDS = { DOT: C.t2, RUN: C.t1, FOUR: C.four, SIX: C.six, EXTRA: C.t2, UNDO: C.blue, OUT: C.red };
+function key(x, y, w, h, label, kind, id, t, sub) {
+  const ac = KINDS[kind], tinted = ['FOUR', 'SIX', 'OUT', 'UNDO'].includes(kind), solid = kind === 'OUT', pr = pressAt(t, tapsOf(id));
+  g.save(); g.translate(x + w / 2, y + h / 2); g.scale(1 - pr * .06, 1 - pr * .06); g.translate(-x - w / 2, -y - h / 2);
+  const bg = solid ? (pr > .3 ? '#B91C1C' : ac) : pr > .3 && tinted ? alpha(ac, .42) : pr > .3 ? '#E2E8F0' : tinted ? alpha(ac, .2) : kind === 'EXTRA' ? C.extra : C.surf;
+  fillRR(x, y, w, h, 14, bg); if (!solid) strokeRR(x, y, w, h, 14, tinted ? alpha(ac, .75) : C.keyLine, tinted ? 1.5 : 1);
+  const col = solid ? '#fff' : ac, cy = y + h / 2;
+  if (kind === 'EXTRA' || kind === 'UNDO' || kind === 'OUT') txt(label, x + w / 2, cy + (kind === 'OUT' ? 6.5 : 5.5), kind === 'EXTRA' ? 15 : kind === 'OUT' ? 18 : 14, 700, col, 'center', kind === 'OUT' ? 2 : 0);
+  else { const fs = sub ? 28 : 30; txt(label, x + w / 2, cy + (sub ? 6 : 10.5), fs, 400, col, 'center', 0, 'DSP'); if (sub) txt(sub, x + w / 2, cy + 20, 9, 800, alpha(ac, .9), 'center', 1.2); }
+  g.restore(); reg(id, x, y, w, h);
+}
+function keypad(st, t) {
+  const { ui } = st; let y0 = BOT_Y;
+  const gr = g.createLinearGradient(0, y0, 0, SH); gr.addColorStop(0, '#F8FAFC'); gr.addColorStop(1, C.key); g.fillStyle = gr; g.fillRect(0, y0, SW, SH - y0);
+  if (ui.inPlay) y0 += inPlayStrip(st, t, y0);
+  const top = y0 + 8, bot = SH - NAV - 10, avail = bot - top - 24, ws = [1.1, 1.1, .8, .86], tot = 3.86;
+  const kw = (SW - 16 - 24) / 4;
+  const rows = [
+    [['0', 'DOT', 'k_0'], ['1', 'RUN', 'k_1'], ['2', 'RUN', 'k_2'], ['3', 'RUN', 'k_3']],
+    [['4', 'FOUR', 'k_4', 'FOUR'], ['6', 'SIX', 'k_6', 'SIX'], ['5,7', 'RUN', 'k_5'], ['UNDO', 'UNDO', 'k_UNDO']],
+    [['WD', 'EXTRA', 'k_WD'], ['NB', 'EXTRA', 'k_NB'], ['BYE', 'EXTRA', 'k_BYE'], ['LB', 'EXTRA', 'k_LB']],
+  ];
+  let y = top;
+  rows.forEach((row, ri) => { const h = avail * ws[ri] / tot; row.forEach(([l, k, id, sub], i) => key(8 + i * (kw + 8), y, kw, h, l, k, id, t, sub));
+    if (ri === 1) reg('boundRow', 4, y - 4, 2 * kw + 16, h + 8); if (ri === 2) reg('extrasRow', 4, y - 4, SW - 8, h + 8); y += h + 8; });
+  key(8, y, SW - 16, avail * ws[3] / tot, 'OUT', 'OUT', 'k_OUT', t);
+}
+function bottom(st, t) {
+  const { ui } = st, k = E.out(p(t, ui.modeT, ui.modeT + .22));
+  const draw = (m) => m === 'gate' ? gate(st, t) : keypad(st, t);
+  if (k < 1 && ui.prevMode) {
+    const keep = { ...R }; g.save(); g.globalAlpha = 1 - k; draw(ui.prevMode); g.restore(); R = { ...R, ...keep };
+    g.save(); g.globalAlpha = k; g.translate(0, (1 - k) * (ui.mode === 'keypad' ? 60 : 0)); draw(ui.mode); g.restore();
+  } else draw(ui.mode);
+  g.fillStyle = 'rgba(0,0,0,0)'; fillRR(SW / 2 - 60, SH - 10, 120, 4, 2, '#CBD5E1');
+}
+
+// ---- dialogs ------------------------------------------------------------------
+function dlgCard(lines, t0, t, fn) {
+  // centred Dialog: white, 18dp corners, 20dp padding; content height measured by a dry pass
+  const w = SW - 56, x = 28;
+  const keep = { ...R }; g.save(); g.globalAlpha = 0; const h = fn(x + 20, 0, w - 40, true) + 40; g.restore(); R = keep;
+  const y = (SH - h) / 2;
+  fillRR(x, y, w, h, 18, C.surf); fn(x + 20, y + 20, w - 40, false);
+}
+function rowBox(x, y, w, h, id, t) { const pr = pressAt(t, tapsOf(id)); fillRR(x, y, w, h, 12, pr > .2 ? '#E2E8F0' : C.bg); reg(id, x, y, w, h); }
+function dlgBowler(d, t) {
+  return (x, y, w) => {
+    txt(d.opening ? 'INNINGS START' : 'OVER COMPLETE', x, y + 11, 11, 700, C.blue); txt(d.opening ? 'Select the opening bowler' : 'Select the next bowler', x, y + 37, 17, 700, C.t1);
+    let yy = y + 60; const opts = d.opening ? BOWL : BOWL.filter(m => m.n !== d.last); const y1 = yy;
+    opts.forEach(m => { rowBox(x, yy, w, 58, 'bw_' + m.n, t); face(x + 31, yy + 29, 38, m.n, C.blue); txt(m.n, x + 62, yy + 34, 15, 600, C.t1);
+      if (m.c || m.vc) txt(m.c ? 'C' : 'VC', x + 62 + tw(m.n, 15, 600) + 8, yy + 33, 10, 800, C.blue); yy += 66; });
+    reg('bowlerList', x - 4, y1 - 4, w + 8, yy - y1); return yy - 8 - y;
+  };
+}
+function dlgType(d, t) {
+  return (x, y, w) => {
+    txt('BOWLING TYPE', x, y + 11, 11, 700, C.blue); txt(`How does ${d.name} bowl?`, x, y + 37, 17, 700, C.t1);
+    const ls = wrapLines('Asked once per bowler. It is what lets Haraan show how wickets fall at a ground.', w, 12.5, 500);
+    ls.forEach((l, i) => txt(l, x, y + 60 + i * 17, 12.5, 500, C.t2));
+    let yy = y + 60 + ls.length * 17 + 8;
+    [['Pace', 'Fast, medium, seam', 'pace'], ['Spin', 'Off, leg, orthodox', 'spin'], ['Not sure', 'Leaves it unrecorded', 'none']].forEach(([a, b, v]) => {
+      rowBox(x, yy, w, 62, 'ty_' + v, t); txt(a, x + 16, yy + 28, 15, 600, v === 'none' ? C.t2 : C.t1); txt(b, x + 16, yy + 46, 11.5, 500, C.t2); yy += 70; });
+    return yy - 8 - y;
+  };
+}
+function dlgDismissal(t) {
+  return (x, y, w) => {
+    txt('WICKET', x, y + 11, 11, 700, C.red); txt('How was the batter out?', x, y + 37, 17, 700, C.t1);
+    let yy = y + 60;
+    [['Bowled', 'bowled'], ['Caught', 'caught'], ['LBW', 'lbw'], ['Run out', 'runout'], ['Stumped', 'stumped']].forEach(([l, v]) => {
+      rowBox(x, yy, w, 48, 'dis_' + v, t); icon('cricket', x + 16, yy + 16, 16, C.red, 1.8); txt(l, x + 42, yy + 29.5, 15, 600, C.t1); yy += 56; });
+    return yy - 8 - y;
+  };
+}
+function dlgFielder(t) {
+  return (x, y, w) => {
+    txt('FIELDING', x, y + 11, 11, 700, C.red); txt('Who took the catch?', x, y + 37, 17, 700, C.t1);
+    let yy = y + 60;
+    BOWL.forEach(m => { rowBox(x, yy, w, 48, 'fd_' + m.n, t); txt(m.n, x + 16, yy + 29.5, 15, 600, C.t1); yy += 56; });
+    yy += 4; txt('Not sure', x + w / 2, yy + 28, 14, 600, alpha(C.t1, .6), 'center'); reg('notSure', x + w / 2 - 70, yy + 6, 140, 34);
+    return yy + 44 - y;
+  };
+}
+function dlgBatsman(d, t, st) {
+  return (x, y, w) => {
+    txt('WICKET', x, y + 11, 11, 700, C.red); txt('Select the new batsman', x, y + 37, 17, 700, C.t1);
+    let yy = y + 60;
+    BAT.filter(m => !d.atCrease.includes(m.n) && !st.s.dismissed.includes(m.n)).forEach(m => {
+      rowBox(x, yy, w, 58, 'bt_' + m.n, t); face(x + 31, yy + 29, 38, m.n, C.olive); txt(m.n, x + 62, yy + 34, 15, 600, C.t1); yy += 66; });
+    return yy - 8 - y;
+  };
+}
+function drawDialog(d, st, t, k) {
+  if (!d || k <= 0) return;
+  g.save(); g.globalAlpha = k; g.fillStyle = 'rgba(15,23,42,.5)'; g.fillRect(0, 0, SW, SH);
+  const sc = .94 + .06 * k; g.translate(SW / 2, SH / 2); g.scale(sc, sc); g.translate(-SW / 2, -SH / 2);
+  const fn = d.k === 'bowler' ? dlgBowler(d, t) : d.k === 'type' ? dlgType(d, t) : d.k === 'dismissal' ? dlgDismissal(t) : d.k === 'fielder' ? dlgFielder(t) : dlgBatsman(d, t, st);
+  dlgCard(null, 0, t, fn); g.restore();
+}
+
+function scrScorer(t) {
+  const st = sim(t);
+  fillRR(0, 0, SW, SH, 0, C.bg);
+  topBar(t); hero(st, t); crease(st, t); panel(st, t); bottom(st, t);
+  // the dialog fades in over the screen; one replacing another swaps in place
+  const { ui } = st, k = E.out(p(t, ui.dlgT, ui.dlgT + .2));
+  if (ui.dlg && ui.prevDlg && k < 1) { const keep = { ...R }; drawDialog(ui.prevDlg, st, t, 1 - k); R = keep; drawDialog(ui.dlg, st, t, 1); }
+  else if (ui.dlg) drawDialog(ui.dlg, st, t, k);
+  else if (ui.prevDlg && k < 1) { const keep = { ...R }; drawDialog(ui.prevDlg, st, t, 1 - k); R = keep; }
+}
+
+function drawScreen(t) {
+  R = {}; g = sg; g.setTransform(K, 0, 0, K, 0, 0); g.clearRect(0, 0, SW, SH);
+  scrScorer(t); drawRings(t); drawFinger(t);
+  g = main;
+}
+function drawScreenBare(t) { R = {}; g = sg; g.setTransform(K, 0, 0, K, 0, 0); scrScorer(t); g = main; }
+
+// ------------------------------------------------- touch indicator + rings --
+function collect() {
+  for (const tp of TAPS) { drawScreenBare(tp.t - 0.02); const r = R[tp.id]; tp.pos = r ? { x: r.x + r.w / 2, y: r.y + r.h / 2 } : { x: SW / 2, y: SH / 2 }; if (!r) console.log('missing tap rect', tp.id, tp.t); }
+  for (const rg of RINGS) { drawScreenBare((rg.a + rg.b) / 2); const r = R[rg.id]; rg.r = r ? { ...r } : null; if (!r) console.log('missing ring rect', rg.id); }
+}
+function drawRings(t) {
+  for (const rg of RINGS) {
+    if (!rg.r || t < rg.a || t > rg.b) continue;
+    const k = Math.min(E.out(p(t, rg.a, rg.a + .35)), 1 - p(t, rg.b - .3, rg.b)), r = rg.r;
+    g.globalAlpha = k; strokeRR(r.x - 5, r.y - 5, r.w + 10, r.h + 10, 18, '#F59E0B', 3); g.globalAlpha = 1;
+  }
+}
+function drawFinger(t) {
+  let tp = null, prev = null;
+  for (let i = 0; i < TAPS.length; i++) if (t >= TAPS[i].t - 0.6 && t <= TAPS[i].t + 0.45) { tp = TAPS[i]; prev = TAPS[i - 1]; break; }
+  if (!tp) return;
+  let { x, y } = tp.pos; let a = 1;
+  if (prev && tp.t - prev.t < 1.3) { const k = E.inOut(p(t, prev.t + .1, tp.t - .1)); x = lerp(prev.pos.x, x, k); y = lerp(prev.pos.y, y, k); }
+  else a = p(t, tp.t - .6, tp.t - .35);
+  a *= 1 - p(t, tp.t + .25, tp.t + .45);
+  const press = p(t, tp.t - .08, tp.t) * (1 - p(t, tp.t + .05, tp.t + .25));
+  const rk = p(t, tp.t, tp.t + .45);
+  if (rk > 0 && rk < 1) circ(tp.pos.x, tp.pos.y, 20 + rk * 26, null, `rgba(15,23,42,${.35 * (1 - rk)})`, 2.2);
+  g.globalAlpha = a; circ(x, y, 19 - press * 3, 'rgba(15,23,42,.22)', 'rgba(255,255,255,.95)', 2.5); g.globalAlpha = 1;
+}
+
+// ============================================================ STAGE (16:9) ==
+const SCENES = {
+  intro: { kick: 'ACTIONBOARD GUIDE · EPISODE 02', head: '' },
+  open: { kick: 'BEFORE THE FIRST BALL', head: 'Pick the bowler' },
+  tour: { kick: 'THE SCORER', head: 'Know the screen' },
+  ball: { kick: 'EVERY DELIVERY', head: 'BALL, then result' },
+  extras: { kick: 'EXTRAS', head: 'Wides & no-balls' },
+  four: { kick: 'BOUNDARIES', head: 'Fours & sixes' },
+  undo: { kick: 'MISTAKES', head: 'Undo a ball' },
+  wicket: { kick: 'WICKETS', head: 'Out, and who’s in' },
+  over: { kick: 'END OF THE OVER', head: 'Next bowler' },
+  tips: { kick: 'GOOD TO KNOW', head: 'Stop play' },
+  outro: { kick: 'UP NEXT', head: '' },
+};
+const CHECKS = {
+  open: [['Opening bowler: Mahesh', T.mahesh], ['Bowls pace', T.pace]],
+  tour: [['Score, overs, run rate', Ln('u1').a + .6], ['Blue plate = on strike', Ln('u2').a + 2.4], ['Bowler’s figures', Ln('u3').a + 1], ['Six circles, one per ball', at('u3', .6)]],
+  ball: [['BALL as the bowler runs in', T.ball1], ['Viewers see it live', Ln('b2').a + .6], ['1 run · strike changes', T.one], ['Dot ball: 0', T.dot]],
+  extras: [['Extras row: WD · NB · BYE · LB', at('w1', .4)], ['Wide: +1 run', T.wd], ['Bowled again, no circle used', Ln('w2').a + 2.2]],
+  four: [['FOUR and SIX keys', at('f1', .55)], ['Four!', T.four]],
+  undo: [['Wrong key: 6', T.six], ['UNDO · Last: six', T.undo], ['Re-entered: 2 runs', T.two]],
+  wicket: [['OUT', T.out], ['Caught', T.caught], ['Fielder: Arjun Reddy', T.arjun], ['New batter: Suresh', T.suresh]],
+  over: [['Last ball: 1 run', T.last], ['Next bowler: Naveen', T.naveen], ['9/1 after one over', Ln('v3').a + .4]],
+  tips: [['Flag  ·  stop play or end match', Ln('e1').a + 2.4]],
+};
+const SCENE_ORDER = ['intro', 'open', 'tour', 'ball', 'extras', 'four', 'undo', 'wicket', 'over', 'tips', 'outro'];
+const sceneAt = t => { let s = 'intro'; for (const n of SCENE_ORDER) if (t >= Sc(n).a - 0.3) s = n; return s; };
+const lineAt = t => { let best = null; for (const id in TL.lines) { const l = TL.lines[id]; if (t >= l.a - 0.15 && t <= l.b + 0.35) best = l; } return best; };
+
+const ZOOM = { intro: 1.0, open: 1.3, tour: 1.12, ball: 1.3, extras: 1.3, four: 1.3, undo: 1.3, wicket: 1.3, over: 1.3, tips: 1.25, outro: 1.0 };
+const PX = 1360, PY = 540, PS = 1.0;
+function camera(t) {
+  let z = 1, prevZ = 1;
+  for (const n of SCENE_ORDER) { const a = Sc(n).a - 0.3; z = lerp(prevZ, ZOOM[n], E.inOut(p(t, a, a + 0.9))); if (t < a) break; prevZ = ZOOM[n]; }
+  const DEF = 470;
+  let best = null, w = 0;
+  for (const tp of TAPS) { if (!tp.pos) continue;
+    const k = Math.min(E.inOut(p(t, tp.t - 1.1, tp.t - 0.45)), 1 - E.inOut(p(t, tp.t + 0.6, tp.t + 1.4)));
+    if (k > w) { w = k; best = tp; } }
+  let ty = best ? best.pos.y : DEF;
+  if (best && t > best.t) { const nx = TAPS[TAPS.indexOf(best) + 1];
+    if (nx && nx.pos && nx.t - best.t < 2.2) { ty = lerp(best.pos.y, nx.pos.y, E.inOut(p(t, best.t + .1, nx.t - .45))); w = 1; } }
+  // rings pull the camera too, a little more gently
+  for (const rg of RINGS) { if (!rg.r) continue; const k = Math.min(E.inOut(p(t, rg.a - .5, rg.a + .2)), 1 - E.inOut(p(t, rg.b - .2, rg.b + .6))) * .9;
+    if (k > w) { w = k; ty = rg.r.y + rg.r.h / 2; } }
+  let fy = lerp(DEF, ty, w);
+  const half = (H / 2 - 40) / (PS * z);
+  fy = clamp(fy, half - 30, SH - half + 30);
+  if (z < 1.05) fy = SH / 2;
+  return { z, fy };
+}
+
+function stageBg() {
+  main.fillStyle = '#EEF2F8'; main.fillRect(0, 0, W, H);
+  const gr = main.createRadialGradient(PX, PY, 80, PX, PY, 760); gr.addColorStop(0, 'rgba(255,255,255,.95)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  main.fillStyle = gr; main.fillRect(0, 0, W, H);
+}
+function drawPhone(t, cam) {
+  const { z, fy } = cam, s = PS * z;
+  const enter = E.out(p(t, 3.0, 4.4)); if (enter <= 0) return;
+  main.save();
+  main.translate(PX + (1 - enter) * 520, PY - (fy - SH / 2) * s);
+  main.scale(s, s); main.translate(-SW / 2, -SH / 2);
+  main.shadowColor = 'rgba(15,23,42,.28)'; main.shadowBlur = 60 / s; main.shadowOffsetY = 26 / s;
+  main.beginPath(); main.roundRect(-13, -13, SW + 26, SH + 26, 58); main.fillStyle = '#10151F'; main.fill(); main.shadowColor = 'transparent';
+  main.beginPath(); main.roundRect(-11, -11, SW + 22, SH + 22, 56); main.strokeStyle = '#3A4252'; main.lineWidth = 1.5; main.stroke();
+  main.save(); main.beginPath(); main.roundRect(0, 0, SW, SH, 46); main.clip(); main.drawImage(scr, 0, 0, SW, SH); main.restore();
+  main.beginPath(); main.arc(SW / 2, 17, 6, 0, 7); main.fillStyle = '#05070B'; main.fill();
+  main.restore();
+}
+
+function M(fn) { const s = g; g = main; fn(); g = s; }
+// the over so far, as the scorecard prints it - grows under the checklist all episode
+function overStrip(t) {
+  const st = sim(t), toks = st.s.log; if (t < T.ball1 - .5) return;
+  const k = E.out(p(t, T.ball1 - .5, T.ball1)); main.globalAlpha = k;
+  txt('THIS OVER', 120, 958, 17, 800, C.t2, 'left', 2.4);
+  let x = 120 + 40;
+  toks.forEach((tk, i) => { const newest = i === toks.length - 1; const sc = newest ? lerp(.55, 1, E.back(p(t, st.ui.newT, st.ui.newT + .35))) : 1;
+    g.save(); g.translate(x, 1010); g.scale(1.7, 1.7); if (tk === '0') circ(0, 0, 19 * sc, null, C.keyLine, 1); bubble(0, 0, tk, sc); g.restore(); x += 76; });
+  const legal = toks.filter(k => k !== 'Wd' && k !== 'Nb').length;
+  for (let i = 0; i < 6 - legal; i++) { g.save(); g.translate(x, 1010); g.scale(1.7, 1.7); emptyBall(0, 0); g.restore(); x += 76; }
+  if (t >= T.last) { const kk = E.out(p(t, T.last + .3, T.last + .8)); main.globalAlpha = k * kk; txt(`= ${st.s.runs}/${st.s.wk}`, x + 4, 1022, 34, 800, C.t1); }
+  main.globalAlpha = 1;
+}
+function drawLeft(t) {
+  const sn = sceneAt(t), S = SCENES[sn], a = Sc(sn).a - 0.3, k = E.out(p(t, a, a + .6));
+  M(() => {
+    txt('HARAAN', 120, 104, 22, 800, C.t1, 'left', 3);
+    line(242, 97, 282, 97, C.t3, 1.2);
+    txt('ACTIONBOARD GUIDES', 296, 104, 15, 700, C.t2, 'left', 2.2);
+    if (sn === 'intro') {
+      const k1 = E.out(p(t, .2, 1.0)), k2 = E.out(p(t, .6, 1.5)), k3 = E.out(p(t, 1.2, 2.0));
+      main.globalAlpha = k1; txt('EPISODE 02', 120, 380 + (1 - k1) * 20, 22, 800, C.blue, 'left', 3);
+      main.globalAlpha = k2; txt('Scoring your', 116, 486 + (1 - k2) * 26, 104, 800, C.t1, 'left', -2); txt('first over', 116, 600 + (1 - k2) * 26, 104, 800, C.t1, 'left', -2);
+      main.globalAlpha = k3; txt('BALL, runs, extras, undo and a wicket, on the Haraan scorer.', 120, 680, 28, 500, C.t2);
+      main.globalAlpha = 1; return;
+    }
+    if (sn === 'outro') {
+      const k1 = E.out(p(t, a, a + .7)), k2 = E.out(p(t, a + .4, a + 1.2));
+      main.globalAlpha = k1; txt('UP NEXT · EPISODE 03', 120, 330, 22, 800, C.blue, 'left', 3);
+      txt('Joining a match', 116, 440, 92, 800, C.t1, 'left', -2); txt('with a code', 116, 544, 92, 800, C.t1, 'left', -2);
+      main.globalAlpha = k2;
+      ['01  Create a cricket match', '04  Ball tracking with one phone', '05  Insights, XP and the leaderboard'].forEach((e, i) => txt(e, 120, 636 + i * 46, 28, 600, C.t2));
+      fillRR(120, 790, 238, 64, 32, '#DC2626'); txt('Subscribe', 239, 832, 26, 800, '#fff', 'center');
+      main.globalAlpha = 1; return;
+    }
+    main.globalAlpha = k;
+    txt(S.kick, 120, 300 + (1 - k) * 14, 22, 800, C.blue, 'left', 3);
+    txt(S.head, 116, 390 + (1 - k) * 20, 78, 800, C.t1, 'left', -1.5);
+    (CHECKS[sn] || []).forEach(([label, when], i) => {
+      const y = 470 + i * 56, on = t >= when, kk = E.out(p(t, when, when + .35));
+      if (on) { circ(140, y, 16, C.blue); main.save(); main.globalAlpha *= kk; icon('check', 129, y - 11, 22, '#fff', 2.6); main.restore(); }
+      else circ(140, y, 15, null, '#CBD5E1', 2);
+      txt(label, 174, y + 10, 30, on ? 700 : 500, on ? C.t1 : C.t3);
+    });
+    main.globalAlpha = 1;
+    const ln = lineAt(t);
+    if (ln) {
+      const ka = Math.min(p(t, ln.a - .15, ln.a + .1), 1 - p(t, ln.b + .15, ln.b + .35));
+      main.globalAlpha = ka;
+      const ls = wrapLines(ln.text, 760, 30, 600), y0 = 860 - (ls.length - 1) * 42;
+      ls.forEach((l, i) => txt(l, 120, y0 + i * 42, 30, 600, C.t1));
+      main.globalAlpha = 1;
+    }
+    if (sn !== 'tips') overStrip(t);
+  });
+}
+
+// =============================================================== RENDER ==
+function renderFrame(t) {
+  main.setTransform(1, 0, 0, 1, 0, 0); g = main;
+  stageBg(); drawScreen(t); drawPhone(t, camera(t)); drawLeft(t);
+  const f = Math.max(1 - p(t, 0, .5), p(t, DURATION - .8, DURATION));
+  if (f > 0) { main.fillStyle = `rgba(0,0,0,${f})`; main.fillRect(0, 0, W, H); }
+}
+window.DURATION = DURATION; window.FPS = FPS; window.renderFrame = renderFrame;
+window.ready = Promise.all([document.fonts.load('800 40px PJS'), document.fonts.load('40px DSP')]).then(() => Promise.all([500, 600, 700].map(w => document.fonts.load(`${w} 40px PJS`))))
+  .then(() => { collect(); renderFrame(0); return true; });
+</script>
+</body></html>

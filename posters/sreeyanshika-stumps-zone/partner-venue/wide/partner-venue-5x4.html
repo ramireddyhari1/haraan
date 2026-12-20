@@ -1,0 +1,137 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Partner venue 5x4</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700&display=block" rel="stylesheet">
+<style>
+  /* 2500 x 2000 units = 5 ft wide x 4 ft tall. Print: 60 x 48 in. */
+  @page { size: 60in 48in; margin: 0; }
+  @font-face { font-family: 'DINish'; src: local('Bahnschrift'), url('file:///C:/Windows/Fonts/bahnschrift.ttf'); }
+  :root { --navy: #0A1E40; --ink: #0D2546; --blue: #0E61C7; --gold: #F0A83C; --pale: #C3D9FD; --desc: #3A4B5E; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: var(--navy); }
+  html.print { zoom: 2.304; }
+  body { -webkit-print-color-adjust: exact; print-color-adjust: exact; font-family: 'DINish'; }
+  .poster { position: relative; width: 2500px; height: 2000px; overflow: hidden; background: #EEF2FA; }
+  .cond { font-variation-settings: 'wdth' 75, 'wght' 700; font-weight: 700; }
+  .reg  { font-variation-settings: 'wdth' 100, 'wght' 600; font-weight: 600; }
+
+  /* header */
+  .hdr { position: absolute; left: 0; top: 0; width: 2500px; height: 224px; background: url('weave-tile.png') repeat; }
+  .hdr .frame { position: absolute; left: 34px; top: 26px; right: 34px; height: 172px; border: 2px solid rgba(255,255,255,.07); }
+  .hdr img { position: absolute; left: 50%; top: 65px; height: 94px; transform: translateX(-50%); }
+  .hdr .lbl { position: absolute; top: 89px; font-size: 36px; letter-spacing: .26em; color: var(--pale); line-height: 1; }
+  .hdr .l { left: 69px; } .hdr .r { right: 69px; margin-right: -.26em; }
+  .rule { position: absolute; left: 0; width: 2500px; height: 10px; background: var(--gold); box-shadow: 0 -1px 0 #1A1C22; }
+
+  .facets { position: absolute; left: 0; top: 234px; width: 2500px; height: 1290px; object-fit: cover; object-position: top; }
+
+  /* headline stack, centred */
+  .center { position: absolute; left: 0; width: 2500px; text-align: center; line-height: 1; }
+  .official { top: 273px; font-size: 59px; letter-spacing: .36em; padding-left: .36em; color: var(--ink); }
+  .official em { font-style: normal; color: var(--blue); }
+  .pv { top: 328px; font-size: 230px; letter-spacing: .012em; color: var(--ink); }
+  .band { position: absolute; left: 718px; top: 555px; width: 1064px; height: 103px; background: var(--navy);
+    box-shadow: 0 14px 24px -10px rgba(10,30,64,.45); display: flex; align-items: center; justify-content: center; gap: 30px; }
+  .band span { font-size: 76px; line-height: 1; letter-spacing: .085em; color: #fff; padding-left: .085em; transform: translateY(2px); }
+  .band i { width: 15px; height: 15px; background: var(--gold); transform: rotate(45deg); flex: none; }
+  .tag { top: 688px; font-size: 50px; letter-spacing: .15em; padding-left: .15em; color: var(--ink); display: flex; justify-content: center; align-items: center; gap: 0; }
+  .tag em { font-style: normal; color: var(--blue); }
+  .tag i { display: inline-block; width: 70px; height: 4px; background: var(--gold); margin: 0 34px 0 14px; }
+
+  /* cards */
+  .card { position: absolute; top: 770px; height: 686px; box-shadow: 0 20px 34px -8px rgba(10,30,64,.22); background: #fff; }
+  .card > img { display: block; width: 877px; height: 686px; }
+  .c3 { left: 1944px; width: 456px; }
+  .c3 .top { height: 479px; background: var(--navy);
+    background-image: linear-gradient(rgba(255,255,255,.035) 2px, transparent 2px), linear-gradient(90deg, rgba(255,255,255,.035) 2px, transparent 2px);
+    background-size: 64px 64px; padding: 46px 40px 0; color: #fff; }
+  .c3 .k { display: flex; align-items: center; gap: 12px; font-size: 20px; letter-spacing: .22em; color: #A6BCE7; line-height: 1; }
+  .c3 .k::before { content: ''; width: 11px; height: 11px; border-radius: 50%; background: var(--gold); }
+  .c3 ul { list-style: none; margin-top: 34px; }
+  .c3 li { display: flex; align-items: center; gap: 24px; height: 112px; border-top: 2px solid rgba(255,255,255,.1); font-size: 52px; letter-spacing: .04em; line-height: 1; }
+  .c3 li:first-child { border-top: 0; }
+  .c3 li svg { width: 62px; height: 62px; flex: none; fill: none; stroke: var(--gold); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+  .c3 li svg .w { stroke: #fff; }
+  .c3 li svg .wf { fill: #fff; stroke: none; }
+  .c3 .bot { position: relative; height: 207px; }
+  .c3 .num { position: absolute; left: 36px; top: 0; font-size: 84px; color: var(--gold); line-height: 1; transform: translateY(-1px); }
+  .c3 h3 { position: absolute; left: 119px; top: 26px; font-size: 52px; color: var(--ink); line-height: 1; letter-spacing: .01em; }
+  .c3 p { position: absolute; left: 119px; right: 24px; top: 88px; font-family: 'Plus Jakarta Sans', sans-serif; font-weight: 500; font-size: 27px; line-height: 1.33; color: var(--desc); }
+
+  /* bottom band */
+  .foot { position: absolute; left: 0; top: 1534px; width: 2500px; height: 466px; background: url('weave-tile.png') repeat; color: #fff; }
+  .slogan { position: absolute; left: 100px; top: 96px; font-size: 92px; line-height: 1.04; letter-spacing: .005em; }
+  .slogan em { font-style: normal; color: var(--gold); }
+  .brandline { position: absolute; left: 100px; top: 340px; display: flex; align-items: center; gap: 24px; }
+  .brandline img { height: 40px; display: block; }
+  .brandline i { width: 2px; height: 40px; background: rgba(255,255,255,.35); }
+  .brandline span { font-family: 'Plus Jakarta Sans', sans-serif; font-weight: 500; font-size: 33px; color: #DCE7FB; }
+
+  .info { position: absolute; right: 532px; top: 62px; text-align: right; }
+  .info .scan { font-size: 60px; line-height: 58px; letter-spacing: .02em; }
+  .info .url { margin-top: 24px; font-size: 38px; letter-spacing: .14em; margin-right: -.14em; color: var(--gold); line-height: 1; }
+  .info hr { margin: 26px 0 22px auto; width: 430px; border: 0; height: 2px; background: rgba(157,180,221,.35); }
+  .info .who { font-size: 25px; letter-spacing: .2em; margin-right: -.2em; color: #9DB4DD; line-height: 1; }
+  .info .who b { color: #fff; font-variation-settings: 'wdth' 100, 'wght' 700; }
+  .info .tel { margin-top: 12px; font-size: 64px; line-height: 1; letter-spacing: .02em; }
+  .info .tel small { font-size: 34px; margin-right: 8px; }
+
+  .qr { position: absolute; right: 100px; top: 44px; width: 380px; height: 380px; background: #fff; padding: 22px; }
+  .qr img { width: 100%; height: 100%; display: block; }
+</style>
+</head>
+<body>
+<div class="poster">
+  <div class="hdr">
+    <div class="frame"></div>
+    <div class="lbl l cond">BALL TRACKING</div>
+    <img src="haraan-white.png" alt="Haraan">
+    <div class="lbl r cond">LIVE SCORING</div>
+  </div>
+  <div class="rule" style="top:224px"></div>
+
+  <img class="facets" src="facets.png" alt="">
+
+  <div class="center official reg">OFFICIAL <em>HARAAN</em></div>
+  <div class="center pv cond">PARTNER VENUE</div>
+  <div class="band"><i></i><span class="cond">SREEYANSHIKA STUMPS ZONE</span><i></i></div>
+  <div class="center tag reg"><span>YOUR GAME. YOUR SCORES.</span><i></i><em>TRACKED LIVE.</em></div>
+
+  <div class="card" style="left:100px"><img src="card-ball-tracking.png" alt=""></div>
+  <div class="card" style="left:1022px"><img src="card-live-score.png" alt=""></div>
+  <div class="card c3">
+    <div class="top">
+      <div class="k reg">AT THIS VENUE</div>
+      <ul class="cond">
+        <li><svg viewBox="0 0 48 48"><path class="w" d="M33 5l10 10-21 21-10-10z"/><path class="w" d="M17 31l-9 9M6 38l4 4"/><circle cx="38" cy="37" r="5.5" fill="#F0A83C" stroke="none"/></svg>BOX CRICKET</li>
+        <li><svg viewBox="0 0 48 48"><path class="w" d="M4 44V18Q24 0 44 18v26"/><path class="w" d="M14 44V11M24 44V7M34 44V11M4 26h40M4 35h40"/><path d="M20 44V30M24 44V30M28 44V30M19 28h10"/></svg>CRICKET NETS</li>
+        <li><svg viewBox="0 0 48 48"><circle class="w" cx="24" cy="24" r="19"/><path d="M24 16l7.6 5.5-2.9 9H19.3l-2.9-9z" fill="#F0A83C" stroke="none"/><path class="w" d="M24 16V5M31.6 21.5l10.5-3.4M28.7 30.5l6.5 9M19.3 30.5l-6.5 9M16.4 21.5L5.9 18.1"/></svg>FOOTBALL</li>
+      </ul>
+    </div>
+    <div class="bot">
+      <div class="num cond" style="top:24px">03</div>
+      <h3 class="cond">PLAY HERE</h3>
+      <p>Box cricket, cricket nets and football.</p>
+    </div>
+  </div>
+
+  <div class="rule" style="top:1524px"></div>
+  <div class="foot">
+    <div class="slogan cond">PLAY HERE. <em>TRACK EVERY BALL.</em><br>FOLLOW EVERY SCORE.</div>
+    <div class="brandline"><img src="haraan-white.png" alt="Haraan"><i></i><span>Discover your venue on Haraan.</span></div>
+
+    <div class="info cond">
+      <div class="scan">SCAN TO BOOK<br>THIS VENUE</div>
+      <div class="url reg">HARAAN.APP</div>
+      <hr>
+      <div class="who reg">VENUE CONTACT · <b>RAVI KUMAR</b></div>
+      <div class="tel"><small>+91</small>78426 25965</div>
+    </div>
+    <div class="qr"><img src="qr.svg" alt="QR code to the Sreeyanshika Stumps Zone page on haraan.app"></div>
+  </div>
+</div>
+<script>if (location.hash === '#print') document.documentElement.classList.add('print');</script>
+</body>
+</html>

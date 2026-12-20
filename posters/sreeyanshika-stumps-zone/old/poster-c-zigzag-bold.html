@@ -1,0 +1,137 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Sreeyanshika poster C</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=block" rel="stylesheet">
+<style>
+  /* Authored at 1500 x 1200 units = 5 ft wide x 4 ft tall. */
+  @page { size: 60in 48in; margin: 0; }
+  :root { --navy: #0B1B4D; --blue: #2563EB; --sky: #93C5FD; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #1E3A8A; }
+  html.print { zoom: 3.84; }
+  body { font-family: 'Plus Jakarta Sans', sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+  .poster { position: relative; width: 1500px; height: 1200px; overflow: hidden; color: #fff;
+    background: #fff; }
+  .zig { position: absolute; inset: 0; width: 1500px; height: 1200px; }
+
+
+  .brandbar { position: absolute; left: 70px; top: 62px; display: flex; align-items: center; gap: 30px;
+    padding: 22px 40px 22px 34px; border-radius: 999px; background: var(--navy); box-shadow: 0 16px 36px rgba(5,14,50,.35); }
+  .logo { height: 54px; display: block; }
+  .partner { height: 54px; display: flex; align-items: center;
+    padding-left: 30px; border-left: 3px solid rgba(255,255,255,.4);
+    font-size: 26px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
+
+  .eyebrow { position: absolute; left: 96px; top: 224px; display: inline-flex; align-items: center; gap: 14px;
+    padding: 12px 24px 12px 18px; border-radius: 999px; background: var(--navy); box-shadow: 0 10px 24px rgba(5,14,50,.3);
+    font-size: 22px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+  .eyebrow i { width: 14px; height: 14px; border-radius: 50%; background: #4ADE80; box-shadow: 0 0 0 6px rgba(74,222,128,.25); }
+
+  .board { position: absolute; left: 70px; top: 326px; padding: 34px 48px 40px 44px; border-radius: 34px;
+    background: linear-gradient(180deg, #102766 0%, #0B1B4D 100%);
+    border: 4px solid #fff; box-shadow: 0 30px 60px rgba(5,14,50,.45), inset 0 2px 0 rgba(255,255,255,.08); }
+  .board::before { content: ''; position: absolute; inset: 12px; border-radius: 24px; border: 2px dashed rgba(147,197,253,.22); pointer-events: none; }
+  .board .bolt { position: absolute; width: 14px; height: 14px; border-radius: 50%; background: #93C5FD; opacity: .55; }
+  .board .tl { left: 22px; top: 22px; } .board .tr { right: 22px; top: 22px; } .board .bl { left: 22px; bottom: 22px; } .board .br { right: 22px; bottom: 22px; }
+  .board .plate { position: absolute; left: 44px; top: -22px; padding: 8px 20px; border-radius: 999px; background: #fff; color: #1D4ED8;
+    font-size: 18px; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; }
+  h1 { font-weight: 800; letter-spacing: -.04em; line-height: .95; }
+  h1 span { display: block; font-size: 124px; }
+  h1 span + span { color: var(--sky); }
+
+  .tag { position: absolute; left: 70px; top: 668px; padding: 16px 34px; border-radius: 999px; background: var(--navy);
+    box-shadow: 0 12px 28px rgba(5,14,50,.3); font-size: 38px; font-weight: 700; letter-spacing: -.01em; }
+  .tag em { font-style: normal; color: var(--sky); }
+
+  .amen { position: absolute; left: 70px; bottom: 60px; width: 900px; padding: 26px 30px 30px; border-radius: 32px;
+    background: var(--navy); border: 4px solid #fff; box-shadow: 0 24px 50px rgba(5,14,50,.4); }
+  .amen h4 { display: flex; align-items: center; gap: 16px; font-size: 20px; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; color: #fff; }
+  .amen h4::after { content: ''; flex: 1; height: 2px; background: rgba(255,255,255,.2); }
+  .amen ul { list-style: none; margin-top: 22px; display: grid; grid-template-columns: repeat(6, 1fr); }
+  .amen li { display: flex; flex-direction: column; align-items: center; gap: 14px; font-size: 21px; font-weight: 700; text-align: center; position: relative; }
+  .amen li + li::before { content: ''; position: absolute; left: 0; top: 14px; height: 72px; width: 2px; background: rgba(255,255,255,.16); }
+  .amen svg { width: 100px; height: 100px; padding: 24px; border-radius: 50%; background: #fff; box-shadow: 0 10px 24px rgba(5,14,50,.3);
+    fill: none; stroke: #1D4ED8; stroke-width: 3.6; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+
+  .art { position: absolute; left: 0; top: 0; width: 1500px; height: 1200px; pointer-events: none; }
+
+  .card { position: absolute; right: 70px; bottom: 60px; width: 400px; padding: 34px 34px 30px; background: #fff; color: var(--navy);
+    border-radius: 36px; border: 6px solid var(--navy); box-shadow: 0 30px 70px rgba(8,20,70,.45); text-align: center; }
+  .card .k { font-size: 18px; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; color: var(--blue); }
+  .qr { margin: 18px auto 0; width: 290px; height: 290px; padding: 14px; border: 4px solid var(--navy); border-radius: 22px; position: relative; }
+  .qr img { width: 100%; height: 100%; display: block; }
+  .qr .mono { position: absolute; left: 50%; top: 50%; width: 66px; height: 66px; transform: translate(-50%,-50%);
+    background: var(--blue); border: 6px solid #fff; border-radius: 16px; color: #fff; font-weight: 800; font-size: 34px;
+    display: flex; align-items: center; justify-content: center; }
+  .card b { display: block; margin-top: 18px; font-size: 34px; font-weight: 800; letter-spacing: -.01em; }
+  .card span { display: block; margin-top: 2px; font-size: 22px; font-weight: 700; color: var(--blue); }
+</style>
+</head>
+<body>
+<div class="poster">
+  <svg class="zig" viewBox="0 0 1500 1200" aria-hidden="true">
+    <defs><pattern id="zz" width="120" height="100" patternUnits="userSpaceOnUse">
+      <path d="M0 0L60 50L120 0V50L60 100L0 50Z" fill="#2563EB"/></pattern></defs>
+    <rect width="1500" height="1200" fill="url(#zz)"/>
+  </svg>
+
+  <!-- wicket moment: ball hits the middle stump, bails fly -->
+  <svg class="art" viewBox="0 0 1500 1200" aria-hidden="true">
+    <!-- motion streaks -->
+    <g stroke="#0B1B4D" stroke-linecap="round">
+      <path d="M1050 372H1170" stroke-width="10" opacity=".18"/>
+      <path d="M1080 404H1176" stroke-width="10" opacity=".26"/>
+      <path d="M1060 340H1172" stroke-width="8" opacity=".12"/>
+    </g>
+    <!-- leg + off stumps -->
+    <rect x="1106" y="248" width="36" height="460" rx="18" fill="#fff" stroke="#0B1B4D" stroke-width="7"/>
+    <rect x="1318" y="248" width="36" height="460" rx="18" fill="#fff" stroke="#0B1B4D" stroke-width="7"/>
+    <!-- middle stump, knocked back -->
+    <g transform="rotate(5 1230 708)">
+      <rect x="1212" y="248" width="36" height="460" rx="18" fill="#fff" stroke="#0B1B4D" stroke-width="7"/>
+    </g>
+    <!-- flying bails -->
+    <rect x="1060" y="150" width="100" height="22" rx="11" fill="#fff" stroke="#0B1B4D" stroke-width="6" transform="rotate(-24 1110 161)"/>
+    <rect x="1310" y="112" width="100" height="22" rx="11" fill="#fff" stroke="#0B1B4D" stroke-width="6" transform="rotate(30 1360 123)"/>
+    <!-- impact ticks -->
+    <g stroke="#0B1B4D" stroke-width="7" stroke-linecap="round">
+      <path d="M1262 318l22-22M1278 372h30M1262 430l22 22"/>
+    </g>
+    <!-- ball, striking the middle stump -->
+    <circle cx="1214" cy="376" r="44" fill="#fff" stroke="#0B1B4D" stroke-width="7"/>
+    <g transform="rotate(-35 1214 376)" fill="none" stroke="#2563EB" stroke-linecap="round">
+      <path d="M1170 370q44 10 88 0M1170 382q44 10 88 0" stroke-width="4"/>
+      <path d="M1180 365v-7M1194 367v-7M1208 368v-7M1222 368v-7M1236 367v-7M1250 365v-7M1180 398v-7M1194 400v-7M1208 401v-7M1222 401v-7M1236 400v-7M1250 398v-7" stroke-width="3"/>
+    </g>
+  </svg>
+
+  <div class="brandbar"><img class="logo" src="haraan-white.png" alt="Haraan"><div class="partner">Official booking partner</div></div>
+  <div class="eyebrow"><i></i>Now on Haraan · Kakani Road, Guntur</div>
+  <div class="board"><i class="bolt tl"></i><i class="bolt tr"></i><i class="bolt bl"></i><i class="bolt br"></i><div class="plate">Cricket ground</div><h1><span>Sreeyanshika</span><span>Stumps Zone</span></h1></div>
+  <p class="tag">Book your slot. <em>Play every ball.</em></p>
+
+  <div class="amen">
+    <h4>At the ground</h4>
+    <ul>
+      <li><svg viewBox="0 0 48 48"><rect x="10" y="4" width="28" height="14" rx="3"/><path d="M17 11h0M24 11h0M31 11h0" stroke-width="5"/><path d="M24 18v26M16 44h16"/><path d="M14 24l-4 6M34 24l4 6M24 24v0"/></svg>Floodlights</li>
+      <li><svg viewBox="0 0 48 48"><rect x="6" y="6" width="36" height="36" rx="9"/><path d="M19 34V14h7a6 6 0 0 1 0 12h-7"/></svg>Parking</li>
+      <li><svg viewBox="0 0 48 48"><path d="M6 14l26 -6 4 14-26 6z"/><path d="M36 15l6 -2v8l-6 1"/><path d="M18 26l2 8H8M8 30v8"/></svg>CCTV</li>
+      <li><svg viewBox="0 0 48 48"><circle cx="15" cy="9" r="4"/><path d="M15 15v14M9 20h12M12 44l3-15 3 15"/><circle cx="33" cy="9" r="4"/><path d="M33 15l-6 16h12zM30 31v13M36 31v13"/></svg>Washroom</li>
+      <li><svg viewBox="0 0 48 48"><rect x="13" y="6" width="22" height="15" rx="4"/><rect x="9" y="21" width="30" height="9" rx="3"/><path d="M13 30v13M35 30v13"/></svg>Seating</li>
+      <li><svg viewBox="0 0 48 48"><path d="M24 4C18 14 11 21 11 29a13 13 0 0 0 26 0c0-8-7-15-13-25z"/><path d="M18 30a6 6 0 0 0 6 6"/></svg>Water</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <div class="k">Scan &amp; book your slot</div>
+    <div class="qr"><img src="qr.svg" alt="QR code to the venue page on haraan.app"><div class="mono">H</div></div>
+    <b>Book on Haraan</b>
+    <span>haraan.app</span>
+  </div>
+</div>
+<script>if (location.hash === '#print') document.documentElement.classList.add('print');</script>
+</body>
+</html>

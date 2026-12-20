@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Haraan Venue Partner MOU</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #0F172A;
+    --body: #334155;
+    --muted: #64748B;
+    --rule: #E2E8F0;
+    --wash: #F4F8FF;
+    --blue: #2563EB;
+    --navy: #0A2A93;
+  }
+  @page {
+    size: A4;
+    margin: 20mm 18mm 22mm 18mm;
+    @bottom-left {
+      content: "Haraan \2014  Venue Partner MOU";
+      font: 500 7.5pt "Plus Jakarta Sans", sans-serif;
+      color: #94A3B8;
+    }
+    @bottom-center {
+      content: "Initials:  Haraan ______    Partner ______";
+      font: 500 7.5pt "Plus Jakarta Sans", sans-serif;
+      color: #94A3B8;
+    }
+    @bottom-right {
+      content: "Page " counter(page) " of " counter(pages);
+      font: 500 7.5pt "Plus Jakarta Sans", sans-serif;
+      color: #94A3B8;
+    }
+  }
+  @page :first {
+    @bottom-left { content: none; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #fff; }
+  body {
+    font: 400 9.6pt/1.6 "Plus Jakarta Sans", "Segoe UI", sans-serif;
+    color: var(--body);
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  b, strong { color: var(--ink); font-weight: 600; }
+
+  /* Masthead */
+  .mast {
+    display: flex; justify-content: space-between; align-items: flex-end;
+    padding-bottom: 14px; border-bottom: 2px solid var(--ink);
+  }
+  .mast img { height: 30px; display: block; }
+  .mast .ref { text-align: right; font-size: 8pt; color: var(--muted); line-height: 1.5; }
+  .mast .ref b { color: var(--ink); }
+  .kicker {
+    margin: 26px 0 6px; font-size: 7.5pt; font-weight: 700;
+    letter-spacing: .22em; text-transform: uppercase; color: var(--blue);
+  }
+  h1 {
+    margin: 0; font-size: 25pt; line-height: 1.12; font-weight: 800;
+    color: var(--ink); letter-spacing: -.02em;
+  }
+  .lede { margin: 10px 0 0; font-size: 10.5pt; color: var(--body); max-width: 150mm; }
+
+  /* Parties strip */
+  .parties {
+    display: grid; grid-template-columns: 1fr 22px 1fr; margin-top: 22px;
+    border: 1px solid var(--rule); border-radius: 10px; overflow: hidden;
+  }
+  .party { padding: 14px 16px; }
+  .party .role { font-size: 7pt; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: var(--muted); }
+  .party .name { margin-top: 4px; font-size: 12pt; font-weight: 700; color: var(--ink); }
+  .party .sub { font-size: 8.4pt; color: var(--muted); }
+  .and {
+    display: flex; align-items: center; justify-content: center;
+    background: var(--wash); border-left: 1px solid var(--rule); border-right: 1px solid var(--rule);
+    font-size: 7pt; font-weight: 700; color: var(--blue); writing-mode: vertical-rl; letter-spacing: .2em;
+  }
+
+  /* Key terms */
+  .terms {
+    margin-top: 18px; background: var(--wash); border-radius: 10px; padding: 14px 16px 6px;
+    border-left: 3px solid var(--blue);
+  }
+  .terms h2 { margin: 0 0 8px; font-size: 8pt; letter-spacing: .18em; text-transform: uppercase; color: var(--navy); }
+  .terms dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 18px; margin: 0; }
+  .terms div { padding: 6px 0 10px; border-top: 1px solid #DCE6FA; }
+  .terms dt { font-size: 7.4pt; color: var(--muted); font-weight: 600; }
+  .terms dd { margin: 2px 0 0; font-size: 9.6pt; font-weight: 600; color: var(--ink); }
+
+  /* Clauses */
+  section { margin-top: 22px; }
+  section h2 {
+    display: flex; align-items: baseline; gap: 10px;
+    margin: 0 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--rule);
+    font-size: 11.5pt; font-weight: 700; color: var(--ink); letter-spacing: -.01em;
+    break-after: avoid;
+  }
+  section h2 .n { font-size: 9pt; font-weight: 800; color: var(--blue); min-width: 20px; }
+  p { margin: 0 0 7px; }
+  ol.cl { margin: 0; padding: 0; list-style: none; counter-reset: c; }
+  ol.cl > li { position: relative; padding-left: 30px; margin-bottom: 6px; counter-increment: c; break-inside: avoid; }
+  ol.cl > li::before {
+    content: attr(data-s) "." counter(c);
+    position: absolute; left: 0; top: 0; font-size: 8.4pt; font-weight: 600; color: var(--muted);
+  }
+  ul.sub { margin: 4px 0 2px; padding-left: 16px; }
+  ul.sub li { margin-bottom: 2px; }
+  ul.sub li::marker { color: var(--blue); }
+
+  .blank {
+    display: inline-block; min-width: 26mm; border-bottom: 1px solid #94A3B8;
+    color: transparent; line-height: 1.1;
+  }
+  .blank.s { min-width: 12mm; }
+  .blank.l { min-width: 55mm; }
+
+  table { width: 100%; border-collapse: collapse; margin: 6px 0 10px; font-size: 8.8pt; break-inside: avoid; }
+  th {
+    text-align: left; font-size: 7.4pt; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--muted); padding: 7px 10px; border-bottom: 1.5px solid var(--ink);
+  }
+  td { padding: 7px 10px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  td:first-child { color: var(--ink); font-weight: 600; width: 34%; }
+  table.details td:first-child { width: 26%; }
+  table.details td { height: 26px; }
+
+  .note { font-size: 8.2pt; color: var(--muted); }
+
+  /* Money flow */
+  .flow { display: flex; align-items: stretch; margin: 8px 0 12px; break-inside: avoid; }
+  .step {
+    flex: 1; border: 1px solid var(--rule); border-radius: 8px; padding: 9px 10px;
+    font-size: 8.2pt; line-height: 1.45;
+  }
+  .step b { display: block; font-size: 8.8pt; margin-bottom: 2px; }
+  .step.out { background: var(--wash); border-color: #C7D7FA; }
+  .arrow { width: 18px; display: flex; align-items: center; justify-content: center; color: var(--blue); font-weight: 700; }
+
+  /* Signatures */
+  .sign { break-before: page; }
+  .stamp-note { font-size: 8.4pt; color: var(--muted); margin-bottom: 14px; }
+  .sigs { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .sig { border: 1px solid var(--rule); border-radius: 10px; padding: 14px 16px; }
+  .sig .role { font-size: 7pt; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: var(--blue); }
+  .sig .who { font-size: 11pt; font-weight: 700; color: var(--ink); margin: 3px 0 12px; }
+  .sigline { height: 46px; border-bottom: 1px solid var(--ink); }
+  .cap { font-size: 7.6pt; color: var(--muted); margin: 3px 0 10px; }
+  .row { display: flex; gap: 10px; }
+  .row > div { flex: 1; }
+  .field { border-bottom: 1px solid #CBD5E1; height: 22px; }
+  .seal {
+    margin-top: 6px; height: 108px; border: 1.5px dashed #CBD5E1; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 7.6pt; letter-spacing: .14em; text-transform: uppercase; color: #94A3B8;
+  }
+  .witness { margin-top: 18px; }
+  .witness h3 { font-size: 8pt; letter-spacing: .18em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
+  .wgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .wgrid .w { border-top: 1px solid var(--rule); padding-top: 8px; font-size: 8.4pt; }
+</style>
+</head>
+<body>
+
+<header class="mast">
+  <img src="../../COMPANY LOGOS/haraan.png" alt="Haraan">
+  <div class="ref">
+    MOU No. <b>HRN/VP/<span class="blank s">.</span></b><br>
+    Date <span class="blank">.</span>
+  </div>
+</header>
+
+<div class="kicker">Venue Partnership</div>
+<h1>Memorandum of Understanding</h1>
+<p class="lede">For listing a sports venue on Haraan, taking court bookings and payments online, and settling the money to the venue on a fixed cycle.</p>
+
+<div class="parties">
+  <div class="party">
+    <div class="role">First Party</div>
+    <div class="name">Haraan</div>
+    <div class="sub">[Registered legal entity name], referred to as “Haraan”</div>
+  </div>
+  <div class="and">AND</div>
+  <div class="party">
+    <div class="role">Second Party</div>
+    <div class="name"><span class="blank l">.</span></div>
+    <div class="sub">Owner / operator of the venue, referred to as the “Venue Partner”</div>
+  </div>
+</div>
+
+<div class="terms">
+  <h2>Key terms at a glance</h2>
+  <dl>
+    <div><dt>Haraan commission</dt><dd><span class="blank s">.</span> % of Booking Value</dd></div>
+    <div><dt>Settlement cycle</dt><dd>Weekly, by T + <span class="blank s">.</span> days</dd></div>
+    <div><dt>Paid to</dt><dd>Partner’s bank account or UPI</dd></div>
+    <div><dt>Term</dt><dd>12 months, auto-renews</dd></div>
+    <div><dt>Exit notice</dt><dd>30 days, in writing</dd></div>
+    <div><dt>Disputes</dt><dd>Arbitration, seat at <span class="blank s">.</span></dd></div>
+  </dl>
+</div>
+
+<section>
+  <h2><span class="n">01</span>Introduction and purpose of partnership</h2>
+  <p>This Memorandum of Understanding (“MOU”) is made on <span class="blank">.</span> at <span class="blank">.</span> between Haraan and the Venue Partner. Each is a “Party”; together they are the “Parties”.</p>
+  <p>Haraan runs a sports platform — the Haraan app, haraan.app and the Haraan partner app and console — where players discover venues, book courts and pay online. The Venue Partner owns or operates a sports venue and wishes to receive bookings through Haraan.</p>
+  <p>The purpose of this MOU is to list the Venue Partner’s courts on Haraan, accept bookings and payments online, and settle the Venue Partner’s share on a fixed cycle. Once signed, the commercial terms in this MOU are binding on both Parties.</p>
+</section>
+
+<section>
+  <h2><span class="n">02</span>Details of Haraan and venue partner</h2>
+  <table class="details">
+    <thead><tr><th>Detail</th><th>Haraan</th><th>Venue Partner</th></tr></thead>
+    <tbody>
+      <tr><td>Legal name</td><td></td><td></td></tr>
+      <tr><td>Entity type</td><td></td><td></td></tr>
+      <tr><td>Registered address</td><td></td><td></td></tr>
+      <tr><td>Venue name &amp; address</td><td style="color:#94A3B8">Not applicable</td><td></td></tr>
+      <tr><td>Sports &amp; courts listed</td><td style="color:#94A3B8">Not applicable</td><td></td></tr>
+      <tr><td>PAN</td><td></td><td></td></tr>
+      <tr><td>GSTIN</td><td></td><td></td></tr>
+      <tr><td>Authorised signatory</td><td></td><td></td></tr>
+      <tr><td>Phone &amp; email</td><td></td><td></td></tr>
+      <tr><td>Settlement account</td><td style="color:#94A3B8">Not applicable</td><td>Bank A/c &amp; IFSC, or UPI ID</td></tr>
+    </tbody>
+  </table>
+  <p class="note">The Venue Partner confirms it has the legal right to operate the venue and offer it for booking. Any change to these details must be notified to Haraan in writing within 7 days.</p>
+</section>
+
+<section>
+  <h2><span class="n">03</span>Scope of partnership</h2>
+  <ol class="cl">
+    <li data-s="3">Haraan will list the venue, its sports and courts on the Haraan app and website, and take bookings and payments from players.</li>
+    <li data-s="3">The Venue Partner will get access to the Haraan partner app and console to manage slots, prices, walk-ins, blocks, bookings, earnings, payouts and invoices.</li>
+    <li data-s="3">The scope may include, where both Parties agree in writing: live match scoring and cameras, events and tournaments hosted at the venue, academy and coaching packages, and co-branded promotions.</li>
+    <li data-s="3">This MOU is non-exclusive. The Venue Partner may take walk-in and phone bookings and use other channels, subject to Clause 9 (no double booking and price parity).</li>
+  </ol>
+</section>
+
+<section>
+  <h2><span class="n">04</span>Venue listing and online booking</h2>
+  <ol class="cl">
+    <li data-s="4">The Venue Partner will provide accurate venue information: name, address and map location, sports, number and type of courts, surface, opening hours, amenities, rules, and real photographs of the venue.</li>
+    <li data-s="4">Haraan may edit the listing for clarity, format and quality, but will not change facts without the Venue Partner’s confirmation. Haraan sets the Haraan commission for the venue; it is shown to the Venue Partner in the partner console.</li>
+    <li data-s="4">Players book a specific court, date and time slot and pay online through Haraan’s payment partner. A slot is held for a short time while payment is completed and is released if payment fails.</li>
+    <li data-s="4">Each confirmed booking carries a booking ID and entry pass. The Venue Partner will verify players at the desk using the booking ID or the partner app.</li>
+  </ol>
+</section>
+
+<section>
+  <h2><span class="n">05</span>Booking confirmation and cancellation policies</h2>
+  <ol class="cl">
+    <li data-s="5">A booking is confirmed only when payment succeeds. Haraan then blocks the slot, sends the confirmation to the player, and alerts the Venue Partner instantly in the partner app.</li>
+    <li data-s="5">The Venue Partner must honour every confirmed Haraan booking. The default cancellation and refund rules are:</li>
+  </ol>
+  <table>
+    <thead><tr><th>Situation</th><th>Refund to player</th><th>Venue Partner receives</th></tr></thead>
+    <tbody>
+      <tr><td>Player cancels more than 24 hours before slot</td><td>Full Booking Value</td><td>Nil</td></tr>
+      <tr><td>Player cancels 6 to 24 hours before slot</td><td>50% of Booking Value</td><td>50%, less commission</td></tr>
+      <tr><td>Player cancels within 6 hours, or no-show</td><td>No refund</td><td>100%, less commission</td></tr>
+      <tr><td>Venue Partner cancels, or court unusable</td><td>Full amount paid</td><td>Nil; partner bears any refund cost</td></tr>
+      <tr><td>Rain, power cut or force majeure</td><td>Free reschedule or full refund</td><td>Nil, unless rescheduled and played</td></tr>
+    </tbody>
+  </table>
+  <ol class="cl" start="3" style="counter-reset: c 2">
+    <li data-s="5">Convenience fees paid by players are non-refundable except where the Venue Partner cancels. Haraan processes refunds to the original payment method within 5–7 working days.</li>
+    <li data-s="5">The Venue Partner must give at least 48 hours’ notice of planned closures or maintenance, and must block those slots in the partner console. Repeated venue-side cancellations (more than 3 in a month) allow Haraan to pause the listing.</li>
+  </ol>
+</section>
+
+<section>
+  <h2><span class="n">06</span>Commission and payment settlement terms</h2>
+  <ol class="cl">
+    <li data-s="6"><b>Booking Value</b> means the court price paid by the player for the slot, after any discount funded by the Venue Partner. Convenience and platform fees charged to players belong to Haraan and are not part of Booking Value.</li>
+    <li data-s="6"><b>Commission.</b> Haraan charges a commission of <span class="blank s">.</span> % of Booking Value on every online booking, plus GST at the applicable rate. Walk-in and offline bookings recorded by the Venue Partner carry no commission. Any change to the commission rate needs 30 days’ written notice.</li>
+  </ol>
+  <div class="flow">
+    <div class="step"><b>Player pays</b>Booking Value + convenience fee, online</div>
+    <div class="arrow">→</div>
+    <div class="step"><b>Haraan deducts</b>Commission + GST on it, and tax at source as required by law</div>
+    <div class="arrow">→</div>
+    <div class="step"><b>Refunds adjusted</b>Cancellations and chargebacks in the cycle</div>
+    <div class="arrow">→</div>
+    <div class="step out"><b>Partner receives</b>Net settlement to bank or UPI, weekly</div>
+  </div>
+  <ol class="cl" style="counter-reset: c 2">
+    <li data-s="6"><b>Settlement.</b> Haraan settles the net amount weekly, for bookings played in the previous week (Monday to Sunday), within <span class="blank s">.</span> working days, to the settlement account in Clause 2. A change of settlement account must be verified before the next payout.</li>
+    <li data-s="6"><b>Taxes.</b> Haraan will deduct TDS under Section 194-O of the Income-tax Act and collect GST TCS under Section 52 of the CGST Act at the rates in force, and will issue certificates (including Form 16A) for them. A higher TDS rate applies where the Venue Partner has not furnished a valid PAN.</li>
+    <li data-s="6"><b>Statements.</b> For every payout the Venue Partner can download a settlement statement and a tax invoice for the commission from the partner console. Disputes about a payout must be raised within 30 days of it; after that the statement is treated as accepted.</li>
+    <li data-s="6">Haraan may hold the settlement of a specific booking that is under a chargeback, fraud check or player complaint, until it is resolved.</li>
+  </ol>
+</section>
+
+<section>
+  <h2><span class="n">07</span>Responsibilities of Haraan</h2>
+  <ol class="cl">
+    <li data-s="7">Keep the listing live and bookable, and keep the app, website and partner console running with reasonable uptime.</li>
+    <li data-s="7">Collect payments securely through an RBI-authorised payment gateway, and handle player refunds and payment queries.</li>
+    <li data-s="7">Notify the Venue Partner of every booking and cancellation in real time through the partner app.</li>
+    <li data-s="7">Settle payouts on time with clear statements, tax invoices and tax certificates.</li>
+    <li data-s="7">Give the Venue Partner onboarding, training on the partner app, and a named support contact.</li>
+    <li data-s="7">Handle player personal data in line with the Digital Personal Data Protection Act, 2023 and Haraan’s privacy policy.</li>
+  </ol>
+</section>
+
+<section>
+  <h2><span class="n">08</span>Responsibilities of venue partner</h2>
+  <ol class="cl">
+    <li data-s="8">Honour every confirmed Haraan booking, at the booked court and time, at the listed quality.</li>
+    <li data-s="8">Keep courts, lighting, nets, equipment, washrooms, drinking water and parking safe, clean and as described in the listing.</li>
+    <li data-s="8">Record walk-in and phone bookings, and block closed courts, in the partner console promptly, so the same slot is never sold twice.</li>
+    <li data-s="8">Hold all licences, registrations and permissions needed to run the venue, and comply with fire, safety and local laws. The Venue Partner is responsible for injury, loss or damage at the venue, and should carry suitable insurance.</li>
+    <li data-s="8">Treat Haraan players with courtesy, with no extra charges beyond those shown on Haraan. Not ask players to cancel on Haraan and pay directly instead.</li>
+    <li data-s="8">Keep partner console logins secure, and be responsible for actions taken by its own staff accounts.</li>
+  </ol>
+</section>
+
+<section>
+  <h2><span class="n">09</span>Pricing and availability management</h2>
+  <ol class="cl">
+    <li data-s="9">The Venue Partner sets the court prices, including peak and off-peak rates, weekend rates and per-sport rates, in the partner console. Prices shown on Haraan are inclusive of the Venue Partner’s own taxes.</li>
+    <li data-s="9"><b>Price parity.</b> The price on Haraan will not be higher than the price the Venue Partner offers walk-in players or other platforms for the same court and slot.</li>
+    <li data-s="9">The Venue Partner keeps its slots, opening hours and court availability up to date. Price changes apply only to bookings made after the change; confirmed bookings keep their price.</li>
+    <li data-s="9">Discounts and coupons are funded by whoever creates them: Haraan-funded offers do not reduce the Venue Partner’s Booking Value; partner-funded offers do.</li>
+  </ol>
+</section>
+
+<section>
+  <h2><span class="n">10</span>Marketing and promotional activities</h2>
+  <ol class="cl">
+    <li data-s="10">Haraan may promote the venue across its app, website, social media, notifications and search listings, at no cost to the Venue Partner unless agreed in writing.</li>
+    <li data-s="10">Each Party grants the other a limited, non-exclusive, royalty-free licence to use its name, logo and venue photographs only to promote the venue on Haraan during this MOU.</li>
+    <li data-s="10">The Venue Partner will display Haraan’s standee, QR code or signage at the venue where provided, and may place a “Book on Haraan” link on its own channels.</li>
+    <li data-s="10">Joint campaigns, tournaments and events will be agreed in writing, including who pays and how revenue is shared.</li>
+  </ol>
+</section>
+
+<section>
+  <h2><span class="n">11</span>Agreement duration and termination</h2>
+  <ol class="cl">
+    <li data-s="11">This MOU starts on the date of signing and runs for 12 months. It renews automatically for further 12-month periods unless either Party gives notice not to renew.</li>
+    <li data-s="11">Either Party may end this MOU for convenience by giving 30 days’ written notice.</li>
+    <li data-s="11">Either Party may end this MOU immediately by written notice if the other commits a material breach and does not fix it within 15 days of being told, becomes insolvent, or engages in fraud.</li>
+    <li data-s="11">On termination: bookings already confirmed for the notice period must be honoured or fully refunded by the Venue Partner; the listing is taken down; and Haraan pays the final settlement, after adjustments, within 30 days.</li>
+    <li data-s="11">Clauses 6 (for amounts due), 12 and any accrued rights survive termination.</li>
+  </ol>
+</section>
+
+<section>
+  <h2><span class="n">12</span>Confidentiality and dispute resolution</h2>
+  <ol class="cl">
+    <li data-s="12"><b>Confidentiality.</b> Each Party will keep confidential the other’s commercial terms, booking data, financial information and business plans, and use them only for this MOU. This lasts for 2 years after the MOU ends. It does not cover information that is public, already known, or required to be disclosed by law.</li>
+    <li data-s="12"><b>Player data.</b> Player names and contact details shared through Haraan are used by the Venue Partner only to serve that booking, and not for marketing or to move players off Haraan.</li>
+    <li data-s="12"><b>Liability.</b> Neither Party is liable for indirect or consequential loss. Haraan’s total liability under this MOU is limited to the commission it earned from the Venue Partner in the 3 months before the claim.</li>
+    <li data-s="12"><b>Disputes.</b> The Parties will first try to settle any dispute through good-faith talks between senior representatives within 30 days. If unresolved, it goes to a sole arbitrator appointed jointly, under the Arbitration and Conciliation Act, 1996. The seat of arbitration is <span class="blank">.</span>, and the proceedings are in English.</li>
+    <li data-s="12"><b>Governing law.</b> This MOU is governed by the laws of India. Subject to arbitration, the courts at <span class="blank">.</span> have exclusive jurisdiction.</li>
+    <li data-s="12"><b>General.</b> This MOU is the entire understanding between the Parties on its subject. Changes must be in writing and signed by both. Neither Party may assign it without the other’s consent. Notices are valid by email to the addresses in Clause 2.</li>
+  </ol>
+</section>
+
+<section class="sign">
+  <h2><span class="n">13</span>Signatures and official stamps</h2>
+  <p>In witness whereof, the Parties have signed this MOU through their authorised signatories on the date and at the place written below.</p>
+  <p class="stamp-note">To be executed on non-judicial stamp paper of the value required under the Stamp Act of the State of <span class="blank">.</span>, in two originals, one for each Party.</p>
+
+  <div class="sigs">
+    <div class="sig">
+      <div class="role">For and on behalf of</div>
+      <div class="who">Haraan</div>
+      <div class="sigline"></div>
+      <div class="cap">Signature of authorised signatory</div>
+      <div class="row">
+        <div><div class="field"></div><div class="cap">Name</div></div>
+        <div><div class="field"></div><div class="cap">Designation</div></div>
+      </div>
+      <div class="row">
+        <div><div class="field"></div><div class="cap">Date</div></div>
+        <div><div class="field"></div><div class="cap">Place</div></div>
+      </div>
+      <div class="seal">Company seal / stamp</div>
+    </div>
+    <div class="sig">
+      <div class="role">For and on behalf of</div>
+      <div class="who">Venue Partner</div>
+      <div class="sigline"></div>
+      <div class="cap">Signature of authorised signatory</div>
+      <div class="row">
+        <div><div class="field"></div><div class="cap">Name</div></div>
+        <div><div class="field"></div><div class="cap">Designation</div></div>
+      </div>
+      <div class="row">
+        <div><div class="field"></div><div class="cap">Date</div></div>
+        <div><div class="field"></div><div class="cap">Place</div></div>
+      </div>
+      <div class="seal">Business seal / stamp</div>
+    </div>
+  </div>
+
+  <div class="witness">
+    <h3>Witnesses</h3>
+    <div class="wgrid">
+      <div class="w">
+        <div class="field"></div><div class="cap">1. Signature</div>
+        <div class="field"></div><div class="cap">Name &amp; address</div>
+      </div>
+      <div class="w">
+        <div class="field"></div><div class="cap">2. Signature</div>
+        <div class="field"></div><div class="cap">Name &amp; address</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+</body>
+</html>
