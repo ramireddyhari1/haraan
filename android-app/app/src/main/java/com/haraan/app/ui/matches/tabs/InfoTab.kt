@@ -50,6 +50,10 @@ private val StatGood = Color(0xFF418019)
 private val StatBad = Color(0xFFB3261E)
 private val H2hLeft = Color(0xFF2F5D1E)
 private val Side = 20.dp
+// Every row's leading icon or crest sits in the same slot, so all text starts on one line.
+private val Lead = 28.dp
+private val LeadGap = 16.dp
+private val ChevronGrey = Color(0xFFB0B0B0)
 
 /**
  * Match info, real data only: the toss, the fixture and when/where, the two XIs, then each
@@ -95,11 +99,11 @@ private fun T(
 
 @Composable
 private fun Title(title: String, note: String = "") {
-    Row(Modifier.padding(start = Side, end = Side, top = 36.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        T(title, 20.sp, weight = FontWeight.Medium)
+    Row(Modifier.padding(start = Side, end = Side, top = 30.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
+        T(title, 19.sp, weight = FontWeight.Medium)
         if (note.isNotBlank()) {
-            Spacer(Modifier.width(10.dp))
-            T(note, 15.sp, Grey)
+            Spacer(Modifier.width(8.dp))
+            T(note, 14.sp, Grey, modifier = Modifier.padding(bottom = 1.dp))
         }
     }
 }
@@ -128,17 +132,17 @@ private fun tossSentence(toss: String): String {
 private fun Fixture(state: MatchUiState, name1: String, name2: String) {
     Column(Modifier.fillMaxWidth()) {
         if (state.toss.isNotBlank()) {
-            T(tossSentence(state.toss), 16.sp, Toss, modifier = Modifier.padding(horizontal = Side, vertical = 18.dp))
+            T(tossSentence(state.toss), 15.sp, Toss, modifier = Modifier.padding(horizontal = Side, vertical = 16.dp))
             FullRule()
         }
-        Column(Modifier.padding(horizontal = Side, vertical = 18.dp)) {
+        Column(Modifier.padding(horizontal = Side, vertical = 16.dp)) {
             val eyebrow = state.tournament?.second?.takeIf { it.isNotBlank() } ?: state.competition
-            if (eyebrow.isNotBlank()) T(eyebrow, 15.sp, Grey)
-            Spacer(Modifier.height(4.dp))
+            if (eyebrow.isNotBlank()) T(eyebrow, 14.sp, Grey)
+            Spacer(Modifier.height(2.dp))
             T("$name1 vs $name2", 20.sp, weight = FontWeight.Medium, maxLines = 2)
         }
         FullRule()
-        Column(Modifier.padding(horizontal = Side, vertical = 10.dp)) {
+        Column(Modifier.padding(horizontal = Side, vertical = 8.dp)) {
             val result = state.resultLabel.trim()
             if (!state.isLive && result.isNotBlank()) Fact(Icons.Filled.CalendarToday, null, result, Link)
             if (state.startLabel.isNotBlank()) Fact(Icons.Filled.CalendarToday, IconGrey, state.startLabel)
@@ -152,25 +156,27 @@ private fun Fixture(state: MatchUiState, name1: String, name2: String) {
 /** [tint] null = no icon, the text sits on the icon column's line (the result line). */
 @Composable
 private fun Fact(icon: ImageVector, tint: Color?, text: String, color: Color = Ink) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         if (tint != null) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
-            Spacer(Modifier.width(20.dp))
+            Box(Modifier.size(Lead), contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
+            }
+            Spacer(Modifier.width(LeadGap))
         }
-        T(text, 16.sp, color, weight = if (tint == null) FontWeight.Medium else FontWeight.Normal)
+        T(text, 15.sp, color, weight = if (tint == null) FontWeight.Medium else FontWeight.Normal)
     }
 }
 
 @Composable
 private fun SquadLink(code: String, logo: String, name: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = Side, vertical = 18.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = Side, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TeamLogo(code, logo, Modifier.size(30.dp))
-        Spacer(Modifier.width(20.dp))
-        T(name, 19.sp, Link, modifier = Modifier.weight(1f), maxLines = 1)
-        Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = Grey, modifier = Modifier.size(24.dp))
+        TeamLogo(code, logo, Modifier.size(Lead))
+        Spacer(Modifier.width(LeadGap))
+        T(name, 17.sp, Link, modifier = Modifier.weight(1f), maxLines = 1)
+        Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = ChevronGrey, modifier = Modifier.size(22.dp))
     }
 }
 
@@ -181,23 +187,23 @@ private fun Form(state: MatchUiState, m: Matchup) {
     Title("Team form", "(Last 5 matches)")
     listOf(Triple(state.team1, state.team1Logo, m.teams[0].form), Triple(state.team2, state.team2Logo, m.teams[1].form))
         .forEach { (code, logo, form) ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = Side, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                TeamLogo(code, logo, Modifier.size(30.dp))
-                Spacer(Modifier.width(16.dp))
-                T(code, 17.sp, weight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = Side, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                TeamLogo(code, logo, Modifier.size(Lead))
+                Spacer(Modifier.width(LeadGap))
+                T(code, 16.sp, weight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (pending) PendingChip()
                     form.forEach { FormChip(it) }
                 }
             }
             RowRule()
         }
-    if (pending) T("* Upcoming Matches", 14.sp, Grey, modifier = Modifier.padding(horizontal = Side, vertical = 10.dp))
+    if (pending) T("* Upcoming Matches", 13.sp, Grey, modifier = Modifier.padding(horizontal = Side, vertical = 10.dp))
 }
 
 @Composable
 private fun PendingChip() = Box(
-    Modifier.size(30.dp).clip(RoundedCornerShape(4.dp)).background(Color.White)
+    Modifier.size(28.dp).clip(RoundedCornerShape(4.dp)).background(Color.White)
         .border(1.dp, Color(0xFFCFCFCF), RoundedCornerShape(4.dp)),
     contentAlignment = Alignment.Center,
 ) { T("*", 14.sp, Grey) }
@@ -205,8 +211,8 @@ private fun PendingChip() = Box(
 @Composable
 private fun FormChip(r: String) {
     val bg = when (r) { "W" -> ChipWin; "L" -> ChipLoss; else -> ChipNone }
-    Box(Modifier.size(30.dp).clip(RoundedCornerShape(4.dp)).background(bg), contentAlignment = Alignment.Center) {
-        T(if (r == "-") "–" else r, 16.sp, Color.White)
+    Box(Modifier.size(28.dp).clip(RoundedCornerShape(4.dp)).background(bg), contentAlignment = Alignment.Center) {
+        T(if (r == "-") "–" else r, 14.sp, Color.White, weight = FontWeight.Medium)
     }
 }
 
