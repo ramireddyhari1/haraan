@@ -49,10 +49,10 @@ class AppIconsTest extends TestCase
 
     public function test_seeded_library_matches_the_old_behaviour(): void
     {
-        $this->assertSame(12, AppIconSlot::query()->count());
+        $this->assertSame(13, AppIconSlot::query()->count());
 
         $guest = $this->getJson('/api/membership/app-icons')->assertOk()->json('data');
-        // Only icons some plan can pick are offered; the nine new ones belong to nobody yet.
+        // Only icons some plan can pick are offered; the newer ones belong to nobody yet.
         $this->assertSame(['default', 'pro', 'hero'], $this->keys($guest));
         $this->assertNull($guest['auto']);
         $this->assertSame(AppIconCatalogue::MIN_HOURS_DEFAULT, $guest['min_hours_between_auto']);
@@ -171,5 +171,19 @@ class AppIconsTest extends TestCase
             'role' => 'FINANCE', 'status' => 'active',
         ]));
         $this->assertFalse(AppIconsPage::canAccess());
+    }
+
+    public function test_winter_is_a_seasonal_icon_an_admin_can_give_out(): void
+    {
+        $winter = AppIconSlot::query()->where('key', 'winter')->firstOrFail();
+        $this->assertSame('Winter', $winter->name);
+        $this->assertFileExists(public_path('images/app-icons/winter.png'));
+        $this->assertNotContains('winter', $this->keys(app(AppIconCatalogue::class)->for(null)), 'given to nobody until an admin says so');
+
+        $this->rule('winter', 'free', pick: true, auto: true);
+        $winter->update(['starts_at' => Carbon::parse('2026-12-01 00:00'), 'ends_at' => Carbon::parse('2027-03-01 00:00')]);
+        $catalogue = app(AppIconCatalogue::class);
+        $this->assertSame('winter', $catalogue->for(null, Carbon::parse('2026-12-24 12:00'))['auto']);
+        $this->assertNotContains('winter', $this->keys($catalogue->for(null, Carbon::parse('2027-03-05 12:00'))));
     }
 }

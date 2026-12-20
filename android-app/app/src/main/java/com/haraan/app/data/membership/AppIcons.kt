@@ -38,7 +38,8 @@ enum class AppIconSlot(
     SUNRISE("sunrise", ".LauncherSunrise", R.drawable.ic_launcher_sunrise_background, R.drawable.ic_launcher_sunrise_foreground),
     MONSOON("monsoon", ".LauncherMonsoon", R.drawable.ic_launcher_monsoon_background, R.drawable.ic_launcher_monsoon_foreground),
     ROYAL("royal", ".LauncherRoyal", R.drawable.ic_launcher_royal_background, R.drawable.ic_launcher_royal_foreground),
-    SILVER("silver", ".LauncherSilver", R.drawable.ic_launcher_silver_background, R.drawable.ic_launcher_silver_foreground);
+    SILVER("silver", ".LauncherSilver", R.drawable.ic_launcher_silver_background, R.drawable.ic_launcher_silver_foreground),
+    WINTER("winter", ".LauncherWinter", R.drawable.ic_launcher_winter_background, R.drawable.ic_launcher_winter_foreground);
 
     companion object {
         /** A key this build has art for, or null (a newer server's icon: ignored). */

@@ -24,7 +24,7 @@ class AppIconTest {
 
     @Test
     fun `every server key has art and unknown keys are ignored`() {
-        listOf("default", "pro", "hero", "onyx", "paper", "turf", "leather", "festive", "sunrise", "monsoon", "royal", "silver")
+        listOf("default", "pro", "hero", "onyx", "paper", "turf", "leather", "festive", "sunrise", "monsoon", "royal", "silver", "winter")
             .forEach { assertEquals(it, AppIconSlot.of(it)?.key) }
         val c = AppIconCatalog(auto = "neon", icons = listOf(AppIconOffer("neon", "Neon", unlocked = true)))
         assertNull(c.autoSlot)
