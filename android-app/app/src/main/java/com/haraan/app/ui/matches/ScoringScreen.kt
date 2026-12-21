@@ -261,11 +261,12 @@ fun ScoringScreen(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("This match has finished", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            // Ink, not white: the page (ScDark) turned light when the scorer did.
+            Text("This match has finished", color = ScInk, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Text(
                 "Its score is locked, so nothing can be added or changed.",
-                color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp, textAlign = TextAlign.Center,
+                color = ScInk2, fontSize = 14.sp, textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(20.dp))
             Button(onClick = onBack, colors = ButtonDefaults.buttonColors(containerColor = ScTeal)) {
