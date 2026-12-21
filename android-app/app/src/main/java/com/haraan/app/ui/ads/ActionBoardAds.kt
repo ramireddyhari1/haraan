@@ -346,7 +346,9 @@ private fun AdMobBanner(unitId: String, modifier: Modifier) {
     }
     if (!ready) return
 
-    Column(modifier.fillMaxWidth()) {
+    // The caller's spacing (padding around the spot) only once an ad is in: before that, and
+    // on a no-fill, the AdView sits there at zero height and the spot takes no room.
+    Column(if (loaded) modifier.fillMaxWidth() else Modifier.fillMaxWidth()) {
         if (loaded) {
             Text(
                 "ADVERTISEMENT",
@@ -358,7 +360,9 @@ private fun AdMobBanner(unitId: String, modifier: Modifier) {
             Spacer(Modifier.height(6.dp))
         }
         AndroidView(
-            modifier = Modifier.fillMaxWidth(),
+            // An empty AdView measures itself at the size it asked for (up to 250dp tall), so
+            // it is held to a 1dp sliver until an ad has loaded into it.
+            modifier = if (loaded) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().height(1.dp),
             factory = { ctx ->
                 AdView(ctx).apply {
                     setAdSize(AdSize.getInlineAdaptiveBannerAdSize(widthDp, 250))

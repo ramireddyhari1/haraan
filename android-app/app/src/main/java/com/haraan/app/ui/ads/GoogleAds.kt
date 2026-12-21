@@ -33,8 +33,12 @@ object GoogleAds {
         true
     }
 
-    /** Delays between tries for an ad spot that came back empty (no fill, network blip). */
-    val RETRY_DELAYS_MS = longArrayOf(3_000, 10_000, 30_000, 60_000)
+    /**
+     * Delays between tries for an ad spot that came back empty (no fill, network blip). AdMob
+     * fills only about one request in five for this app, so a spot keeps asking every two
+     * minutes for a while (~13 min in all) instead of giving up after the first minute and a half.
+     */
+    val RETRY_DELAYS_MS = longArrayOf(3_000, 10_000, 30_000, 60_000, 120_000, 120_000, 120_000, 120_000, 120_000)
 
     /** [ready] for an ad spot on screen: a failed consent check is tried again a few times. */
     suspend fun readyWithRetry(activity: Activity): Boolean {

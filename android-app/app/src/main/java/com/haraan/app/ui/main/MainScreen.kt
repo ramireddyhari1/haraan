@@ -4978,11 +4978,14 @@ private fun PulseBannerStrip(slides: List<PulseBannerSlide>, googleUnitId: Strin
   if (slides.isEmpty() && googleUnitId == null) return
   var googleLoaded by remember(googleUnitId) { mutableStateOf(false) }
   val shape = RoundedCornerShape(18.dp)
+  // With only Google to show, the strip stays a 1dp invisible sliver until an ad arrives, so a
+  // no-fill leaves no empty box. The AdView still sits in the layout, which it needs to load.
+  val collapsed = slides.isEmpty() && !googleLoaded
   Box(
     modifier = Modifier
       .fillMaxWidth()
       .padding(horizontal = 16.dp)
-      .height(PULSE_BANNER_HEIGHT.dp)
+      .then(if (collapsed) Modifier.height(1.dp).alpha(0f) else Modifier.height(PULSE_BANNER_HEIGHT.dp))
       .clip(shape)
       .background(if (googleLoaded) Color.White else Color.Transparent)
   ) {
@@ -9111,13 +9114,12 @@ private fun HomeFeedScreen(
               onReport = { if (!tokenProvider().isNullOrBlank()) reportPost = post },
             )
             // Never after the last post — an ad should sit between posts, not end the feed.
+            // HomeFeedAdPost draws its own dividers, and only when an ad is there to show.
             if (feedHasAd && (postIndex + 1) % adEvery == 0 && postIndex + 1 < posts.size) {
-              androidx.compose.material3.HorizontalDivider(color = HaraanColors.BorderLight, thickness = 1.dp)
               com.haraan.app.ui.ads.HomeFeedAdPost(
                 position = postIndex / adEvery,
                 houseAds = feedAds,
               )
-              androidx.compose.material3.HorizontalDivider(color = HaraanColors.BorderLight, thickness = 1.dp)
             }
           }
         }

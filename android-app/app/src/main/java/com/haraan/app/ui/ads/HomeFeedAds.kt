@@ -84,7 +84,9 @@ fun homeFeedHasAd(houseAds: List<AdItem>): Boolean =
 @Composable
 fun HomeFeedAdPost(position: Int, houseAds: List<AdItem>, modifier: Modifier = Modifier) {
     if (houseAds.isNotEmpty()) {
+        FeedAdDivider()
         SponsorAdPost(ad = houseAds[position % houseAds.size], modifier = modifier)
+        FeedAdDivider()
         return
     }
     val unitId = RemoteConfigStore.config.ads.homeFeedUnitId ?: return
@@ -110,12 +112,21 @@ fun HomeFeedAdPost(position: Int, houseAds: List<AdItem>, modifier: Modifier = M
         ad = loaded
     }
 
+    // Nothing at all, dividers included, until Google has an ad: a no-fill leaves no gap.
     val current = ad ?: return
+    FeedAdDivider()
     AndroidView(
         modifier = modifier.fillMaxWidth(),
         factory = { ctx -> NativeAdPost(ctx).root },
         update = { (it.tag as NativeAdPost).bind(current) },
     )
+    FeedAdDivider()
+}
+
+/** The hairline that sets an ad post apart from the real posts above and below it. */
+@Composable
+private fun FeedAdDivider() {
+    androidx.compose.material3.HorizontalDivider(color = HaraanColors.BorderLight, thickness = 1.dp)
 }
 
 /** A Haraan sponsor drawn as a feed post. Impression on show, click tracked before the link. */
