@@ -52,7 +52,7 @@ final class RewardPresenter
     /** @return array<string, mixed> */
     public function matchSummary(User $user, LiveMatch $match): array
     {
-        $side = (string) $match->sideOf($user);
+        $side = (string) $match->rewardSideOf($user);
         $outcome = RewardContext::outcomeFor($match, $side);
 
         $grants = RewardGrant::query()->where('user_id', $user->id)->where('match_id', $match->id)

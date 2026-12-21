@@ -43,7 +43,7 @@ final class RewardsController extends Controller
     {
         $user = $this->user($request);
         $match = LiveMatch::query()->find($id);
-        if ($match === null || $match->sideOf($user) === null) {
+        if ($match === null || $match->rewardSideOf($user) === null) {
             return response()->json(['error' => 'Match not found', 'code' => 'not_found'], 404);
         }
         if (! $match->isFinished()) {
@@ -65,7 +65,7 @@ final class RewardsController extends Controller
     {
         $user = $this->user($request);
         $match = LiveMatch::query()->find($id);
-        if ($match === null || $match->sideOf($user) === null) {
+        if ($match === null || $match->rewardSideOf($user) === null) {
             return response()->json(['error' => 'Match not found', 'code' => 'not_found'], 404);
         }
 

@@ -60,6 +60,35 @@ final class RewardApiTest extends TestCase
         $this->flushHeaders()->getJson("/api/matches/{$match->id}/rewards")->assertUnauthorized();
     }
 
+    public function test_the_creator_gets_rewards_without_a_linked_squad_entry(): void
+    {
+        $program = $this->program();
+        $this->rule($program, RewardTypes::BONUS_XP, ['amount' => 20]);
+        [$a, $b, $creator] = [$this->player(), $this->player(), $this->player()];
+        // Creating a match never puts its creator in a squad: here they left themselves out.
+        $match = $this->finishedMatch([$a], [$b], ['user_id' => $creator->id]);
+
+        $this->asMember($creator)->getJson("/api/matches/{$match->id}/rewards")->assertOk()
+            ->assertJsonPath('data.bonus_xp.this_match', 20)
+            ->assertJsonPath('data.viewer.side', '')
+            ->assertJsonPath('data.viewer.outcome', 'unknown');
+        $this->asMember($creator)->postJson("/api/matches/{$match->id}/rewards/seen")->assertOk();
+    }
+
+    public function test_a_creator_typed_in_as_a_guest_plays_for_that_side(): void
+    {
+        [$a, $b, $creator] = [$this->player(), $this->player(), $this->player()];
+        $match = $this->finishedMatch([$a], [$b], ['user_id' => $creator->id]);
+        // Their own name typed free-hand into the away squad: an entry with no id.
+        $away = $match->away_squad;
+        $away[] = ['id' => null, 'name' => '  '.strtoupper($creator->name).' '];
+        $match->forceFill(['away_squad' => $away])->save();
+
+        $this->asMember($creator)->getJson("/api/matches/{$match->id}/rewards")->assertOk()
+            ->assertJsonPath('data.viewer.side', 'away')
+            ->assertJsonPath('data.viewer.outcome', 'lost');
+    }
+
     public function test_an_unfinished_match_has_no_rewards_yet(): void
     {
         $a = $this->player();

@@ -158,7 +158,8 @@ final class RewardEngine
     }
 
     /**
-     * Registered players in either squad, as [User, side]. Guests (no id) get nothing.
+     * Registered players in either squad, as [User, side], plus the match's creator (see
+     * {@see LiveMatch::rewardSideOf}; side '' when they are in neither squad). Guests get nothing.
      *
      * @return list<array{0: User, 1: string}>
      */
@@ -173,18 +174,23 @@ final class RewardEngine
                 }
             }
         }
-        if ($ids === []) {
-            return [];
+        $players = $ids === [] ? collect() : User::query()->whereIn('player_id', array_keys($ids))->orderBy('id')->get()
+            ->map(fn (User $u): array => [$u, $ids[(string) $u->player_id]]);
+
+        $creator = $match->user_id ? User::query()->find($match->user_id) : null;
+        if ($creator !== null && ! $players->contains(fn (array $row): bool => $row[0]->id === $creator->id)) {
+            $side = $match->rewardSideOf($creator);
+            if ($side !== null) {
+                $players->push([$creator, $side]);
+            }
         }
 
-        return User::query()->whereIn('player_id', array_keys($ids))->orderBy('id')->get()
-            ->map(fn (User $u): array => [$u, $ids[(string) $u->player_id]])
-            ->values()->all();
+        return $players->values()->all();
     }
 
     public function isParticipant(LiveMatch $match, User $user): bool
     {
-        return $match->sideOf($user) !== null;
+        return $match->rewardSideOf($user) !== null;
     }
 
     private function eligibleMatch(LiveMatch $match): bool

@@ -226,6 +226,44 @@ class LiveMatch extends Model
     }
 
     /**
+     * Which side this user's post-match rewards count for. Wider than {@see sideOf}: the
+     * match's creator is always in, even when the squads don't link their account — creating
+     * a match never put them in one, so a creator who typed their own name (a guest entry)
+     * or left themselves out got no rewards screen at all.
+     *
+     * 'home' / 'away' when the side is known (a linked entry, or — for the creator only — an
+     * unlinked entry carrying their exact name); '' for a creator in neither squad (they
+     * count, the result is just not theirs); null when this user has no part in the match.
+     */
+    public function rewardSideOf(?User $user): ?string
+    {
+        if ($user === null) {
+            return null;
+        }
+        $side = $this->sideOf($user);
+        if ($side !== null) {
+            return $side;
+        }
+        if ($user->is_guest || (int) $this->user_id !== (int) $user->id) {
+            return null;
+        }
+
+        $name = mb_strtolower(trim((string) $user->name));
+        if ($name !== '') {
+            foreach (['home' => $this->home_squad, 'away' => $this->away_squad] as $s => $squad) {
+                foreach ((array) $squad as $p) {
+                    if (is_array($p) && trim((string) ($p['id'] ?? '')) === ''
+                        && mb_strtolower(trim((string) ($p['name'] ?? ''))) === $name) {
+                        return $s;
+                    }
+                }
+            }
+        }
+
+        return '';
+    }
+
+    /**
      * Squad entries flagged captain (or vice-captain) for a side. Empty when the creator
      * didn't mark anyone.
      *

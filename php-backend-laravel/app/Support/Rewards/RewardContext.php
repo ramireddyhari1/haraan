@@ -36,7 +36,8 @@ final class RewardContext
         $result = MatchPlayerStatsCalculator::resultFor($match);
 
         return match (true) {
-            $result === null => 'unknown',
+            // A creator in neither squad: the match counts for them, its result doesn't.
+            $side === '' || $result === null => 'unknown',
             $result === 'draw' => 'tied',
             $result === $side => 'won',
             default => 'lost',
