@@ -138,7 +138,10 @@ final class ScoringHealth
 
             // A seven-ball over in the board as saved.
             foreach ((array) $m->over_summary as $o) {
-                $legal = count(array_filter((array) ($o['balls'] ?? []), fn ($b) => ! preg_match('/^(WD|NB)/i', (string) $b)));
+                // The over's own count when it has one: a match rule can make a wide legal.
+                $legal = array_key_exists('legal', (array) $o)
+                    ? (int) $o['legal']
+                    : count(array_filter((array) ($o['balls'] ?? []), fn ($b) => ! preg_match('/^(WD|NB)/i', (string) $b)));
                 if ($legal > 6) {
                     $out[] = ['long_over', 'Over '.($o['over'] ?? '?').' has '.$legal.' legal balls: '.implode(', ', (array) $o['balls'])];
                 }

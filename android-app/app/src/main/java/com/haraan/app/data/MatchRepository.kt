@@ -1315,6 +1315,29 @@ class MatchRepository(
     }
   }
 
+  /**
+   * Save a cricket match's settings from the scorer: overs a side and the match rules.
+   * Returns null when saved, else the server's reason (or a network message) to show.
+   */
+  suspend fun updateCricketSettings(
+    token: String,
+    matchId: String,
+    overs: Int?,
+    rules: JSONObject?,
+  ): String? = withContext(Dispatchers.IO) {
+    try {
+      val body = JSONObject()
+      if (overs != null) body.put("overs", overs)
+      if (rules != null) body.put("rules", rules)
+      val res = postJson("/api/matches/$matchId/cricket-settings", body, token)
+      if (res.code in 200..299) null
+      else runCatching { JSONObject(res.body).optString("error") }.getOrNull()?.takeIf { it.isNotBlank() }
+        ?: "Couldn't save the settings — try again."
+    } catch (_: Exception) {
+      "Couldn't reach the server — try again."
+    }
+  }
+
   private fun parseScoreState(body: String): MatchScoreState? = try {
     val json = JSONObject(body)
     MatchScoreState(

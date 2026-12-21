@@ -202,8 +202,8 @@ class PlayerInningsIQ
             $wicket = false;
             switch ($type) {
                 case 'runs':   $runsOffBat = (int) ($p['value'] ?? 0); break;
-                case 'wide':   $isLegal = false; $extras = (int) ($p['value'] ?? 1); break;
-                case 'noball': $isLegal = false; $runsOffBat = (int) ($p['runs_off_bat'] ?? 0); $extras = 1; break;
+                case 'wide':   $isLegal = \App\Support\CricketRules::isLegal('wide', $p); $extras = (int) ($p['value'] ?? 1); break;
+                case 'noball': $isLegal = \App\Support\CricketRules::isLegal('noball', $p); $runsOffBat = (int) ($p['runs_off_bat'] ?? 0); $extras = \App\Support\CricketRules::penalty('noball', $p); break;
                 case 'bye':    $extras = (int) ($p['value'] ?? 1); break;
                 case 'legbye': $extras = (int) ($p['value'] ?? 1); break;
                 case 'wicket': $wicket = true; $runsOffBat = \App\Support\CricketRules::wicketRuns($p); break;
@@ -250,7 +250,7 @@ class PlayerInningsIQ
             // bookkeeping decides WHOSE runs these are, so it has to agree with the
             // scorecard ball for ball; an independent implementation that drifts by one
             // swap puts somebody else's innings under a player's name.
-            $swap = \App\Support\CricketRules::runsRun($type, $runsOffBat, $extras);
+            $swap = \App\Support\CricketRules::runsRun($type, $runsOffBat, $extras, $p);
             if ($swap % 2 === 1) {
                 [$striker, $nonStriker] = [$nonStriker, $striker];
             }

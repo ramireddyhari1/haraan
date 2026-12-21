@@ -636,6 +636,7 @@ Route::middleware(['auth.jwt', 'actionboard.profile'])->prefix('matches')->group
     // Match-stat tallies (shots, corners, fouls…) — inc/dec by one. Never scoring.
     Route::post('/{id}/stat', [MatchesController::class, 'adjustStat']);
     Route::post('/{id}/sport-state', [MatchesController::class, 'updateSportState']);
+    Route::post('/{id}/cricket-settings', [MatchesController::class, 'updateCricketSettings']);
 });
 
 // Timeline read — signed in, but not creator-gated: anyone who can see the match

@@ -340,6 +340,10 @@ data class MatchUiState(
     val shotPlotting: Boolean = false,
     /** The scorer is asked which stroke each boundary was. Follows the creator's plan. */
     val shotTypes: Boolean = false,
+    /** The scorer's match settings (wide / no-ball rules, wagon-wheel prompts). */
+    val cricketRules: CricketMatchRules = CricketMatchRules(),
+    /** Whether the scorer may change those settings and the overs: casual matches only. */
+    val rulesEditable: Boolean = false,
     /** Someone is calling this match live right now (the header's speaker icon). */
     val commentaryOnAir: Boolean = false,
     /** Who is commentating, for the speaker's label and the listening notification. */
@@ -439,4 +443,43 @@ sealed class MatchScreenState {
     data class Success(val data: MatchUiState) : MatchScreenState()
     data class Error(val message: String) : MatchScreenState()
     object Empty : MatchScreenState()
+}
+
+/**
+ * Gully match settings the scorer can change mid-match (server: sport_state.cricket_rules,
+ * CricketRules::matchRules). Defaults are standard cricket and the prompts as they always were.
+ */
+data class CricketMatchRules(
+    /** Runs a wide is worth before any the batters run (0-5). */
+    val wideRuns: Int = 1,
+    /** A wide counts as one of the over's six balls. */
+    val wideLegal: Boolean = false,
+    val noballRuns: Int = 1,
+    val noballLegal: Boolean = false,
+    /** Ask where the ball went on a dot ball. */
+    val wwDots: Boolean = false,
+    /** Ask where the ball went on 1s, 2s and 3s. */
+    val wwRuns: Boolean = false,
+    /** Ask which stroke a boundary was. */
+    val shotTypes: Boolean = true,
+) {
+    fun json(): org.json.JSONObject = org.json.JSONObject()
+        .put("wide_runs", wideRuns).put("wide_legal", wideLegal)
+        .put("noball_runs", noballRuns).put("noball_legal", noballLegal)
+        .put("ww_dots", wwDots).put("ww_runs", wwRuns).put("shot_types", shotTypes)
+
+    companion object {
+        fun of(o: org.json.JSONObject?): CricketMatchRules {
+            if (o == null) return CricketMatchRules()
+            return CricketMatchRules(
+                wideRuns = o.optInt("wide_runs", 1).coerceIn(0, 5),
+                wideLegal = o.optBoolean("wide_legal", false),
+                noballRuns = o.optInt("noball_runs", 1).coerceIn(0, 5),
+                noballLegal = o.optBoolean("noball_legal", false),
+                wwDots = o.optBoolean("ww_dots", false),
+                wwRuns = o.optBoolean("ww_runs", false),
+                shotTypes = o.optBoolean("shot_types", true),
+            )
+        }
+    }
 }

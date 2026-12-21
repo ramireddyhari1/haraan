@@ -152,8 +152,8 @@ final class GroundInsightsService
             $legal = true;
             switch ($type) {
                 case 'runs':   $offBat = (int) ($p['value'] ?? 0); break;
-                case 'wide':   $legal = false; $extras = (int) ($p['value'] ?? 1); break;
-                case 'noball': $legal = false; $offBat = (int) ($p['runs_off_bat'] ?? 0); $extras = 1; break;
+                case 'wide':   $legal = \App\Support\CricketRules::isLegal('wide', $p); $extras = (int) ($p['value'] ?? 1); break;
+                case 'noball': $legal = \App\Support\CricketRules::isLegal('noball', $p); $offBat = (int) ($p['runs_off_bat'] ?? 0); $extras = \App\Support\CricketRules::penalty('noball', $p); break;
                 case 'bye':
                 case 'legbye': $extras = (int) ($p['value'] ?? 1); break;
                 case 'wicket': $offBat = \App\Support\CricketRules::wicketRuns($p); break;

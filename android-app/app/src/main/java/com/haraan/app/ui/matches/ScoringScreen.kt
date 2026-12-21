@@ -2,6 +2,7 @@ package com.haraan.app.ui.matches
 
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -176,6 +177,12 @@ private data class ScorerState(
      * changes, and the side is all out one wicket later than usual.
      */
     val lastMan: Boolean = false,
+    /**
+     * The match settings from the scorer's sheet: what a wide and a no-ball are worth, whether
+     * either counts as a ball, and when to ask where the ball went. Each extra is stamped with
+     * these when it is scored ([stampExtra]), so a change applies from the next ball on.
+     */
+    val rules: CricketMatchRules = CricketMatchRules(),
 )
 
 private fun oversText(balls: Int) = "${balls / 6}.${balls % 6}"
@@ -425,6 +432,21 @@ fun ScoringScreen(
             }
         },
         initialPause = data.paused,
+        rulesEditable = data.rulesEditable,
+        // The settings land on the server before the board takes them, so every viewer and
+        // the next ball agree on the overs and the rules.
+        onSaveSettings = { overs, rules, done ->
+            scope.launch {
+                val token = scoringToken()
+                if (token == null) { done("Sign in again to change the settings."); return@launch }
+                if (overs == null && rules == null) { done(null); return@launch }
+                // Every ball already scored lands first, so the server checks the overs
+                // against the same innings and count the phone shows.
+                persistLock.withLock { }
+                if (!allSynced(20_000)) { done("Some balls are still sending — try again in a moment."); return@launch }
+                done(repo.updateCricketSettings(token, matchId, overs, rules?.json()))
+            }
+        },
         onSetPause = { reason, done ->
             scope.launch {
                 val token = scoringToken()
@@ -653,9 +675,13 @@ private fun scoreActionFor(
         // An extra with runs on it, built in the combo box: "WD+1" is a wide the batters
         // ran one off, "NB+4" a no-ball hit for four. The server already takes the totals.
         else -> comboOf(event)?.let { (kind, n) ->
+            // A stamped extra carries the match rule it was bowled under (see stampExtra).
+            val st = stampOf(event)
             when (kind) {
-                "WD" -> JSONObject().put("type", "wide").put("value", 1 + n)
+                "WD" -> JSONObject().put("type", "wide").put("value", st.penalty + n)
+                    .also { if (event.contains('~')) it.put("penalty", st.penalty).put("legal", st.legal) }
                 "NB" -> JSONObject().put("type", "noball").put("runs_off_bat", n)
+                    .also { if (event.contains('~')) it.put("penalty", st.penalty).put("legal", st.legal) }
                 "BYE" -> JSONObject().put("type", "bye").put("value", n.coerceAtLeast(1))
                 else -> JSONObject().put("type", "legbye").put("value", n.coerceAtLeast(1))
             }
@@ -666,7 +692,8 @@ private fun scoreActionFor(
  * "WD+1" → ("WD", 1); the server's "2B" / "2LB" → ("BYE", 2) / ("LB", 2). Null for anything
  * that is not an extra-plus-runs ball.
  */
-private fun comboOf(ev: String): Pair<String, Int>? {
+private fun comboOf(token: String): Pair<String, Int>? {
+    val ev = token.substringBefore('~')
     Regex("^([0-9]+)(B|LB)$").matchEntire(ev.trim().uppercase())?.let { m ->
         return (if (m.groupValues[2] == "B") "BYE" else "LB") to m.groupValues[1].toInt()
     }
@@ -680,6 +707,42 @@ private fun comboOf(ev: String): Pair<String, Int>? {
         "B" -> "BYE" to n
         else -> null
     }
+}
+
+/**
+ * The match rule an extra was bowled under, stamped on its token: "WD+0~p0~L" is a wide
+ * worth no run that counts as a ball. An unstamped token is the standard rule: one run,
+ * bowled again. The stamp rides on the ball from the keypad to the over row, the reducer and
+ * the payload, so a rule changed later never rewrites it.
+ */
+private data class ExtraStamp(val penalty: Int, val legal: Boolean)
+
+private fun stampOf(token: String): ExtraStamp {
+    val parts = token.split('~').drop(1)
+    val penalty = parts.firstOrNull { it.startsWith("p") }?.drop(1)?.toIntOrNull()?.coerceIn(0, 5) ?: 1
+    return ExtraStamp(penalty, parts.any { it == "L" })
+}
+
+/** "~p0~L" from "WD+0~p0~L"; "" for an unstamped token. */
+private fun stampSuffix(token: String): String = token.indexOf('~').let { if (it < 0) "" else token.substring(it) }
+
+/**
+ * A wide or no-ball scored under non-standard match rules gets the rule written on it.
+ * Already-stamped tokens, other balls, and the standard rule (1 run, not a ball) are left as
+ * they are, so a match with default settings scores exactly as before.
+ */
+private fun stampExtra(ev: String, rules: CricketMatchRules): String {
+    if (ev.contains('~')) return ev
+    val combo = comboOf(ev)
+    val kind = combo?.first ?: ev.trim().uppercase()
+    val (penalty, legal) = when (kind) {
+        "WD" -> rules.wideRuns to rules.wideLegal
+        "NB" -> rules.noballRuns to rules.noballLegal
+        else -> return ev
+    }
+    if (penalty == 1 && !legal) return ev
+    val base = if (combo == null) "$kind+0" else ev
+    return base + "~p$penalty" + if (legal) "~L" else ""
 }
 
 /**
@@ -748,6 +811,7 @@ private fun seedFrom(d: MatchUiState): ScorerState {
         battedFirst = d.battingTeam.takeIf { it == 1 || it == 2 } ?: 1,
         shotPlotting = d.shotPlotting,
         shotTypes = d.shotTypes,
+        rules = d.cricketRules,
         boxGround = d.groundLabel.equals("Box cricket", ignoreCase = true),
         venue = d.venue,
         startLabel = d.startLabel,
@@ -765,6 +829,10 @@ private fun ScorerLoaded(
     onBack: () -> Unit,
     /** The match ended while scoring here (2nd innings complete). */
     onMatchOver: () -> Unit = {},
+    /** Casual match: the scorer may change the overs and the wide / no-ball rules. */
+    rulesEditable: Boolean = false,
+    /** Save the match settings; done(null) when saved, else the reason to show. */
+    onSaveSettings: (overs: Int?, rules: CricketMatchRules?, done: (String?) -> Unit) -> Unit = { _, _, done -> done(null) },
     alreadyStarted: Boolean = false,
     initialInnings: Int = 1,
     initialFirstInningsTotal: Int? = null,
@@ -807,7 +875,12 @@ private fun ScorerLoaded(
     var ending by remember { mutableStateOf(false) }
     var pause by remember { mutableStateOf(initialPause) }
     var pauseBusy by remember { mutableStateOf(false) }
-    var state by remember { mutableStateOf(restore?.state ?: seed) }
+    // A board saved on the phone keeps its balls, but the overs and the match rules are the
+    // server's: they only change through a save there (the settings sheet).
+    var state by remember {
+        mutableStateOf(restore?.state?.copy(rules = seed.rules, maxOvers = seed.maxOvers) ?: seed)
+    }
+    var showSettings by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(restore?.history ?: listOf<ScorerState>()) }
     // Between balls the keypad steps aside for BALL / UNDO. BALL tells viewers the bowler
     // is running in (they get the delivery animation); the keypad then takes the result.
@@ -1032,7 +1105,9 @@ private fun ScorerLoaded(
         if (activeBowlingSquad.isNotEmpty()) pickBowler = true else onBowlerChange(null, null, null, false)
     }
 
-    fun apply(ev: String, shot: ShotPlot? = null, asked: Boolean = false) {
+    fun apply(evIn: String, shot: ShotPlot? = null, asked: Boolean = false) {
+        // A wide or no-ball takes the match rules in force now (the settings sheet).
+        val ev = if (evIn == "UNDO") evIn else stampExtra(evIn, state.rules)
         if (ev == "UNDO") {
             // Nothing left to take back on the phone: send nothing. An undo sent anyway took
             // back something on the server (a chase's 'start', a ball beyond the saved history)
@@ -1044,7 +1119,8 @@ private fun ScorerLoaded(
                 return
             }
             confirmOverEnd = false
-            state = previous
+            // Taking a ball back never takes back a settings change made since.
+            state = previous.copy(rules = state.rules, maxOvers = state.maxOvers)
             history = history.dropLast(1)
             onEvent("UNDO", state, null)
             // Straight to the keypad to re-enter the corrected ball. No BALL first: a
@@ -1075,7 +1151,12 @@ private fun ScorerLoaded(
         // A boundary asks where it went, once, before it is scored. `zone` being non-null
         // means that question has already been answered (or skipped with -1), so this does
         // not loop.
-        if ((ev == "4" || ev == "6") && shot == null && !asked && (shotPlotting || shotTypes)) {
+        // The match settings can also ask on dot balls and on 1s, 2s and 3s.
+        val asksHere = ev == "4" || ev == "6" ||
+            (ev == "0" && state.rules.wwDots) || (ev in setOf("1", "2", "3") && state.rules.wwRuns)
+        val boundary = ev == "4" || ev == "6"
+        if (asksHere && shot == null && !asked &&
+            (shotPlotting || (boundary && shotTypes && state.rules.shotTypes))) {
             pendingShot = ev
             return
         }
@@ -1101,7 +1182,8 @@ private fun ScorerLoaded(
         WagonZonePicker(
             shot = shot,
             askZone = shotPlotting,
-            askStroke = shotTypes,
+            // Naming the stroke: boundaries only, and only while the setting is on.
+            askStroke = shotTypes && state.rules.shotTypes && (shot == "4" || shot == "6"),
             box = state.boxGround || seed.boxGround,
             onDone = { plot ->
                 pendingShot = null
@@ -1363,6 +1445,48 @@ private fun ScorerLoaded(
         )
     }
 
+    if (showSettings) {
+        var saving by remember { mutableStateOf(false) }
+        var error by remember { mutableStateOf<String?>(null) }
+        val chasing = currentInnings >= 2
+        MatchSettingsSheet(
+            overs = state.maxOvers,
+            // The batting side can't be given fewer overs than it has already faced. In the
+            // chase, not even exactly that: it would end the match from a settings screen
+            // (ending early is Stop play, which records a result). The server says the same.
+            minOvers = (if (chasing) state.balls / 6 + 1 else (state.balls + 5) / 6).coerceAtLeast(1),
+            chasing = chasing,
+            rules = state.rules,
+            canPlot = shotPlotting,
+            canNameShot = shotTypes,
+            busy = saving,
+            error = error,
+            onDismiss = { if (!saving) showSettings = false },
+            onSave = { overs, rules ->
+                saving = true
+                error = null
+                // The innings had run its quota and the last over was confirmed: no bowler
+                // was asked for, because there was no next over. Now there is.
+                val quotaWasDone = state.balls >= state.maxOvers * 6 && !confirmOverEnd
+                onSaveSettings(overs.takeIf { it != state.maxOvers }, rules.takeIf { it != state.rules }) { err ->
+                    saving = false
+                    if (err == null) {
+                        state = state.copy(maxOvers = overs, rules = rules)
+                        showSettings = false
+                        val reopened = quotaWasDone && overs * 6 > state.balls &&
+                            state.wickets < allOutWickets && !chaseWonAt(state.runs)
+                        if (reopened) {
+                            if (activeBowlingSquad.isNotEmpty()) pickBowler = true
+                            else onBowlerChange(null, null, null, false)
+                        }
+                    } else {
+                        error = err
+                    }
+                }
+            },
+        )
+    }
+
     if (showEndMatch) {
         val battingSide = if (currentInnings >= 2) 3 - state.battedFirst else state.battedFirst
         val battingName = if (battingSide == 2) state.team2Name else state.team1Name
@@ -1448,6 +1572,12 @@ private fun ScorerLoaded(
             // because it is about running THIS match, not about telling people about it.
             // End the match early — rain, light, people leaving. Without it a cut-short game
             // sat Live until the server abandoned it, and an abandoned game counts for no one.
+            // Match settings: overs, what a wide / no-ball is worth, when to ask where it went.
+            // A sheet, never a keypad page — the keypad stays exactly as the scorer knows it.
+            if (!matchOver && rulesEditable) {
+                ScCircleIcon(Icons.Outlined.Tune, "Match settings") { showSettings = true }
+                Spacer(Modifier.width(10.dp))
+            }
             if (!matchOver) {
                 ScCircleIcon(Icons.Outlined.Flag, "Stop play") { showEndMatch = true }
                 Spacer(Modifier.width(10.dp))
@@ -1890,8 +2020,8 @@ private fun BallGate(
 /** "4" → "four", "W" → "wicket" — how a scorer would say the ball out loud. */
 private fun ballWord(token: String): String = comboOf(token)?.let { (k, n) ->
     when (k) {
-        "WD" -> "wide + $n"
-        "NB" -> "no-ball + $n"
+        "WD" -> if (n == 0) "wide" else "wide + $n"
+        "NB" -> if (n == 0) "no-ball" else "no-ball + $n"
         "BYE" -> "$n bye${if (n == 1) "" else "s"}"
         else -> "$n leg bye${if (n == 1) "" else "s"}"
     }
@@ -2579,7 +2709,7 @@ private fun ThisOver(
     val runs = tokens.sumOf { t ->
         val c = comboOf(t)
         when {
-            c != null -> if (c.first == "WD" || c.first == "NB") 1 + c.second else c.second
+            c != null -> if (c.first == "WD" || c.first == "NB") stampOf(t).penalty + c.second else c.second
             else -> when (t.trim().uppercase()) {
                 "W" -> 0
                 "WD", "NB" -> 1
@@ -2705,7 +2835,7 @@ private fun Modifier.dashedBorder(color: Color): Modifier = this.then(
     }
 )
 
-private fun isIllegal(token: String) = token.trim().uppercase().let {
+private fun isIllegal(token: String) = !stampOf(token).legal && token.trim().uppercase().let {
     it == "WD" || it == "NB" || it.startsWith("WD+") || it.startsWith("NB+")
 }
 
@@ -2731,7 +2861,10 @@ private fun BallBubble(token: String, newest: Boolean = false) {
     // Scorecard notation, lower-case for extras so they never shout louder than runs.
     // An extra with runs reads as the total it added, extra first: "wd2", "nb5", "2b".
     val label = if (combo != null) when (combo.first) {
-        "WD", "NB" -> "${combo.first.lowercase()}${1 + combo.second}"
+        "WD", "NB" -> {
+            val total = stampOf(token).penalty + combo.second
+            if (combo.second == 0 && total <= 1) combo.first.lowercase() else "${combo.first.lowercase()}$total"
+        }
         "BYE" -> "${combo.second.coerceAtLeast(1)}b"
         else -> "${combo.second.coerceAtLeast(1)}lb"
     } else when (t) {
@@ -3301,6 +3434,234 @@ private fun LastManChoice(title: String, detail: String, primary: Boolean, onCli
 }
 
 // Wicket → how was the batter out? Drives the correct scorecard notation (b / c b / lbw…).
+/**
+ * The scorer's match settings, from the slider icon in the header: overs a side, what a wide
+ * and a no-ball are worth and whether either counts as a ball, and when the wagon wheel asks.
+ * Casual matches only. Each extra is stamped with the rule in force when it is scored, so a
+ * change never rewrites a ball already bowled.
+ */
+@Composable
+private fun MatchSettingsSheet(
+    overs: Int,
+    minOvers: Int,
+    rules: CricketMatchRules,
+    canPlot: Boolean,
+    canNameShot: Boolean,
+    chasing: Boolean,
+    busy: Boolean,
+    error: String?,
+    onDismiss: () -> Unit,
+    onSave: (overs: Int, rules: CricketMatchRules) -> Unit,
+) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    var o by remember { mutableStateOf(overs) }
+    var r by remember { mutableStateOf(rules) }
+    val changed = o != overs || r != rules
+
+    BottomSheetFrame(dismissable = !busy, onDismiss = onDismiss) {
+        Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f)) {
+                Text("Match settings", color = ScInk, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp)
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    "Applies from the next ball. Balls already scored stay as they are.",
+                    color = ScInk2, fontSize = 13.sp, lineHeight = 18.sp,
+                )
+            }
+            Box(
+                Modifier.size(34.dp).clip(CircleShape).background(ScDark)
+                    .clickable(enabled = !busy, onClick = onDismiss),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.Close, "Close", tint = ScInk2, modifier = Modifier.size(18.dp))
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+
+        Column(Modifier.heightIn(max = 470.dp).verticalScroll(rememberScrollState())) {
+            SettingsLabel("OVERS")
+            SettingsGroup {
+                StepperRow(
+                    title = "Overs a side",
+                    sub = when {
+                        chasing && minOvers > 1 -> "At least $minOvers in the chase"
+                        minOvers > 1 -> "At least $minOvers — already bowled"
+                        else -> null
+                    },
+                    value = o, min = minOvers, max = 50, busy = busy,
+                ) { o = it; view.performHapticFeedback(com.haraan.app.ui.Feel.SELECT) }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            SettingsLabel("WIDE")
+            SettingsGroup {
+                StepperRow("Runs for a wide", null, r.wideRuns, 0, 5, busy) {
+                    r = r.copy(wideRuns = it); view.performHapticFeedback(com.haraan.app.ui.Feel.SELECT)
+                }
+                SettingsDivider()
+                ToggleRow("Counts as a ball", "Not bowled again", r.wideLegal, busy) {
+                    r = r.copy(wideLegal = it); view.performHapticFeedback(com.haraan.app.ui.Feel.SELECT)
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            SettingsLabel("NO-BALL")
+            SettingsGroup {
+                StepperRow("Runs for a no-ball", "Plus whatever the batter scores", r.noballRuns, 0, 5, busy) {
+                    r = r.copy(noballRuns = it); view.performHapticFeedback(com.haraan.app.ui.Feel.SELECT)
+                }
+                SettingsDivider()
+                ToggleRow("Counts as a ball", "Not bowled again", r.noballLegal, busy) {
+                    r = r.copy(noballLegal = it); view.performHapticFeedback(com.haraan.app.ui.Feel.SELECT)
+                }
+            }
+
+            if (canPlot || canNameShot) {
+                Spacer(Modifier.height(16.dp))
+                SettingsLabel("WAGON WHEEL")
+                SettingsGroup {
+                    var first = true
+                    if (canPlot) {
+                        ToggleRow("Ask on dot balls", null, r.wwDots, busy) {
+                            r = r.copy(wwDots = it); view.performHapticFeedback(com.haraan.app.ui.Feel.SELECT)
+                        }
+                        SettingsDivider()
+                        ToggleRow("Ask on 1s, 2s and 3s", "Fours and sixes always ask", r.wwRuns, busy) {
+                            r = r.copy(wwRuns = it); view.performHapticFeedback(com.haraan.app.ui.Feel.SELECT)
+                        }
+                        first = false
+                    }
+                    if (canNameShot) {
+                        if (!first) SettingsDivider()
+                        ToggleRow("Ask which shot", "Cover drive, pull, sweep… on boundaries", r.shotTypes, busy) {
+                            r = r.copy(shotTypes = it); view.performHapticFeedback(com.haraan.app.ui.Feel.SELECT)
+                        }
+                    }
+                }
+            }
+
+            // Standard cricket in one tap, for a match that drifted into house rules.
+            if (r != CricketMatchRules()) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Reset to standard rules", color = ScTeal, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = !busy) { r = CricketMatchRules() }
+                        .padding(vertical = 6.dp),
+                )
+            }
+        }
+
+        if (error != null) {
+            Spacer(Modifier.height(10.dp))
+            Text(error, color = ScRed, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+        }
+
+        Spacer(Modifier.height(14.dp))
+        Box(
+            Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(14.dp))
+                .background(if (changed) ScTeal else ScTeal.copy(alpha = 0.35f))
+                .clickable(enabled = changed && !busy) {
+                    view.performHapticFeedback(com.haraan.app.ui.Feel.COMMIT)
+                    onSave(o, r)
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (busy) {
+                CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+            } else {
+                Text("Save settings", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsLabel(text: String) {
+    Text(text, color = ScInk2, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+    Spacer(Modifier.height(8.dp))
+}
+
+/** One grouped list with hairlines, like the End-match result list. */
+@Composable
+private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).border(1.dp, ScLine, RoundedCornerShape(14.dp))
+            .background(ScPanel),
+        content = content,
+    )
+}
+
+@Composable
+private fun SettingsDivider() {
+    Box(Modifier.fillMaxWidth().padding(start = 16.dp).height(1.dp).background(ScLine))
+}
+
+@Composable
+private fun StepperRow(
+    title: String,
+    sub: String?,
+    value: Int,
+    min: Int,
+    max: Int,
+    busy: Boolean,
+    onChange: (Int) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = ScInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            if (sub != null) Text(sub, color = ScInk2, fontSize = 12.sp, lineHeight = 16.sp)
+        }
+        StepButton("−", enabled = !busy && value > min) { onChange(value - 1) }
+        Text(
+            "$value", color = ScInk, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center, modifier = Modifier.width(40.dp),
+        )
+        StepButton("+", enabled = !busy && value < max) { onChange(value + 1) }
+    }
+}
+
+@Composable
+private fun StepButton(sign: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(36.dp).clip(CircleShape)
+            .background(if (enabled) ScDark else ScDark.copy(alpha = 0.5f))
+            .border(1.dp, ScLine, CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            sign, color = if (enabled) ScInk else ScInk2.copy(alpha = 0.4f),
+            fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+@Composable
+private fun ToggleRow(title: String, sub: String?, on: Boolean, busy: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = !busy) { onChange(!on) }
+            .heightIn(min = 56.dp).padding(start = 16.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = ScInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            if (sub != null) Text(sub, color = ScInk2, fontSize = 12.sp, lineHeight = 16.sp)
+        }
+        // A plain track and thumb in the scorer's blue — no Material chrome.
+        val track by animateColorAsState(if (on) ScTeal else Color(0xFFCBD5E1), label = "toggleTrack")
+        val x by animateDpAsState(if (on) 20.dp else 2.dp, label = "toggleThumb")
+        Box(Modifier.width(44.dp).height(26.dp).clip(RoundedCornerShape(13.dp)).background(track)) {
+            Box(
+                Modifier.offset(x = x, y = 2.dp).size(22.dp).clip(CircleShape).background(Color.White)
+            )
+        }
+    }
+}
+
 /**
  * The flag in the scorer's header: stop play. Two different things live behind it, and the
  * sheet keeps them apart:
@@ -4315,24 +4676,32 @@ private fun reduce(s: ScorerState, ev: String): ScorerState {
         // still crossed, so an odd number swaps the strike. The two must agree on who is on strike.
         else -> comboOf(ev)?.let { (kind, n) ->
             when (kind) {
+                // The rule it was bowled under rides on the token: its penalty runs, and
+                // whether it counts as a ball (then it can end the over, like any ball).
                 "WD" -> {
+                    val st = stampOf(ev)
+                    val ball = if (st.legal) 1 else 0
                     var ns = s.copy(
-                        runs = s.runs + 1 + n,
-                        bowler = s.bowler.copy(runs = s.bowler.runs + 1 + n),
-                        thisOver = s.thisOver + "Wd+$n"
+                        runs = s.runs + st.penalty + n,
+                        balls = s.balls + ball,
+                        bowler = s.bowler.copy(runs = s.bowler.runs + st.penalty + n, balls = s.bowler.balls + ball),
+                        thisOver = s.thisOver + ("Wd+$n" + stampSuffix(ev))
                     )
                     if (n % 2 == 1) ns = rotate(ns)
-                    ns
+                    if (st.legal) overEnd(ns) else ns
                 }
                 "NB" -> {
+                    val st = stampOf(ev)
+                    val ball = if (st.legal) 1 else 0
                     var ns = s.copy(
-                        runs = s.runs + 1 + n,
+                        runs = s.runs + st.penalty + n,
+                        balls = s.balls + ball,
                         striker = s.striker.copy(runs = s.striker.runs + n, balls = s.striker.balls + 1),
-                        bowler = s.bowler.copy(runs = s.bowler.runs + 1 + n),
-                        thisOver = s.thisOver + "Nb+$n"
+                        bowler = s.bowler.copy(runs = s.bowler.runs + st.penalty + n, balls = s.bowler.balls + ball),
+                        thisOver = s.thisOver + ("Nb+$n" + stampSuffix(ev))
                     )
                     if (n % 2 == 1) ns = rotate(ns)
-                    ns
+                    if (st.legal) overEnd(ns) else ns
                 }
                 else -> {
                     val r = n.coerceAtLeast(1)
@@ -4397,6 +4766,7 @@ private fun ScorerState.json(): JSONObject = JSONObject()
     .put("dismissed", org.json.JSONArray(dismissed.toList()))
     .put("spells", org.json.JSONArray(spells.values.map { it.json() }))
     .put("lastMan", lastMan)
+    .put("rules", rules.json())
 
 private fun scorerStateOf(o: JSONObject): ScorerState = ScorerState(
     title = o.optString("title"), toss = o.optString("toss"), runs = o.optInt("runs"),
@@ -4413,6 +4783,7 @@ private fun scorerStateOf(o: JSONObject): ScorerState = ScorerState(
     spells = o.optJSONArray("spells")?.let { a -> (0 until a.length()).map { bowlerOf(a.optJSONObject(it)) } }
         ?.associateBy { it.name } ?: emptyMap(),
     lastMan = o.optBoolean("lastMan"),
+    rules = CricketMatchRules.of(o.optJSONObject("rules")),
 )
 
 private fun writeSnapshot(file: java.io.File, s: ScorerSnapshot) {

@@ -764,6 +764,12 @@ class LiveMatchController extends Controller
                 User::query()->find($match->user_id),
                 MemberFeature::MATCHES_SHOT_TYPES,
             ),
+            // The scorer's match settings (wide / no-ball rules, wagon-wheel prompts), and
+            // whether this match may change them: only a casual game.
+            'cricketRules' => \App\Support\CricketRules::matchRules(
+                is_array($match->sport_state) ? ($match->sport_state['cricket_rules'] ?? null) : null
+            ),
+            'rulesEditable' => strtolower((string) ($match->match_type ?: 'casual')) === 'casual',
             'scoreBlocked' => $scoreBlocked,
             // Play stopped (rain, bad light…) without ending the match. The scorer sets
             // sport_state.paused = {reason, at}; viewers show it in place of the live feel.
@@ -1010,8 +1016,8 @@ class LiveMatchController extends Controller
                     $label = (string) $runsOffBat;
                     $outcome = match ($runsOffBat) { 0 => 'no run', 1 => '1 run', 4 => 'FOUR', 6 => 'SIX', default => "$runsOffBat runs" };
                     break;
-                case 'wide':   $isLegal = false; $extras = (int) ($p['value'] ?? 1); $label = 'wd'; $outcome = 'wide' . ($extras > 1 ? " +" . ($extras - 1) : ''); break;
-                case 'noball': $isLegal = false; $runsOffBat = (int) ($p['runs_off_bat'] ?? 0); $extras = 1; $label = 'nb'; $outcome = 'no ball' . ($runsOffBat > 0 ? ", $runsOffBat run(s)" : ''); break;
+                case 'wide':   $isLegal = \App\Support\CricketRules::isLegal('wide', $p); $extras = (int) ($p['value'] ?? 1); $label = 'wd'; $wdRan = \App\Support\CricketRules::runsRun('wide', 0, $extras, $p); $outcome = 'wide' . ($wdRan > 0 ? " +" . $wdRan : ''); break;
+                case 'noball': $isLegal = \App\Support\CricketRules::isLegal('noball', $p); $runsOffBat = (int) ($p['runs_off_bat'] ?? 0); $extras = \App\Support\CricketRules::penalty('noball', $p); $label = 'nb'; $outcome = 'no ball' . ($runsOffBat > 0 ? ", $runsOffBat run(s)" : ''); break;
                 case 'bye':    $extras = (int) ($p['value'] ?? 1); $label = 'b'; $outcome = "$extras bye" . ($extras > 1 ? 's' : ''); break;
                 case 'legbye': $extras = (int) ($p['value'] ?? 1); $label = 'lb'; $outcome = "$extras leg bye" . ($extras > 1 ? 's' : ''); break;
                 case 'wicket':
@@ -1173,7 +1179,7 @@ class LiveMatchController extends Controller
             }
 
             // Strike rotation (so the next line names the right batter).
-            $runsToSwap = \App\Support\CricketRules::runsRun($type, $runsOffBat, $extras);
+            $runsToSwap = \App\Support\CricketRules::runsRun($type, $runsOffBat, $extras, $p);
             if ($runsToSwap % 2 === 1) {
                 [$striker, $nonStriker] = [$nonStriker, $striker];
                 [$strikerId, $nonStrikerId] = [$nonStrikerId, $strikerId];
@@ -1798,8 +1804,8 @@ class LiveMatchController extends Controller
             $wicket = false;
             switch ($type) {
                 case 'runs':   $runsOffBat = (int) ($p['value'] ?? 0); break;
-                case 'wide':   $isLegal = false; $extras = (int) ($p['value'] ?? 1); $cur['extras']['wd'] += $extras; break;
-                case 'noball': $isLegal = false; $runsOffBat = (int) ($p['runs_off_bat'] ?? 0); $extras = 1; $cur['extras']['nb'] += 1; break;
+                case 'wide':   $isLegal = \App\Support\CricketRules::isLegal('wide', $p); $extras = (int) ($p['value'] ?? 1); $cur['extras']['wd'] += $extras; break;
+                case 'noball': $isLegal = \App\Support\CricketRules::isLegal('noball', $p); $runsOffBat = (int) ($p['runs_off_bat'] ?? 0); $extras = \App\Support\CricketRules::penalty('noball', $p); $cur['extras']['nb'] += $extras; break;
                 case 'bye':    $extras = (int) ($p['value'] ?? 1); $cur['extras']['b'] += $extras; break;
                 case 'legbye': $extras = (int) ($p['value'] ?? 1); $cur['extras']['lb'] += $extras; break;
                 case 'wicket': $wicket = true; $runsOffBat = \App\Support\CricketRules::wicketRuns($p); break;
@@ -1846,7 +1852,7 @@ class LiveMatchController extends Controller
             }
 
             // Strike rotation on odd runs (byes/legbyes swap on their run count too).
-            $runsToSwap = \App\Support\CricketRules::runsRun($type, $runsOffBat, $extras);
+            $runsToSwap = \App\Support\CricketRules::runsRun($type, $runsOffBat, $extras, $p);
             if ($runsToSwap % 2 === 1) {
                 [$cur['striker'], $cur['nonStriker']] = [$cur['nonStriker'], $cur['striker']];
             }

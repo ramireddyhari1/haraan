@@ -420,8 +420,8 @@ final class PlayerFormService
             $wicket = false;
             switch ($type) {
                 case 'runs':   $offBat = (int) ($p['value'] ?? 0); break;
-                case 'wide':   $isLegal = false; $extras = (int) ($p['value'] ?? 1); break;
-                case 'noball': $isLegal = false; $offBat = (int) ($p['runs_off_bat'] ?? 0); $extras = 1; break;
+                case 'wide':   $isLegal = \App\Support\CricketRules::isLegal('wide', $p); $extras = (int) ($p['value'] ?? 1); break;
+                case 'noball': $isLegal = \App\Support\CricketRules::isLegal('noball', $p); $offBat = (int) ($p['runs_off_bat'] ?? 0); $extras = \App\Support\CricketRules::penalty('noball', $p); break;
                 case 'bye':
                 case 'legbye': $extras = (int) ($p['value'] ?? 1); break;
                 case 'wicket': $wicket = true; $offBat = \App\Support\CricketRules::wicketRuns($p); break;
@@ -484,7 +484,7 @@ final class PlayerFormService
 
             // Strike rotation, then the wicket — the scorecard's order: `out_role` names
             // the end after any crossing on runs completed before a run-out.
-            $swap = \App\Support\CricketRules::runsRun($type, $offBat, $extras);
+            $swap = \App\Support\CricketRules::runsRun($type, $offBat, $extras, $p);
             if ($swap % 2 === 1) {
                 [$striker, $nonStriker] = [$nonStriker, $striker];
             }

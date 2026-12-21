@@ -218,8 +218,8 @@ class CareerBattingService
             $wicket = false;
             switch ($type) {
                 case 'runs':   $runsOffBat = (int) ($p['value'] ?? 0); break;
-                case 'wide':   $isLegal = false; $extras = (int) ($p['value'] ?? 1); break;
-                case 'noball': $isLegal = false; $runsOffBat = (int) ($p['runs_off_bat'] ?? 0); $extras = 1; break;
+                case 'wide':   $isLegal = \App\Support\CricketRules::isLegal('wide', $p); $extras = (int) ($p['value'] ?? 1); break;
+                case 'noball': $isLegal = \App\Support\CricketRules::isLegal('noball', $p); $runsOffBat = (int) ($p['runs_off_bat'] ?? 0); $extras = \App\Support\CricketRules::penalty('noball', $p); break;
                 case 'bye':    $extras = (int) ($p['value'] ?? 1); break;
                 case 'legbye': $extras = (int) ($p['value'] ?? 1); break;
                 case 'wicket': $wicket = true; $runsOffBat = CricketRules::wicketRuns($p); break;
@@ -304,7 +304,7 @@ class CareerBattingService
             }
 
             // Strike rotation on odd runs (byes/legbyes swap on their run count too).
-            $runsToSwap = CricketRules::runsRun($type, $runsOffBat, $extras);
+            $runsToSwap = CricketRules::runsRun($type, $runsOffBat, $extras, $p);
             if ($runsToSwap % 2 === 1) {
                 [$strikerId, $nonStrikerId] = [$nonStrikerId, $strikerId];
             }

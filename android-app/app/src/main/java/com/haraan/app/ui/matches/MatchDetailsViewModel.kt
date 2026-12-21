@@ -286,6 +286,8 @@ class MatchDetailsViewModel : ViewModel() {
             scoreBlocked = o.optName("scoreBlocked"),
             shotPlotting = o.optBoolean("shotPlotting", false),
             shotTypes = o.optBoolean("shotTypes", false),
+            cricketRules = CricketMatchRules.of(o.optJSONObject("cricketRules")),
+            rulesEditable = o.optBoolean("rulesEditable", false),
             commentaryOnAir = o.optJSONObject("liveCommentary")?.optBoolean("onAir", false) ?: false,
             commentaryBy = o.optJSONObject("liveCommentary")?.optName("by").orEmpty(),
             youtubeVideoId = o.optJSONObject("youtubeStream")

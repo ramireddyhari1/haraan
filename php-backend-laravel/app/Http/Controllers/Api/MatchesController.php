@@ -1397,7 +1397,7 @@ final class MatchesController extends Controller
             $overSummary = $match->over_summary ?? [];
             if (! empty($overSummary)) {
                 $lastOver = end($overSummary);
-                $legalBalls = self::countLegalBalls($lastOver['balls'] ?? []);
+                $legalBalls = self::countLegalBalls($lastOver);
                 if ($legalBalls >= 6) {
                     $newOverNum = count($overSummary) + 1;
                     $batting = $lastOver['batting'] ?? 'home';
@@ -1452,15 +1452,18 @@ final class MatchesController extends Controller
             $runsOffBat = (int) ($payload['value'] ?? 0);
             $ballLabel = (string) $runsOffBat;
         } elseif ($type === 'wide') {
-            $isLegal = false;
+            // The match rules in force when it was bowled ride on the ball itself: `penalty`
+            // (runs a wide is worth, 0-5) and `legal` (counts towards the over). See CricketRules.
+            $isLegal = CricketRules::isLegal('wide', $payload);
             $extras = (int) ($payload['value'] ?? 1);
             // Runs taken off a wide ride on the label ("WD+1"), as the over log already
             // writes them — a bare "WD" hid the run everywhere the over is drawn.
-            $ballLabel = $extras > 1 ? 'WD+'.($extras - 1) : 'WD';
+            $ran = CricketRules::runsRun('wide', 0, $extras, $payload);
+            $ballLabel = $ran > 0 ? 'WD+'.$ran : 'WD';
         } elseif ($type === 'noball') {
-            $isLegal = false;
+            $isLegal = CricketRules::isLegal('noball', $payload);
             $runsOffBat = (int) ($payload['runs_off_bat'] ?? 0);
-            $extras = 1;
+            $extras = CricketRules::penalty('noball', $payload);
             $ballLabel = $runsOffBat > 0 ? 'NB+'.$runsOffBat : 'NB';
         } elseif ($type === 'bye') {
             $extras = (int) ($payload['value'] ?? 1);
@@ -1484,7 +1487,7 @@ final class MatchesController extends Controller
             // next one (the bowler picker never sent, an older app's undo took back the
             // change instead of the ball). The ball belongs to a new over, never a seventh
             // ball in this one — the viewers' over log already counts it that way.
-            if (self::countLegalBalls($lastOver['balls'] ?? []) >= 6) {
+            if (self::countLegalBalls($lastOver) >= 6) {
                 $overSummary[] = [
                     'over' => count($overSummary) + 1,
                     'runs' => 0,
@@ -1538,6 +1541,9 @@ final class MatchesController extends Controller
         if (! empty($overSummary)) {
             $lastIdx = count($overSummary) - 1;
             $balls = $overSummary[$lastIdx]['balls'] ?? [];
+            // The over keeps its own count of legal balls: a wide played as a legal ball
+            // still reads "WD", so the labels alone can no longer say when the over is done.
+            $overSummary[$lastIdx]['legal'] = self::countLegalBalls($overSummary[$lastIdx]) + ($isLegal ? 1 : 0);
             $balls[] = $ballLabel;
             $overSummary[$lastIdx]['balls'] = $balls;
             $overSummary[$lastIdx]['runs'] += $totalRuns;
@@ -1548,7 +1554,7 @@ final class MatchesController extends Controller
             $match->overs = self::addBallToOvers($match->overs);
         }
 
-        $runsToSwap = CricketRules::runsRun($type, $runsOffBat, $extras);
+        $runsToSwap = CricketRules::runsRun($type, $runsOffBat, $extras, $payload);
         if ($runsToSwap % 2 !== 0 && ! empty($batters) && count($batters) >= 2) {
             $temp = $batters[0];
             $batters[0] = $batters[1];
@@ -1572,7 +1578,7 @@ final class MatchesController extends Controller
 
         if ($isLegal && ! empty($overSummary)) {
             $lastOver = end($overSummary);
-            $legalBalls = self::countLegalBalls($lastOver['balls'] ?? []);
+            $legalBalls = self::countLegalBalls($lastOver);
             if ($legalBalls >= 6 && count($batters) >= 2) {
                 $temp = $batters[0];
                 $batters[0] = $batters[1];
@@ -1612,8 +1618,17 @@ final class MatchesController extends Controller
         return (string) $id;
     }
 
-    private static function countLegalBalls(array $balls): int
+    /**
+     * Legal balls bowled in an over of over_summary. The over's own `legal` count when it has
+     * one (a match rule can make a wide or no-ball legal); else counted from the labels, as
+     * an over written before that count existed.
+     */
+    private static function countLegalBalls(array $over): int
     {
+        if (array_key_exists('legal', $over)) {
+            return (int) $over['legal'];
+        }
+        $balls = (array) ($over['balls'] ?? []);
         $count = 0;
         foreach ($balls as $b) {
             $bUpper = strtoupper((string) $b);
@@ -1888,6 +1903,94 @@ final class MatchesController extends Controller
         MatchUpdated::dispatch($match->id);
 
         return response()->json(['sport_state' => $match->fresh()?->sport_state]);
+    }
+
+    /**
+     * The scorer's match settings for a casual (gully) cricket match: how many overs a side,
+     * what a wide and a no-ball are worth and whether either counts as a ball, and when the
+     * "where did it go" prompt appears. Changeable mid-match from the scorer.
+     *
+     * The wide / no-ball rules apply to balls bowled from now on: the phone stamps each extra
+     * with the rule in force (CricketRules::penalty / isLegal), so nothing already scored
+     * changes. Overs can't drop below what the batting side has already faced.
+     */
+    public function updateCricketSettings(Request $request, string $id): JsonResponse
+    {
+        $gate = $this->gateScorer($request, $id);
+        if ($gate instanceof JsonResponse) {
+            return $gate;
+        }
+        /** @var LiveMatch $match */
+        $match = $gate;
+
+        if (strtolower((string) ($match->sport ?: 'cricket')) !== 'cricket') {
+            return response()->json(['error' => 'Match settings are for cricket matches.'], 422);
+        }
+        // Finished by its result line too ("X won by 12 runs"), not only once stamped.
+        if ($match->completed_at !== null || LiveMatch::statusMeansFinished((string) $match->status)) {
+            return response()->json(['error' => 'Match is completed and locked.'], 422);
+        }
+        // Ranked and tournament games play standard rules, so their results compare.
+        if (strtolower((string) ($match->match_type ?: 'casual')) !== 'casual' || $match->tournament_id !== null) {
+            return response()->json(['error' => 'Match rules can only be changed in a casual match.'], 422);
+        }
+
+        $v = $request->validate([
+            'overs' => ['sometimes', 'integer', 'min:1', 'max:50'],
+            'rules' => ['sometimes', 'array'],
+            'rules.wide_runs' => ['sometimes', 'integer', 'min:0', 'max:5'],
+            'rules.noball_runs' => ['sometimes', 'integer', 'min:0', 'max:5'],
+            'rules.wide_legal' => ['sometimes', 'boolean'],
+            'rules.noball_legal' => ['sometimes', 'boolean'],
+            'rules.ww_dots' => ['sometimes', 'boolean'],
+            'rules.ww_runs' => ['sometimes', 'boolean'],
+            'rules.shot_types' => ['sometimes', 'boolean'],
+        ]);
+
+        $state = is_array($match->sport_state) ? $match->sport_state : [];
+
+        if (isset($v['overs'])) {
+            $overs = (int) $v['overs'];
+            // `overs` is the innings in progress: it starts again at 0.0 for the chase.
+            $bowled = self::oversToBalls((string) ($match->overs ?? '0.0'));
+            $done = intdiv($bowled, 6).'.'.($bowled % 6);
+            $innings = (int) DB::table('match_actions')->where('match_id', $match->id)
+                ->where('action_type', 'start')->count();
+            if ($overs * 6 < $bowled) {
+                return response()->json([
+                    'error' => "This innings is already at {$done} overs — pick at least ".(int) ceil($bowled / 6).'.',
+                ], 422);
+            }
+            // In the chase, cutting the overs to exactly what's been bowled would end the
+            // match from a settings screen with no result recorded. Ending early is Stop play.
+            if ($innings >= 2 && $overs * 6 <= $bowled) {
+                return response()->json([
+                    'error' => "The chase is at {$done} overs — pick more than that, or use Stop play to end the match.",
+                ], 422);
+            }
+            // The quota is read from the competition line ("10 Over Match"), so it changes there.
+            $match->competition = $overs.' Over Match';
+            $format = is_array($state['format'] ?? null) ? $state['format'] : [];
+            if ($format !== []) {
+                $format['overs'] = $overs;
+                $state['format'] = $format;
+            }
+        }
+
+        if (isset($v['rules'])) {
+            $state['cricket_rules'] = CricketRules::matchRules(
+                array_merge((array) ($state['cricket_rules'] ?? []), $v['rules'])
+            );
+        }
+
+        $match->sport_state = $state;
+        $match->save();
+        MatchUpdated::dispatch($match->id);
+
+        return response()->json([
+            'overs' => self::maxOversFor($match),
+            'rules' => CricketRules::matchRules($state['cricket_rules'] ?? null),
+        ]);
     }
 
     /** Read the timeline. Same visibility rules as the match itself. */

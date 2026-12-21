@@ -72,10 +72,10 @@ final class CricketRules
      * else on the runs off the bat. Every replay and the live scorer read this, so they
      * agree on who is on strike.
      */
-    public static function runsRun(string $type, int $runsOffBat, int $extras): int
+    public static function runsRun(string $type, int $runsOffBat, int $extras, array $payload = []): int
     {
         return match ($type) {
-            'wide' => max(0, $extras - 1),
+            'wide' => max(0, $extras - self::penalty('wide', $payload)),
             'bye', 'legbye' => $extras,
             default => $runsOffBat,
         };
@@ -118,5 +118,68 @@ final class CricketRules
             'retired', 'retiredout' => 'retired out',
             default => $b !== '' ? "b {$b}" : 'out',
         };
+    }
+
+    /**
+     * Match rules a scorer can set for a gully game (wide and no-ball runs, whether either is
+     * a legal ball). They are STAMPED on each delivery when it is bowled, as `penalty` and
+     * `legal`, so changing a rule mid-match never rewrites a ball already scored, and every
+     * replay below reads the ball, not the match's current settings. A ball with no stamp
+     * is the standard rule: one run, bowled again.
+     */
+    public static function penalty(string $type, array $payload): int
+    {
+        if ($type !== 'wide' && $type !== 'noball') {
+            return 0;
+        }
+
+        return array_key_exists('penalty', $payload)
+            ? max(0, min(5, (int) $payload['penalty']))
+            : 1;
+    }
+
+    /** Whether a delivery counts towards the over. Wides and no-balls don't, unless stamped `legal`. */
+    public static function isLegal(string $type, array $payload): bool
+    {
+        if ($type !== 'wide' && $type !== 'noball') {
+            return true;
+        }
+
+        return filter_var($payload['legal'] ?? false, FILTER_VALIDATE_BOOLEAN);
+    }
+
+    /** The match settings a scorer starts from: standard cricket, prompts as before. */
+    public const DEFAULT_MATCH_RULES = [
+        'wide_runs' => 1,
+        'wide_legal' => false,
+        'noball_runs' => 1,
+        'noball_legal' => false,
+        // The "where did it go" prompt on a dot ball, and on 1s/2s/3s. Boundaries always ask.
+        'ww_dots' => false,
+        'ww_runs' => false,
+        // Ask which stroke a boundary was (only where the match's plan allows it at all).
+        'shot_types' => true,
+    ];
+
+    /**
+     * A match's settings (sport_state.cricket_rules) laid over the defaults, each value
+     * clamped to its own type and range. Unknown keys are dropped.
+     *
+     * @param  array<string, mixed>|null  $stored
+     * @return array<string, int|bool>
+     */
+    public static function matchRules(?array $stored): array
+    {
+        $out = self::DEFAULT_MATCH_RULES;
+        foreach ((array) $stored as $key => $value) {
+            if (! array_key_exists($key, $out)) {
+                continue;
+            }
+            $out[$key] = is_bool(self::DEFAULT_MATCH_RULES[$key])
+                ? filter_var($value, FILTER_VALIDATE_BOOLEAN)
+                : max(0, min(5, (int) $value));
+        }
+
+        return $out;
     }
 }
