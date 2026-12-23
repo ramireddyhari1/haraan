@@ -281,6 +281,8 @@ data class SquadMember(
   val role: String = "",
   /** Career batting strike rate; null for a guest or anyone who has not faced a ball yet. Display only. */
   val batStrikeRate: Double? = null,
+  /** Whether the server sent that figure at all: an older one does not, and then nothing may be said about it. */
+  val batStrikeRateSent: Boolean = false,
 )
 
 /**

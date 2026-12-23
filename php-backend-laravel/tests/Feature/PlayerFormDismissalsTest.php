@@ -98,4 +98,16 @@ class PlayerFormDismissalsTest extends TestCase
         $this->assertSame(4, $bowl['runs']);
         $this->assertSame('0.2', $bowl['overs']);
     }
+
+    public function test_an_innings_names_both_teams_in_full_on_the_day_it_was_played(): void
+    {
+        $this->inningsOut(['dismissal' => 'caught']);
+        $m = LiveMatch::query()->latest('id')->first();
+        $m->forceFill(['home_full' => 'vs Stars', 'away_full' => 'Labbipet Lions', 'completed_at' => '2026-10-20 18:00:00'])->save();
+
+        $line = $this->getJson('/api/players/H1/form')->assertOk()->json('data.batting.innings.0');
+
+        $this->assertSame('vs Stars vs Labbipet Lions', $line['match']);
+        $this->assertSame('20/10/26', $line['date']);
+    }
 }

@@ -307,16 +307,7 @@ private fun FinishedScores(state: MatchUiState) {
     val (left, right) = rows.sortedBy { if (it.team == firstBat) 0 else 1 }.let { it[0] to it[1] }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            FinishedSide(left, won = left.team == state.winnerTeam, tie = state.winnerTeam == 0, mirrored = false, win = win, modifier = Modifier.weight(1f))
-            Icon(
-                androidx.compose.material.icons.Icons.Filled.Bolt,
-                contentDescription = null,
-                tint = HeroInk.copy(alpha = 0.18f),
-                modifier = Modifier.padding(horizontal = 6.dp).size(26.dp),
-            )
-            FinishedSide(right, won = right.team == state.winnerTeam, tie = state.winnerTeam == 0, mirrored = true, win = win, modifier = Modifier.weight(1f))
-        }
+        FinishedSides(left, right, state.winnerTeam, win, bolt = 26.dp)
         val result = state.resultLabel.trim()
         // The day it was played, from "11 Dec 2026, 2:50 PM".
         val date = state.startLabel.substringBefore(",").trim()
@@ -372,16 +363,7 @@ fun FinishedResultCard(
             header.uppercase(), color = HeroInk, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold,
             letterSpacing = 1.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            FinishedSide(left, won = left.team == winner, tie = winner == 0, mirrored = false, win = win, modifier = Modifier.weight(1f))
-            Icon(
-                androidx.compose.material.icons.Icons.Filled.Bolt,
-                contentDescription = null,
-                tint = HeroInk.copy(alpha = 0.18f),
-                modifier = Modifier.padding(horizontal = 6.dp).size(22.dp),
-            )
-            FinishedSide(right, won = right.team == winner, tie = winner == 0, mirrored = true, win = win, modifier = Modifier.weight(1f))
-        }
+        FinishedSides(left, right, winner, win, bolt = 22.dp)
         if (result.isNotBlank() || date.isNotBlank()) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(HeroInk.copy(alpha = 0.12f)))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -402,14 +384,39 @@ private data class FinishedRow(
     val team: Int, val code: String, val full: String, val logo: String, val score: String, val overs: String,
 )
 
+/**
+ * Both sides and the bolt between them. On a narrow phone the pieces tighten and the figures
+ * are sized in dp, so "187/10 (20.0)" always holds one line beside a round crest.
+ */
+@Composable
+private fun FinishedSides(left: FinishedRow, right: FinishedRow, winner: Int?, win: Color, bolt: Dp) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = maxWidth / androidx.compose.ui.platform.LocalDensity.current.fontScale < 390.dp
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            FinishedSide(left, won = left.team == winner, compact = compact, mirrored = false, win = win, modifier = Modifier.weight(1f))
+            Icon(
+                androidx.compose.material.icons.Icons.Filled.Bolt,
+                contentDescription = null,
+                tint = HeroInk.copy(alpha = 0.18f),
+                modifier = Modifier.padding(horizontal = if (compact) 3.dp else 6.dp).size(if (compact) 18.dp else bolt),
+            )
+            FinishedSide(right, won = right.team == winner, compact = compact, mirrored = true, win = win, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
 /** One side of a finished result: crest, short code (+ WON), and the score with its overs. */
 @Composable
-private fun FinishedSide(r: FinishedRow, won: Boolean, tie: Boolean, mirrored: Boolean, win: Color, modifier: Modifier = Modifier) {
+private fun FinishedSide(r: FinishedRow, won: Boolean, compact: Boolean, mirrored: Boolean, win: Color, modifier: Modifier = Modifier) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val scoreSize = if (compact) with(density) { 22.dp.toSp() } else 26.sp
+    val oversSize = if (compact) with(density) { 11.5.dp.toSp() } else 12.5.sp
+    val crestGap = if (compact) 8.dp else 10.dp
     // Both sides in full ink: the losing score is still a fact to read, not a footnote.
     val ink = HeroInk
     val code = teamShortCode(r.code)
     val tnum = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
-    val crest: @Composable () -> Unit = { HeroCrest(code, Modifier.size(36.dp), iconRef = r.logo) }
+    val crest: @Composable () -> Unit = { HeroCrest(code, Modifier.size(if (compact) 30.dp else 36.dp), iconRef = r.logo) }
     val text: @Composable () -> Unit = {
         Column(horizontalAlignment = if (mirrored) Alignment.End else Alignment.Start) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -426,16 +433,16 @@ private fun FinishedSide(r: FinishedRow, won: Boolean, tie: Boolean, mirrored: B
             } else {
                 val overs: @Composable () -> Unit = {
                     if (r.overs.isNotBlank()) Text(
-                        "(${r.overs})", color = HeroInk, fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium, style = tnum,
+                        "(${r.overs})", color = HeroInk, fontSize = oversSize,
+                        fontWeight = FontWeight.Medium, style = tnum, maxLines = 1, softWrap = false,
                         modifier = Modifier.padding(bottom = 4.dp),
                     )
                 }
                 Row(verticalAlignment = Alignment.Bottom) {
                     if (mirrored) { overs(); Spacer(Modifier.width(4.dp)) }
                     Text(
-                        r.score, color = ink, fontSize = 26.sp, fontWeight = FontWeight.Black,
-                        maxLines = 1, style = tnum,
+                        r.score, color = ink, fontSize = scoreSize, fontWeight = FontWeight.Black,
+                        maxLines = 1, softWrap = false, style = tnum,
                     )
                     if (!mirrored) { Spacer(Modifier.width(4.dp)); overs() }
                 }
@@ -447,8 +454,8 @@ private fun FinishedSide(r: FinishedRow, won: Boolean, tie: Boolean, mirrored: B
         horizontalArrangement = if (mirrored) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (mirrored) { text(); Spacer(Modifier.width(10.dp)); crest() }
-        else { crest(); Spacer(Modifier.width(10.dp)); text() }
+        if (mirrored) { text(); Spacer(Modifier.width(crestGap)); crest() }
+        else { crest(); Spacer(Modifier.width(crestGap)); text() }
     }
 }
 
@@ -1067,10 +1074,13 @@ fun LiveScoreCard(state: MatchUiState, modifier: Modifier = Modifier) {
                         modifier = Modifier.weight(1f),
                     )
                     if (state.toss.isNotBlank()) {
+                        Spacer(Modifier.width(10.dp))
                         Text(
                             "Toss: " + state.toss, color = HeroInk,
                             fontSize = 10.5.sp, fontWeight = FontWeight.Medium,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            // A long team name must not push the format line off the card.
+                            modifier = Modifier.widthIn(max = 230.dp),
                         )
                     }
                 }

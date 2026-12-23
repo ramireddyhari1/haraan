@@ -47,12 +47,14 @@ fun LiveTab(state: MatchUiState, modifier: Modifier = Modifier, ads: List<AdItem
         contentPadding = PaddingValues(vertical = 14.dp)
     ) {
         // Realtime win % — first thing under the tabs, only when it can actually be known.
-        liveWinPct(state)?.let { pct ->
-            item { RealtimeWinBar(state, pct) }
+        val winPct = liveWinPct(state)
+        if (winPct != null) {
+            item { RealtimeWinBar(state, winPct) }
         }
 
-        // Chase tracker — once a 2nd innings is underway, show target & required rate.
-        if (state.inningsCards.size >= 2 && state.isLive) {
+        // Chase tracker — only when the win bar can't be shown; the scorebug above already
+        // says what they need.
+        if (winPct == null && state.inningsCards.size >= 2 && state.isLive) {
             item { ChaseCard(state) }
         }
 
@@ -401,7 +403,7 @@ private fun LiveActionCard(state: MatchUiState) {
         // Batting header
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("BATTING", color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
-            Text("R (B)", color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(58.dp))
+            Text("R (B)", color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(62.dp))
             Text("4s", color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(26.dp))
             Text("6s", color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(26.dp))
             Text("SR", color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.width(44.dp))
@@ -511,8 +513,10 @@ private fun withBoundaries(stats: BatterStats?, card: com.haraan.app.ui.matches.
 @Composable
 private fun BatterLine(name: String, stats: BatterStats?, isStriker: Boolean, avatar: String = "") {
     val sr = if (stats != null && stats.balls > 0) String.format("%.1f", stats.runs.toFloat() / stats.balls * 100) else "0.0"
+    // Fixed columns, so the figures are sized in dp: "104 (58)" must hold one line at any font size.
+    val figure = with(androidx.compose.ui.platform.LocalDensity.current) { 13.dp.toSp() }
     Row(modifier = Modifier.fillMaxWidth().opensPlayer(name), verticalAlignment = Alignment.CenterVertically) {
-        Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(modifier = Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             LiveAvatar(avatar, name)
             Text(
                 name + if (isStriker) "*" else "",
@@ -527,11 +531,11 @@ private fun BatterLine(name: String, stats: BatterStats?, isStriker: Boolean, av
         }
         Text(
             stats?.let { "${it.runs} (${it.balls})" } ?: "0 (0)",
-            color = CrexColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(58.dp)
+            color = CrexColors.TextPrimary, fontSize = figure, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, modifier = Modifier.width(62.dp)
         )
-        Text("${stats?.fours ?: 0}", color = CrexColors.TextSecondary, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(26.dp))
-        Text("${stats?.sixes ?: 0}", color = CrexColors.TextSecondary, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(26.dp))
-        Text(sr, color = CrexColors.TextSecondary, fontSize = 13.sp, maxLines = 1, softWrap = false, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.width(44.dp))
+        Text("${stats?.fours ?: 0}", color = CrexColors.TextSecondary, fontSize = figure, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(26.dp))
+        Text("${stats?.sixes ?: 0}", color = CrexColors.TextSecondary, fontSize = figure, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(26.dp))
+        Text(sr, color = CrexColors.TextSecondary, fontSize = figure, maxLines = 1, softWrap = false, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.width(44.dp))
     }
 }
 

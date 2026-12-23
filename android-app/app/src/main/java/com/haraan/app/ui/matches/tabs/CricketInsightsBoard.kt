@@ -232,10 +232,10 @@ private fun initials(name: String): String =
 /** The player's AI avatar first, then their photo — the face that explains the figure. */
 private fun avatarOf(name: String, squad: List<SquadMember>): String? = faceOf(name, squad)
 
-private fun sideColour(team: Int, state: MatchUiState): Color =
+internal fun sideColour(team: Int, state: MatchUiState): Color =
     if (team == 2) state.team2Color else state.team1Color
 
-private fun sideName(team: Int, state: MatchUiState): String =
+internal fun sideName(team: Int, state: MatchUiState): String =
     if (team == 2) state.team2FullName.ifBlank { state.team2 } else state.team1FullName.ifBlank { state.team1 }
 
 /** Opens on the side batting now, or last. */
@@ -760,25 +760,16 @@ internal fun WicketsSection(matchId: String, cards: List<InningsCard>, state: Ma
     val squad = if (card.battingTeam == 2) state.awaySquad else state.homeSquad
     val tint = sideColour(card.battingTeam, state)
 
-    SectionHead("How the wickets fell")
+    SectionHead("Wickets")
     if (withOuts.size > 1) {
         PillToggle(withOuts.map { sideName(it.battingTeam, state) }, side) { side = it }
         Spacer(Modifier.height(12.dp))
     }
     BoardCard {
-        // The whole innings' wickets as one bar, in the colours of how they fell.
-        Row(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))) {
-            groups.forEachIndexed { i, (how, names) ->
-                Box(
-                    Modifier
-                        .weight(names.size.toFloat())
-                        .fillMaxHeight()
-                        .padding(end = if (i == groups.lastIndex) 0.dp else 2.dp)
-                        .background(how.tint),
-                )
-            }
-        }
-        Spacer(Modifier.height(6.dp))
+        // The whole innings' wickets at a glance; who went which way is ruled out beneath.
+        WicketRing(remember(groups) { groups.map { it.first to it.second.size } })
+        Spacer(Modifier.height(12.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Hair))
         groups.forEachIndexed { i, (how, names) ->
             if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Hair))
             HowOutRow(how, names, total, squad, tint)
@@ -830,9 +821,9 @@ private fun HowOutRow(how: HowOut, names: List<String>, total: Int, squad: List<
             Spacer(Modifier.height(4.dp))
             Text(
                 names.joinToString(", "),
-                color = Muted,
-                fontSize = 12.5.sp,
-                lineHeight = 17.sp,
+                color = Color(0xFF475569),
+                fontSize = 13.5.sp,
+                lineHeight = 18.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -946,91 +937,6 @@ internal fun DrawScope.drawHowOut(how: HowOut, t: Float) {
             drawBat(Offset(w * 0.22f, h * 0.1f), h * 0.8f, -28f * travel, Color(0xFF334155))
         }
         HowOut.RETIRED, HowOut.OTHER -> drawStumps(stumps, knocked = hit)
-    }
-}
-
-// ── 4. Scoring breakdown ────────────────────────────────────────────────────
-
-@Composable
-internal fun ScoringSection(matchId: String, innings: List<InningsInsight>, state: MatchUiState) {
-    var side by rememberSide("scoring-$matchId", innings.size)
-    val inn = innings.getOrNull(side) ?: return
-    val b = inn.breakdown
-    data class Kind(val label: String, val count: Int, val colour: Color, val thud: Thud)
-    val kinds = listOf(
-        Kind("Dots", b.dots, Color(0xFFB8C2CF), Thud.TICK),
-        Kind("1s", b.ones, Color(0xFF475569), Thud.RUN),
-        Kind("2s", b.twos, Color(0xFF64748B), Thud.RUN),
-        Kind("3s", b.threes, Color(0xFF94A3B8), Thud.RUN),
-        Kind("4s", b.fours, CrexColors.FourBall, Thud.FOUR),
-        Kind("6s", b.sixes, CrexColors.SixBall, Thud.SIX),
-        Kind("Extras", b.extras, Color(0xFFCBD5E1), Thud.EXTRA),
-    )
-    val peak = (kinds.maxOf { it.count }).coerceAtLeast(1)
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val grow = remember(inn.battingName, b) { Animatable(0f) }
-    LaunchedEffect(inn.battingName, b) { grow.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 90f)) }
-    var lifted by remember(inn.battingName) { mutableIntStateOf(-1) }
-    val hop = remember { Animatable(0f) }
-
-    SectionHead("Scoring breakdown")
-    SideSwitch(innings, state, side) { side = it }
-    BoardCard {
-        Row(Modifier.fillMaxWidth().height(170.dp), verticalAlignment = Alignment.Bottom) {
-            kinds.forEachIndexed { i, k ->
-                val source = remember { MutableInteractionSource() }
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clickable(interactionSource = source, indication = null) {
-                            lifted = i
-                            scope.launch { cricketThud(ctx, k.thud) }
-                            scope.launch {
-                                hop.snapTo(0f)
-                                hop.animateTo(1f, tween(90))
-                                hop.animateTo(0f, spring(dampingRatio = 0.4f, stiffness = 420f))
-                            }
-                        },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Bottom,
-                ) {
-                    val up = if (lifted == i) hop.value * 8f else 0f
-                    Text(
-                        "${k.count}",
-                        color = if (k.count == 0) Muted else Ink,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        style = TextStyle(fontFeatureSettings = "tnum"),
-                        modifier = Modifier.offset(y = (-up).dp),
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Box(
-                        Modifier
-                            .offset(y = (-up).dp)
-                            .fillMaxWidth(0.62f)
-                            .fillMaxHeight((0.78f * k.count / peak * grow.value).coerceIn(0.012f, 0.78f))
-                            .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                            .background(Brush.verticalGradient(listOf(lighten(k.colour, 0.2f), k.colour))),
-                    )
-                }
-            }
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Hair))
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth()) {
-            kinds.forEach { k ->
-                Text(
-                    k.label,
-                    color = Muted,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
-            }
-        }
     }
 }
 

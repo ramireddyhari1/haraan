@@ -48,7 +48,7 @@ import com.haraan.app.data.membership.MembershipNav
  * would leave every number legible, so those devices fade the same content well down.
  */
 fun Modifier.blurredForPaywall(): Modifier =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) this.blur(9.dp) else this.alpha(0.3f)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) this.blur(9.dp, androidx.compose.ui.draw.BlurredEdgeTreatment(RoundedCornerShape(16.dp))) else this.alpha(0.3f)
 
 /**
  * The lock a single section wears: small, centred on its own blurred card, and tappable

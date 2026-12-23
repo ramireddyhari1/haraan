@@ -56,8 +56,8 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private val GrassLight = Color(0xFFCFE7C8)
-private val GrassDark = Color(0xFFBADAB1)
+internal val GrassLight = Color(0xFFCFE7C8)
+internal val GrassDark = Color(0xFFBADAB1)
 internal val ClayStrip = Color(0xFFE7D3A8)
 internal val ClayWorn = Color(0xFFDAC293)
 

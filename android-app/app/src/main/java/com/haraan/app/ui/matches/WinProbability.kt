@@ -7,9 +7,9 @@ import kotlin.math.exp
  *
  * Priority:
  *  1. If the backend supplied [MatchUiState.winProbability] (0..100 for team1), use it verbatim.
- *  2. Else, during a run chase (we know runs needed / balls left / wickets in hand),
- *     estimate it with a small logistic chase model — truthful enough to move ball-by-ball
- *     as the simulator/live feed updates the equation.
+ *  2. Else, during a run chase, estimate it with a small logistic model from runs needed,
+ *     balls left and wickets in hand. Those come from the two innings on the scorecard
+ *     (the same ones the scorebug's "NEED" uses): the server sends no equation of its own.
  *  3. Otherwise it's genuinely unknown (e.g. 1st innings with no model) → null, and the UI
  *     shows a "not available yet" state rather than a fabricated number.
  *
@@ -21,16 +21,22 @@ object WinProbability {
     fun estimate(state: MatchUiState): Int? {
         if (state.winProbability in 0..100) return state.winProbability
 
-        val runsNeeded = state.runsNeeded
-        val ballsLeft = state.ballsLeft
-        if (runsNeeded == null || ballsLeft == null) return null
+        val chase = state.inningsCards.maxByOrNull { it.number } ?: return null
+        val first = state.inningsCards.firstOrNull { it !== chase && it.battingTeam != chase.battingTeam } ?: return null
 
-        val wicketsLost = state.score.substringAfter('/', "").toIntOrNull() ?: 0
-        val wicketsInHand = (10 - wicketsLost).coerceIn(0, 10)
+        val maxOvers = Regex("(\\d+)").find(state.competition)?.value?.toIntOrNull()?.takeIf { it > 0 } ?: 20
+        val bowled = chase.overs.split(".").let { (it.getOrNull(0)?.toIntOrNull() ?: 0) * 6 + (it.getOrNull(1)?.toIntOrNull() ?: 0) }
+        val runsNeeded = (first.runs + 1 - chase.runs).coerceAtLeast(0)
+        val ballsLeft = (maxOvers * 6 - bowled).coerceAtLeast(0)
+
+        // A gully side of seven is all out at six, not ten.
+        val squad = if (chase.battingTeam == 1) state.homeSquad else state.awaySquad
+        val allOut = squad.count { !it.isBench }.let { if (it >= 2) (it - 1).coerceAtMost(10) else 10 }
+        // Last man stands: one wicket later than usual.
+        val wicketsInHand = (allOut + (if (state.lastMan) 1 else 0) - chase.wickets).coerceIn(0, 10)
 
         val chasingPct = chaseWinPct(runsNeeded, ballsLeft, wicketsInHand)
-        // The chasing side is whichever team is currently batting in the 2nd innings.
-        val team1Pct = if (state.battingTeam == 1) chasingPct else 100 - chasingPct
+        val team1Pct = if (chase.battingTeam == 1) chasingPct else 100 - chasingPct
         return team1Pct.coerceIn(1, 99)
     }
 

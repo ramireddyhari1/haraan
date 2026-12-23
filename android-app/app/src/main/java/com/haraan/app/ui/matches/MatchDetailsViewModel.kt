@@ -514,6 +514,7 @@ class MatchDetailsViewModel : ViewModel() {
                         isBench = ov.optBoolean("isBench", false),
                         role = ov.optName("role"),
                         batStrikeRate = ov.optDouble("bat_sr").takeIf { it.isFinite() },
+                        batStrikeRateSent = ov.has("bat_sr"),
                     )
                 }
             }

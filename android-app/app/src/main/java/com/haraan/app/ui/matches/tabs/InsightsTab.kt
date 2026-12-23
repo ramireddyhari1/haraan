@@ -210,24 +210,20 @@ private fun CricketInsightsBoard(
         item(key = "scoring") {
             Locked(lock) { Column(Modifier.arrive("scoring-$matchId")) { InsightShell { ScoringSection(matchId, data.innings, state) } } }
         }
-        if (state.homeSquad.isNotEmpty() || state.awaySquad.isNotEmpty()) {
+        if ((state.homeSquad + state.awaySquad).any { it.id.isNotBlank() && !it.id.equals("null", true) }) {
             item(key = "form") {
-                Locked(lock) {
-                    AnalyseSection(
-                        team1Name = state.team1FullName.ifBlank { state.team1 },
-                        team2Name = state.team2FullName.ifBlank { state.team2 },
-                        team1Squad = state.homeSquad,
-                        team2Squad = state.awaySquad,
-                    )
-                }
+                Locked(lock) { Column(Modifier.arrive("form-$matchId")) { InsightShell { PlayerFormSection(matchId, state) } } }
             }
         }
         ground?.let { known ->
             item(key = "ground") {
-                Column {
-                    SectionHead("Ground insights")
-                    GroundInsightsCard(known, thisInnings = data.innings.firstOrNull()?.runs ?: 0)
-                }
+                val first = data.innings.firstOrNull()
+                GroundInsightsCard(
+                    known,
+                    first?.let {
+                        GroundScore(it.runs, over = data.innings.size > 1 || state.isFinished)
+                    },
+                )
             }
         }
     }

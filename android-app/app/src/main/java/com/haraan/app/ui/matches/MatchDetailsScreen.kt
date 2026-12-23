@@ -3,6 +3,7 @@ package com.haraan.app.ui.matches
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.CircularProgressIndicator
@@ -312,8 +313,14 @@ fun MatchDetailsScreen(
                 }
             }
 
-            BoxWithConstraints(modifier = modifier.fillMaxSize().background(CrexColors.Background)) {
+            // Inset the whole list, not just the header: the tab bar sticks to the list's top,
+            // and without this it stuck underneath the clock and battery.
+            BoxWithConstraints(modifier = modifier.fillMaxSize().background(CrexColors.Background).statusBarsPadding()) {
                 val screenHeight = maxHeight
+                // The tab bar's real height (it grows with the font), so a scrolled page ends
+                // exactly under it and no strip of the score card is left showing above.
+                var tabBarPx by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+                val tabBar = with(androidx.compose.ui.platform.LocalDensity.current) { tabBarPx.toDp() }
                 
                 androidx.compose.foundation.lazy.LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                     item {
@@ -375,6 +382,7 @@ fun MatchDetailsScreen(
                         MatchTabs(
                             selectedTabIndex = pagerState.currentPage,
                             liveActive = state.data.isLive,
+                            modifier = Modifier.onSizeChanged { tabBarPx = it.height },
                             onTabSelected = { index ->
                                 tapDriven = true
                                 readerChoseTab = true
@@ -389,7 +397,7 @@ fun MatchDetailsScreen(
                         // Dynamic Pager Content
                         HorizontalPager(
                             state = pagerState,
-                            modifier = Modifier.fillMaxWidth().height(screenHeight - 64.dp) // 64dp approx for tabs
+                            modifier = Modifier.fillMaxWidth().height(screenHeight - tabBar)
                         ) { page ->
                             // Every face on every tab can ask who wears a Pro / Hero frame.
                             com.haraan.app.ui.membership.ProvideMatchMemberTiers(state.data.homeSquad + state.data.awaySquad) {

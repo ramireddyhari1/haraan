@@ -225,7 +225,8 @@ private fun ScorecardBatterRow(b: ScorecardBatter, onPlayer: (String) -> Unit) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 b.name + if (atCrease) " *" else "",
-                color = CrexColors.TextPrimary, fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold
+                color = CrexColors.TextPrimary, fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold,
+                maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
             Text(
                 if (atCrease) "not out" else b.dismissal,
@@ -299,13 +300,14 @@ private fun WaitingBatter(m: SquadMember, onPlayer: (String) -> Unit, modifier: 
                         fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 }
             }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                // No career figures: say who they are rather than print a made-up number.
-                m.batStrikeRate?.let { "SR: " + String.format(java.util.Locale.US, "%.2f", it) }
-                    ?: if (m.hasProfile()) "No innings yet" else "Guest",
-                color = CrexColors.TextSecondary, fontSize = if (compact) 13.sp else 14.sp, maxLines = 1
-            )
+            // No career figures: say who they are rather than print a made-up number. A server
+            // that never sent the figure says nothing about their innings, so neither do we.
+            val note = m.batStrikeRate?.let { "SR: " + String.format(java.util.Locale.US, "%.2f", it) }
+                ?: if (!m.hasProfile()) "Guest" else if (m.batStrikeRateSent) "No innings yet" else null
+            if (note != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(note, color = CrexColors.TextSecondary, fontSize = if (compact) 13.sp else 14.sp, maxLines = 1)
+            }
         }
     }
     }
@@ -334,7 +336,7 @@ private fun BowlingSection(card: InningsCard, onPlayer: (String) -> Unit) {
                 Modifier.fillMaxWidth().clickable(onClickLabel = "Open match figures") { onPlayer(bw.name) }.padding(start = 10.dp, end = 2.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(bw.name, color = CrexColors.TextPrimary, fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text(bw.name, color = CrexColors.TextPrimary, fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Text(bw.overs, color = CrexColors.TextPrimary, fontSize = numSp(16f), fontWeight = FontWeight.Medium, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(33.dp))
                 Text("${bw.maidens}", color = CrexColors.TextPrimary, fontSize = numSp(16f), fontWeight = FontWeight.Medium, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(33.dp))
                 Text("${bw.runs}", color = CrexColors.TextPrimary, fontSize = numSp(16f), fontWeight = FontWeight.Medium, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(33.dp))

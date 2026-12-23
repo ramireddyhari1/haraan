@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarToday
@@ -43,9 +44,10 @@ private val IconGrey = Color(0xFFA6A6A6)
 private val Rule = Color(0xFFEBECED)
 private val Link = Color(0xFF1860A6)
 private val Toss = Color(0xFF9E6105)
-private val ChipWin = Color(0xFF6CB240)
-private val ChipLoss = Color(0xFFFF7575)
-private val ChipNone = Color(0xFFBDBDBD)
+/** A side's results, marked as the player profile's Recent form marks them. */
+private val FormWin = com.haraan.app.ui.theme.HaraanColors.Success
+private val FormLoss = Color(0xFFE2E8F0)
+private val FormLetter = Color(0xFF334155)
 private val StatGood = Color(0xFF418019)
 private val StatBad = Color(0xFFB3261E)
 private val H2hLeft = Color(0xFF2F5D1E)
@@ -202,17 +204,28 @@ private fun Form(state: MatchUiState, m: Matchup) {
 }
 
 @Composable
-private fun PendingChip() = Box(
-    Modifier.size(28.dp).clip(RoundedCornerShape(4.dp)).background(Color.White)
-        .border(1.dp, Color(0xFFCFCFCF), RoundedCornerShape(4.dp)),
-    contentAlignment = Alignment.Center,
-) { T("*", 14.sp, Grey) }
+private fun PendingChip() = FormMark("*", Color.White, Grey, ring = true)
+
+/**
+ * A win is the only mark in colour; a loss is a quiet one, not a red one, and a match with no
+ * result is an empty ring. Wins are what the eye should count.
+ */
+@Composable
+private fun FormChip(r: String) = when (r) {
+    "W" -> FormMark(r, FormWin, Color.White)
+    "-" -> FormMark("–", Color.Transparent, Grey, ring = true)
+    else -> FormMark(r, FormLoss, FormLetter)
+}
 
 @Composable
-private fun FormChip(r: String) {
-    val bg = when (r) { "W" -> ChipWin; "L" -> ChipLoss; else -> ChipNone }
-    Box(Modifier.size(28.dp).clip(RoundedCornerShape(4.dp)).background(bg), contentAlignment = Alignment.Center) {
-        T(if (r == "-") "–" else r, 14.sp, Color.White, weight = FontWeight.Medium)
+private fun FormMark(letter: String, fill: Color, ink: Color, ring: Boolean = false) {
+    Box(
+        Modifier.size(30.dp).clip(CircleShape).background(fill)
+            .then(if (ring) Modifier.border(1.5.dp, Color(0xFFCBD5E1), CircleShape) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        // A fixed mark, so the letter is sized in dp: it must sit inside at any font size.
+        T(letter, with(androidx.compose.ui.platform.LocalDensity.current) { 14.dp.toSp() }, ink, weight = FontWeight.Bold)
     }
 }
 

@@ -114,6 +114,7 @@ internal fun FinalScoreCard(
                             )
                         }
                     }
+                    Spacer(Modifier.width(10.dp))
                     Text(
                         r.score,
                         color = if (strong) CrexColors.TextPrimary else CrexColors.TextSecondary,
@@ -123,9 +124,10 @@ internal fun FinalScoreCard(
                     )
                     Text(
                         "(${r.overs})", color = CrexColors.TextMuted, fontSize = 12.5.sp,
-                        textAlign = TextAlign.End,
+                        textAlign = TextAlign.End, maxLines = 1, softWrap = false,
                         style = TextStyle(fontFeatureSettings = "tnum"),
-                        modifier = Modifier.width(46.dp)
+                        // Fixed so the scores line up, but grown with the reader's font size.
+                        modifier = Modifier.width(46.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale)
                     )
                 }
             }

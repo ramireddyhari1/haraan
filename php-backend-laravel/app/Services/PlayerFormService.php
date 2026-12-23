@@ -68,7 +68,7 @@ final class PlayerFormService
                 $q->where('home_squad', 'like', '%"' . $id . '"%')
                   ->orWhere('away_squad', 'like', '%"' . $id . '"%');
             })
-            ->orderByDesc('updated_at')
+            ->orderByRaw('COALESCE(completed_at, updated_at) DESC')
             ->limit(self::MATCH_WINDOW)
             ->get();
 
@@ -85,7 +85,7 @@ final class PlayerFormService
 
         foreach ($matches as $match) {
             $opponent = $this->opponentLabel($match);
-            $played = optional($match->updated_at)->format('d/m/y') ?? '';
+            $played = optional($match->completed_at ?? $match->updated_at)->format('d/m/y') ?? '';
 
             $names = [];
             foreach (array_merge((array) $match->home_squad, (array) $match->away_squad) as $m) {
@@ -532,7 +532,8 @@ final class PlayerFormService
         $home = trim((string) ($match->home_full ?: $match->home));
         $away = trim((string) ($match->away_full ?: $match->away));
 
-        return trim($home . ' vs ' . $away, ' vs');
+        // Never trim() with ' vs' here: that strips letters, and "Lions" lost its last "s".
+        return implode(' vs ', array_filter([$home, $away], fn ($side) => $side !== ''));
     }
 
     private function oversText(int $balls): string

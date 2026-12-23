@@ -323,7 +323,9 @@ internal fun MilestonesRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+            // A lone card fills the row. Inside a scroll "fill" means nothing: the card shrank
+            // to its medal and the player's name and feat got no width at all.
+            .then(if (milestones.size > 1) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         milestones.forEach { m ->
