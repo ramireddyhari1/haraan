@@ -223,6 +223,11 @@ final class MatchJoinController extends Controller
             return response()->json(['message' => 'Declined', 'data' => $req]);
         }
 
+        // A finished match's squads are its record; nobody is added to them afterwards.
+        if ($match->scoringLocked()) {
+            return response()->json(['error' => 'This match is already over.'], 422);
+        }
+
         // Accept: slot the player into a squad and consume a slot.
         \App\Services\MatchJoinDecision::accept($req, $match, $data['side'] ?? null);
 

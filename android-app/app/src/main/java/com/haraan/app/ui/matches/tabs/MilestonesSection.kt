@@ -217,7 +217,8 @@ internal fun MedalCoin(look: MilestoneLook, size: Dp, modifier: Modifier = Modif
     MedalCoin(look.figure, word, look.tier, career, size, modifier)
 }
 
-/** The same medal from its parts: [figure] on the face, [word] under it, CAREER over it when [career]. */
+/** The same medal from its parts: [figure] on the face, [word] under it, CAREER over it when [career].
+ *  No [word] = the number alone, larger: for a list row, where the word would be too small to read. */
 @Composable
 fun MedalCoin(figure: String, word: String, tier: String, career: Boolean, size: Dp, modifier: Modifier = Modifier) {
     val metal = metalFor(tier)
@@ -266,7 +267,7 @@ fun MedalCoin(figure: String, word: String, tier: String, career: Boolean, size:
             )
         }
         val density = androidx.compose.ui.platform.LocalDensity.current
-        val figSize = with(density) { (size * (if (figure.length <= 3) 0.32f else if (figure.length <= 5) 0.25f else 0.2f)).toSp() }
+        val figSize = with(density) { (size * (if (figure.length <= 3) 0.32f else if (figure.length <= 5) 0.25f else 0.2f) * (if (word.isBlank() && figure.length <= 3) 1.25f else 1f)).toSp() }
         val wordSize = with(density) { (size * 0.085f).toSp() }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             if (career) Text(
@@ -277,7 +278,7 @@ fun MedalCoin(figure: String, word: String, tier: String, career: Boolean, size:
                 figure, lineHeight = figSize, color = Color.White, fontSize = figSize, fontWeight = FontWeight.Black, maxLines = 1,
                 style = num.copy(shadow = androidx.compose.ui.graphics.Shadow(metal.ink.copy(alpha = 0.85f), androidx.compose.ui.geometry.Offset(0f, 3f), 4f)),
             )
-            Text(
+            if (word.isNotBlank()) Text(
                 word, color = metal.ink, fontSize = wordSize, fontWeight = FontWeight.ExtraBold,
                 letterSpacing = if (word.length > 8) 0.2.sp else 1.sp, maxLines = 1,
             )

@@ -25,6 +25,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -82,6 +83,9 @@ fun NotificationsScreen(
     // Ids that were unread when they first reached this page — they stay "New" while it's
     // open, even after the server marks them read.
     val freshIds = remember { mutableStateListOf<Long>() }
+    // Requests that were waiting for an answer on this visit. They keep their place once
+    // answered, so the row says "Accepted" where the buttons were instead of jumping away.
+    val askedIds = remember { mutableStateListOf<Long>() }
     // null = everything; else only that kind of notice.
     var filter by remember { mutableStateOf<AlertGroup?>(null) }
     var refreshing by remember { mutableStateOf(false) }
@@ -100,6 +104,7 @@ fun NotificationsScreen(
             return false
         }
         loaded.items.filter { !it.read && it.id !in freshIds }.forEach { freshIds.add(it.id) }
+        loaded.items.filter { it.join?.open == true && it.id !in askedIds }.forEach { askedIds.add(it.id) }
         inbox = loaded
         NotificationUnread.clear()
         if (loaded.unread > 0) runCatching { repo.markRead(token, null) }
@@ -196,14 +201,23 @@ fun NotificationsScreen(
                 current.items.isEmpty() -> NotificationsEmpty()
                 else -> {
                     val shown = current.items.filter { filter == null || groupOf(it) == filter }
-                    val fresh = shown.filter { it.id in freshIds }
-                    val earlier = shown.filter { it.id !in freshIds }
+                    val asks = shown.filter { it.id in askedIds }
+                    val fresh = shown.filter { it.id in freshIds && it.id !in askedIds }
+                    val earlier = shown.filter { it.id !in freshIds && it.id !in askedIds }
                     // Bottom clearance: the floating nav sits over this page when it is a tab.
                     val bottomPad = if (showBack) 32.dp else 120.dp
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = bottomPad),
                     ) {
+                        if (asks.isNotEmpty()) {
+                            item(key = "h-asks") { SectionLabel("Needs your reply") }
+                            asks.forEach { ask ->
+                                item(key = ask.id) {
+                                    PersonRow(ask, isNew = ask.id in freshIds, onOpen = ask.deepLink?.let { l -> { openLink(context, l, onClose) } }, onSettled = { load() })
+                                }
+                            }
+                        }
                         if (fresh.isNotEmpty()) {
                             item(key = "h-new") { SectionLabel("New") }
                             groupRewards(fresh).forEach { group ->
@@ -338,7 +352,8 @@ private fun classify(item: NotificationItem): NoticeStyle {
         target is com.haraan.app.push.DeepLinkTarget.Chat ->
             NoticeStyle(NoticeKind.Chat, "Message", HaraanColors.EventsBlue, HaraanColors.AccentTint, Icons.Filled.ChatBubble, "Open chat")
         // Someone asking to get into your match: the one notice that is about a person.
-        words.contains("wants to join") || words.contains("join request") ->
+        // ("Join request update" is the answer to your own, and has nothing to review.)
+        words.contains("wants to join") ->
             NoticeStyle(NoticeKind.JoinRequest, "Join request", HaraanColors.EventsBlue, HaraanColors.AccentTint, Icons.Filled.PersonAddAlt1, "Review request")
         // The answer to one, or a player walking in with the match code.
         words.contains("you're in") || words.contains("joined") ->
@@ -434,9 +449,9 @@ private fun AlertSentence(lead: String, rest: String, time: String, maxLines: In
         }
         append(rest)
         if (time.isNotEmpty()) {
-            pushStyle(androidx.compose.ui.text.SpanStyle(color = HaraanColors.TextMuted))
+            pushStyle(androidx.compose.ui.text.SpanStyle(color = HaraanColors.TextSecondary))
             append("  ")
-            append(time)
+            append(time.replace(' ', '\u00A0')) // "23 Aug" never breaks in two
             pop()
         }
     }
@@ -587,14 +602,14 @@ private fun RewardRow(group: List<NotificationItem>, isNew: Boolean, onOpen: (()
     }
     val rest = buildList {
         if (badges.isNotEmpty()) add(badges.joinToString(", ") { it.name })
-        if (streak != null) add(if (badges.isEmpty()) streak.name else "and a ${streak.name}")
+        if (streak != null) add(if (badges.isEmpty()) streak.name else "plus a ${streak.name}")
         if (won.isEmpty()) addAll(other)
     }.joinToString(" ")
     val time = first.createdAt?.let { formatNotificationTime(it) }.orEmpty()
     AlertRowFrame(
         isNew = isNew,
         onOpen = onOpen,
-        leading = { RewardMedal(first, group, streakWeeks = streak?.figure?.toIntOrNull()) },
+        leading = { RewardMedal(group, won, other, streakWeeks = streak?.figure?.toIntOrNull()) },
     ) {
         AlertSentence(lead, rest, time, maxLines = 2)
         rewardMatch(first)?.let { match ->
@@ -610,9 +625,12 @@ private fun RewardRow(group: List<NotificationItem>, isNew: Boolean, onOpen: (()
     }
 }
 
-/** Someone asking to join your match, or joining it. */
+/**
+ * Someone asking to join your match, or joining it. A request still open is answered right
+ * here; one that isn't says how it ended. [onSettled] re-reads the inbox after an answer.
+ */
 @Composable
-private fun PersonRow(item: NotificationItem, isNew: Boolean, onOpen: (() -> Unit)?) {
+private fun PersonRow(item: NotificationItem, isNew: Boolean, onOpen: (() -> Unit)?, onSettled: suspend () -> Unit = {}) {
     val style = classify(item)
     val who = personName(item)
     val time = item.createdAt?.let { formatNotificationTime(it) }.orEmpty()
@@ -625,12 +643,65 @@ private fun PersonRow(item: NotificationItem, isNew: Boolean, onOpen: (() -> Uni
     AlertRowFrame(
         isNew = isNew,
         onOpen = onOpen,
-        leading = { PersonFace(who ?: item.title, null) },
-        trailing = if (style.kind == NoticeKind.JoinRequest && onOpen != null) {
+        leading = { PersonFace(who ?: item.title, item.join?.avatar) },
+        // Only an older server, which can't say where the request stands, still needs this.
+        trailing = if (style.kind == NoticeKind.JoinRequest && item.join == null && onOpen != null) {
             { SmallButton("Review", filled = true, onClick = onOpen) }
         } else null,
     ) {
         AlertSentence(who.orEmpty(), sentence, time)
+        val join = item.join
+        if (join?.open == true) {
+            JoinAnswer(join.requestId.orEmpty(), onSettled)
+        } else if (join != null) {
+            Text(
+                joinOutcome(join),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (join.state == "accepted") HaraanColors.Success else HaraanColors.TextSecondary,
+                modifier = Modifier.padding(top = 3.dp),
+            )
+        }
+    }
+}
+
+/** How a join request ended, in the owner's words. */
+internal fun joinOutcome(join: com.haraan.app.data.JoinNotice): String = when (join.state) {
+    "accepted" -> if (join.team != null) "Added to ${join.team}" else "Accepted"
+    "declined" -> "Declined"
+    "cancelled" -> "Request withdrawn"
+    "ended" -> "Match is over"
+    else -> "No longer open"
+}
+
+/** Accept or Decline, in the row. The server has the last word: the inbox is read again after. */
+@Composable
+private fun JoinAnswer(requestId: String, onSettled: suspend () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val repo = remember { com.haraan.app.data.MatchRepository() }
+    var sending by remember(requestId) { mutableStateOf(false) }
+    var failed by remember(requestId) { mutableStateOf(false) }
+    fun answer(accept: Boolean) {
+        val token = TokenStore.getToken(context) ?: return
+        if (sending) return
+        sending = true
+        failed = false
+        scope.launch {
+            failed = !repo.respondToJoinRequest(token, requestId, accept)
+            onSettled()
+            sending = false
+        }
+    }
+    Row(
+        Modifier.padding(top = 8.dp).alpha(if (sending) 0.5f else 1f),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SmallButton("Accept", filled = true) { answer(true) }
+        SmallButton("Decline", filled = false) { answer(false) }
+    }
+    if (failed) {
+        Text("Couldn't send your answer. Try again.", fontSize = 12.5.sp, color = Color(0xFFB91C1C), modifier = Modifier.padding(top = 4.dp))
     }
 }
 
@@ -703,6 +774,10 @@ private fun rewardParts(item: NotificationItem): List<String> =
 /** One thing won, as the card shows it. */
 private data class Won(val name: String, val figure: String?, val unit: String?)
 
+/** "10 Matches", "4-Week Streak" → "10 matches", "4-week streak": counts read as a phrase, names keep their capitals. */
+internal fun badgeWords(name: String): String =
+    if (name.firstOrNull()?.isDigit() == true) name.lowercase() else name.replaceFirstChar { it.uppercase() }
+
 /** Every badge and streak in the group, in the order they came, without repeats. */
 private fun wonIn(group: List<NotificationItem>): Pair<List<Won>, List<String>> {
     val won = linkedMapOf<String, Won>()
@@ -711,9 +786,9 @@ private fun wonIn(group: List<NotificationItem>): Pair<List<Won>, List<String>> 
         rewardParts(n).forEach { part ->
             val lower = part.lowercase()
             when {
-                lower.startsWith("new badge:") -> part.substringAfter(":").split(",").map { it.trim() }.filter { it.isNotEmpty() }.forEach { b ->
+                lower.startsWith("new badge:") -> part.substringAfter(":").split(", ").map { it.trim() }.filter { it.isNotEmpty() }.forEach { b ->
                     val num = Regex("\\d+").find(b)?.value
-                    won.getOrPut(b.lowercase()) { Won(b.replaceFirstChar { it.uppercase() }, num, null) }
+                    won.getOrPut(b.lowercase()) { Won(badgeWords(b), num, null) }
                 }
                 lower.endsWith("-week streak") -> {
                     val num = Regex("\\d+").find(part)?.value
@@ -727,46 +802,35 @@ private fun wonIn(group: List<NotificationItem>): Pair<List<Won>, List<String>> 
 }
 
 /**
- * The reward's medal: the same cast-metal artwork the profile and the MVP tab draw
- * ([com.haraan.app.ui.badges.BadgeMedal]), picked by the badge's tier and icon, which the
- * server looks up from the badge's name. A streak gets the flame medal, its metal rising
- * with the weeks. More than one medal → the first, with "+N" for the rest.
+ * The reward's medal: the round milestone coin the Showcase and Milestones draw
+ * ([com.haraan.app.ui.matches.tabs.MedalCoin]), with the number that was reached on its face.
+ * Its metal is the badge's tier, which the server looks up from the badge's name; a streak's
+ * rises with the weeks. More than one → the first; the sentence beside it
+ * counts and names them all.
  */
 @Composable
-private fun RewardMedal(first: NotificationItem, group: List<NotificationItem>, streakWeeks: Int?) {
-    val medals = group.flatMap { it.badges }.distinctBy { it.name.lowercase() }
-    val lead = medals.firstOrNull()
-    val (tier, icon) = when {
-        lead != null -> lead.tier to lead.icon
+private fun RewardMedal(group: List<NotificationItem>, won: List<Won>, other: List<String>, streakWeeks: Int?) {
+    val art = group.flatMap { it.badges }
+    val badge = won.firstOrNull { it.unit != "WK" }
+    val tier = when {
+        badge != null -> art.firstOrNull { it.name.equals(badge.name, ignoreCase = true) }?.tier ?: "bronze"
         streakWeeks != null -> when {
             streakWeeks >= 12 -> "platinum"
             streakWeeks >= 8 -> "gold"
             streakWeeks >= 4 -> "silver"
             else -> "bronze"
-        } to "flame"
-        else -> "bronze" to (if (classify(first).kind == NoticeKind.Reward) "trophy" else "star")
-    }
-    val extra = medals.size - 1 + (if (lead != null && streakWeeks != null) 1 else 0)
-    Box(Modifier.size(54.dp)) {
-        com.haraan.app.ui.badges.BadgeMedal(tier = tier, icon = icon, size = 54.dp, contentDescription = lead?.name)
-        if (extra > 0) {
-            Text(
-                "+$extra",
-                fontSize = 10.sp,
-                lineHeight = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.White)
-                    .padding(2.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(HaraanColors.TextPrimary)
-                    .padding(horizontal = 6.dp, vertical = 1.dp),
-            )
         }
+        else -> "bronze"
     }
+    val figure = when {
+        badge != null -> com.haraan.app.ui.badges.medalFace(badge.name.substringBefore(" ×"), 0).first
+        streakWeeks != null -> "$streakWeeks"
+        // Rewards with no badge: how many ("2 rewards are ready to claim").
+        else -> other.firstNotNullOfOrNull { Regex("\\d+").find(it)?.value } ?: "1"
+    }
+    com.haraan.app.ui.matches.tabs.MedalCoin(
+        figure, word = "", tier = com.haraan.app.ui.badges.normalTier(tier), career = false, size = 52.dp,
+    )
 }
 
 /**

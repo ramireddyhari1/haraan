@@ -66,7 +66,7 @@ final class NotificationsController extends Controller
                 return [];
             }
 
-            return array_values(array_filter(array_map('trim', explode(',', $m[1])), fn ($v) => $v !== ''));
+            return array_values(array_filter(array_map('trim', explode(', ', $m[1])), fn ($v) => $v !== ''));
         };
         $allNames = $rows->flatMap($badgeNames)->map(fn ($v) => mb_strtolower($v))->unique()->values()->all();
         $art = [];
@@ -77,6 +77,9 @@ final class NotificationsController extends Controller
                 $art[mb_strtolower((string) $d->name)] ??= ['tier' => (string) $d->tier, 'icon' => (string) $d->icon];
             }
         }
+
+        // Whether each join request can still be answered, and how it ended if not.
+        $joins = \App\Services\JoinRequestNotices::forInbox($user, $rows);
 
         $items = $rows
             ->map(fn (Notification $n): array => [
@@ -99,6 +102,7 @@ final class NotificationsController extends Controller
                     $badgeNames($n),
                 ))),
                 'following'  => ($a = $actorOf($n)) !== null ? isset($followed[$a]) : null,
+                'join'       => $joins[(int) $n->id] ?? null,
                 'read'       => isset($readSet[$n->id]),
                 'created_at' => ($n->sent_at ?? $n->created_at)?->toIso8601String(),
             ])->all();

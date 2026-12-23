@@ -29,7 +29,17 @@ data class NotificationItem(
   val following: Boolean? = null,
   /** The medals a reward notice names (tier + icon key for the badge artwork). */
   val badges: List<NotificationBadge> = emptyList(),
+  /** The join request this notice is about; null for other notices and on older servers. */
+  val join: JoinNotice? = null,
 )
+
+/**
+ * Where a join request stands: "pending", "accepted" (into [team]), "declined", "cancelled"
+ * (the player withdrew), "ended" (match over) or "closed" (the match never happened).
+ */
+data class JoinNotice(val requestId: String?, val state: String, val team: String?, val avatar: String?) {
+  val open: Boolean get() = state == "pending" && requestId != null
+}
 
 /** One badge in a reward notice: drawn with the same medal artwork as the profile. */
 data class NotificationBadge(val name: String, val tier: String, val icon: String)
@@ -73,6 +83,10 @@ class NotificationRepository(
                   b.optJSONObject(k)?.let { x -> NotificationBadge(x.optString("name"), x.optString("tier", "bronze"), x.optString("icon", "")) }
                 }
               }.orEmpty(),
+              join = o.optJSONObject("join")?.let { j ->
+                fun text(key: String) = if (j.isNull(key)) null else j.optString(key).takeIf { it.isNotBlank() }
+                JoinNotice(text("id"), text("state") ?: "closed", text("team"), text("avatar"))
+              },
             )
           )
         }

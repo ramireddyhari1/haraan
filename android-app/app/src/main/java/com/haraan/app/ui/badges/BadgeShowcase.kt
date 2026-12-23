@@ -108,11 +108,14 @@ fun BadgeShowcaseCard(
 internal fun medalFace(label: String, count: Int): Pair<String, String> {
     val l = label.trim()
     fun fmt(n: Int) = java.text.NumberFormat.getIntegerInstance(java.util.Locale("en", "IN")).format(n)
-    Regex("^(\\d+)[\\s-]+(.+)$").find(l)?.let { m ->
-        return fmt(m.groupValues[1].toInt()) to m.groupValues[2].replace('-', ' ').uppercase().take(12)
+    Regex("^([\\d,]*\\d)[\\s-]+(.+)$").find(l)?.let { m ->
+        return fmt(m.groupValues[1].replace(",", "").toInt()) to m.groupValues[2].replace('-', ' ').uppercase().take(12)
     }
     when (l.lowercase()) {
-        "half century" -> return "50" to "FIFTY"
+        "half century", "half-century" -> return "50" to "FIFTY"
+        "hat-trick" -> return "3" to "HAT-TRICK"
+        "three-for" -> return "3" to "WICKETS"
+        "five-for" -> return "5" to "WICKETS"
         "first century", "century" -> return "100" to "CENTURY"
         "man of the match" -> return (if (count > 0) fmt(count) else "1") to "POTM"
         "first match" -> return "1" to "MATCH"
