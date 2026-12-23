@@ -49,7 +49,17 @@ final class MatchOverLogTest extends TestCase
             ]);
         }
 
-        $overs = app(LiveMatchController::class)->detailPayload($m)['overLog'];
+        $payload = app(LiveMatchController::class)->detailPayload($m);
+        $overs = $payload['overLog'];
+
+        // What the scorecard's player sheet reads: who faced and bowled each ball, and the
+        // batter's share of its runs, agreeing with the card beside it.
+        $balls = array_filter($payload['commentary'], fn ($e) => $e['kind'] === 'ball');
+        $asha = array_filter($balls, fn ($e) => $e['striker'] === 'Asha' && $e['label'] !== 'wd');
+        $card = collect($payload['inningsCards'][0]['batters'])->firstWhere('name', 'Asha');
+        self::assertSame($card['runs'], array_sum(array_column($asha, 'batRuns')));
+        self::assertCount($card['balls'], $asha);
+        self::assertSame(0, array_sum(array_column(array_filter($balls, fn ($e) => $e['label'] === 'wd'), 'batRuns')));
 
         self::assertCount(2, $overs);
         self::assertSame(2, $overs[0]['over'], 'newest first');

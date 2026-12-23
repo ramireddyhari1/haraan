@@ -279,6 +279,8 @@ data class SquadMember(
   val isBench: Boolean = false,
   /** What they play, from their profile ("Batter · RH bat"); blank when unknown. Display only. */
   val role: String = "",
+  /** Career batting strike rate; null for a guest or anyone who has not faced a ball yet. Display only. */
+  val batStrikeRate: Double? = null,
 )
 
 /**

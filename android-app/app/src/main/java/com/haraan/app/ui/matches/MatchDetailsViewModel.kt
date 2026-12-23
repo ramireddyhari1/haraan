@@ -376,6 +376,15 @@ class MatchDetailsViewModel : ViewModel() {
                 milestoneKind = o.optString("milestoneKind"),
                 detail = o.optString("detail"),
                 career = career,
+                bowler = o.optName("bowler"),
+                striker = o.optName("striker"),
+                // An older server sends no share: byes, leg-byes and wides are never the
+                // batter's, and a no-ball is taken as one penalty run.
+                batRuns = if (o.has("batRuns")) o.optInt("batRuns") else when (o.optString("label")) {
+                    "wd", "b", "lb" -> 0
+                    "nb" -> (o.optInt("runs") - 1).coerceAtLeast(0)
+                    else -> o.optInt("runs")
+                },
             )
         }
     }
@@ -504,6 +513,7 @@ class MatchDetailsViewModel : ViewModel() {
                         isViceCaptain = ov.optBoolean("isViceCaptain", false),
                         isBench = ov.optBoolean("isBench", false),
                         role = ov.optName("role"),
+                        batStrikeRate = ov.optDouble("bat_sr").takeIf { it.isFinite() },
                     )
                 }
             }

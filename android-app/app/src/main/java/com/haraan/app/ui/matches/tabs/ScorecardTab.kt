@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -22,6 +23,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haraan.app.data.SquadMember
@@ -38,6 +40,17 @@ fun ScorecardTab(state: MatchUiState, modifier: Modifier = Modifier) {
     val cards = state.inningsCards
     val hasSquads = state.homeSquad.isNotEmpty() || state.awaySquad.isNotEmpty()
 
+    // A row opens that player's match sheet; someone who neither batted nor bowled has no
+    // figures to show, so their row goes straight to their profile.
+    var opened by remember { mutableStateOf<Pair<SheetPlayer, Boolean>?>(null) }
+    val link = LocalPlayerLink.current
+    val onPlayer: (SheetPlayer, Boolean) -> Unit = { p, bowlingFirst ->
+        if (hasMatchFigures(state, p)) opened = p to bowlingFirst
+        else (if (p.team == 2) state.awaySquad else state.homeSquad)
+            .firstOrNull { it.name == p.name && it.hasProfile() }?.let { link?.open(it) }
+    }
+    opened?.let { (p, bowlingFirst) -> PlayerMatchSheet(state, p, bowlingFirst) { opened = null } }
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -47,7 +60,7 @@ fun ScorecardTab(state: MatchUiState, modifier: Modifier = Modifier) {
         contentPadding = PaddingValues(vertical = 14.dp)
     ) {
         when {
-            cards.isNotEmpty() -> fullScorecard(state, cards)
+            cards.isNotEmpty() -> fullScorecard(state, cards, onPlayer)
             hasSquads -> rosterFallback(state)
             else -> item { EmptyScorecard() }
         }
@@ -59,16 +72,18 @@ fun ScorecardTab(state: MatchUiState, modifier: Modifier = Modifier) {
  * (logo · score · overs · chevron) over the batting → did-not-bat → bowling → fall-of-wickets
  * detail. All innings start expanded so nothing is hidden; tapping a bar collapses it.
  */
-private fun LazyListScope.fullScorecard(state: MatchUiState, cards: List<InningsCard>) {
+private fun LazyListScope.fullScorecard(state: MatchUiState, cards: List<InningsCard>, onPlayer: (SheetPlayer, Boolean) -> Unit) {
     cards.forEachIndexed { index, card ->
         item(key = "innings-${card.number}-$index") {
-            InningsBlock(state, card)
+            InningsBlock(state, card, onPlayer)
         }
     }
 }
 
 @Composable
-private fun InningsBlock(state: MatchUiState, card: InningsCard) {
+private fun InningsBlock(state: MatchUiState, card: InningsCard, onPlayer: (SheetPlayer, Boolean) -> Unit) {
+    val onBatter: (String) -> Unit = { onPlayer(SheetPlayer(it, card.battingTeam), false) }
+    val onBowler: (String) -> Unit = { onPlayer(SheetPlayer(it, if (card.battingTeam == 2) 1 else 2), true) }
     var expanded by remember(card.number) { mutableStateOf(true) }
     val chevronRotation by animateFloatAsState(if (expanded) 180f else 0f, label = "chevron")
     val view = androidx.compose.ui.platform.LocalView.current
@@ -116,21 +131,22 @@ private fun InningsBlock(state: MatchUiState, card: InningsCard) {
 
         AnimatedVisibility(visible = expanded) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                BattingSection(card)
+                BattingSection(card, onBatter)
 
-                // Did not bat — squad members who never came to the crease this innings.
+                // The playing side who never came to the crease this innings. They are only still
+                // "yet to bat" while this innings is the one being played; after it, they did not.
                 val battingSquad = if (card.battingTeam == 2) state.awaySquad else state.homeSquad
                 val batted = card.batters.map { it.name }.toSet()
-                val dnb = battingSquad.map { it.name }.filter { it.isNotBlank() && it !in batted }
-                if (dnb.isNotEmpty()) {
-                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                        Text("Did not bat: ", color = CrexColors.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Text(dnb.joinToString(", "), color = CrexColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    }
+                val waiting = battingSquad.filter { !it.isBench && it.name.isNotBlank() && it.name !in batted }
+                if (waiting.isNotEmpty()) {
+                    val inProgress = !state.isFinished &&
+                        card.number == state.inningsCards.last().number &&
+                        card.battingTeam == state.battingTeam
+                    YetToBatSection(if (inProgress) "YET TO BAT" else "DID NOT BAT", waiting, onBatter)
                 }
 
-                if (card.bowlers.isNotEmpty()) BowlingSection(card)
-                if (card.fallOfWickets.isNotEmpty()) FallOfWicketsSection(card)
+                if (card.bowlers.isNotEmpty()) BowlingSection(card, onBowler)
+                if (card.fallOfWickets.isNotEmpty()) FallOfWicketsSection(card, onBatter)
             }
         }
     }
@@ -139,7 +155,7 @@ private fun InningsBlock(state: MatchUiState, card: InningsCard) {
 // ────────────────────────────── Batting ──────────────────────────────
 
 @Composable
-private fun BattingSection(card: InningsCard) {
+private fun BattingSection(card: InningsCard, onPlayer: (String) -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         // Header strip
         Row(
@@ -147,18 +163,19 @@ private fun BattingSection(card: InningsCard) {
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(8.dp))
                 .background(CrexColors.Background)
-                .padding(horizontal = 10.dp, vertical = 7.dp),
+                .padding(start = 10.dp, end = 2.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("BATTER", color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, modifier = Modifier.weight(1f))
+            Text("BATTER", color = CrexColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp, modifier = Modifier.weight(1f))
             listOf("R", "B", "4s", "6s", "SR").forEachIndexed { i, h ->
-                Text(h, color = CrexColors.TextMuted, fontSize = numSp(10f), fontWeight = FontWeight.Bold, textAlign = TextAlign.End,
-                    maxLines = 1, softWrap = false, modifier = Modifier.width(if (i == 4) 52.dp else 30.dp))
+                Text(h, color = CrexColors.TextPrimary, fontSize = numSp(13f), fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.End,
+                    maxLines = 1, softWrap = false, modifier = Modifier.width(if (i == 4) 66.dp else 33.dp))
             }
+            Spacer(Modifier.width(RowArrowWidth))
         }
 
         card.batters.forEachIndexed { index, b ->
-            ScorecardBatterRow(b)
+            ScorecardBatterRow(b, onPlayer)
             if (index < card.batters.lastIndex) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(1.dp).background(CrexColors.Border.copy(0.5f)))
             }
@@ -169,13 +186,13 @@ private fun BattingSection(card: InningsCard) {
         // Extras — Crex order: b, lb, w, nb
         if (card.extras.total > 0) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().padding(start = 10.dp, end = 2.dp + RowArrowWidth, top = 10.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("Extras", color = CrexColors.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("Extras", color = CrexColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Text(
                     "${card.extras.total}  (b ${card.extras.byes}, lb ${card.extras.legByes}, w ${card.extras.wides}, nb ${card.extras.noBalls})",
-                    color = CrexColors.TextSecondary, fontSize = 12.sp
+                    color = CrexColors.TextPrimary, fontSize = 14.sp
                 )
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(CrexColors.Border))
@@ -183,23 +200,23 @@ private fun BattingSection(card: InningsCard) {
 
         // Total
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().padding(start = 10.dp, end = 2.dp + RowArrowWidth, top = 10.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
         ) {
             Column {
-                Text("Total", color = CrexColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Black)
-                Text("${card.overs} overs · RR ${card.runRate}", color = CrexColors.TextMuted, fontSize = 11.sp)
+                Text("Total", color = CrexColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Black)
+                Text("${card.overs} overs · RR ${card.runRate}", color = CrexColors.TextSecondary, fontSize = 13.sp)
             }
-            Text(card.scoreLine, color = CrexColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Black,
+            Text(card.scoreLine, color = CrexColors.TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Black,
                 style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
         }
     }
 }
 
 @Composable
-private fun ScorecardBatterRow(b: ScorecardBatter) {
+private fun ScorecardBatterRow(b: ScorecardBatter, onPlayer: (String) -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().opensPlayer(b.name).padding(horizontal = 10.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth().clickable(onClickLabel = "Open match figures") { onPlayer(b.name) }.padding(start = 10.dp, end = 2.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Unbeaten AND still in: a retired batter isn't out, but isn't at the crease either,
@@ -208,53 +225,122 @@ private fun ScorecardBatterRow(b: ScorecardBatter) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 b.name + if (atCrease) " *" else "",
-                color = CrexColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold
+                color = CrexColors.TextPrimary, fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold
             )
             Text(
                 if (atCrease) "not out" else b.dismissal,
-                color = if (atCrease) CrexColors.AccentGreen else CrexColors.TextMuted,
-                fontSize = 11.sp,
+                color = if (atCrease) CrexColors.AccentGreen else CrexColors.TextSecondary,
+                fontSize = 13.sp,
                 fontWeight = if (atCrease) FontWeight.SemiBold else FontWeight.Normal
             )
         }
         // Runs emphasised (bold, green while not out — the striker/holder of the crease)
         Text("${b.runs}", color = if (b.out) CrexColors.TextPrimary else CrexColors.AccentGreen,
-            fontSize = numSp(14f), fontWeight = FontWeight.Black, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(30.dp))
-        Text("${b.balls}", color = CrexColors.TextSecondary, fontSize = numSp(13f), textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(30.dp))
-        Text("${b.fours}", color = CrexColors.TextSecondary, fontSize = numSp(13f), textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(30.dp))
-        Text("${b.sixes}", color = CrexColors.TextSecondary, fontSize = numSp(13f), textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(30.dp))
-        Text(b.strikeRate, color = CrexColors.TextSecondary, fontSize = numSp(13f), textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(52.dp))
+            fontSize = numSp(17f), fontWeight = FontWeight.Black, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(33.dp))
+        Text("${b.balls}", color = CrexColors.TextPrimary, fontSize = numSp(16f), fontWeight = FontWeight.Medium, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(33.dp))
+        Text("${b.fours}", color = CrexColors.TextPrimary, fontSize = numSp(16f), fontWeight = FontWeight.Medium, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(33.dp))
+        Text("${b.sixes}", color = CrexColors.TextPrimary, fontSize = numSp(16f), fontWeight = FontWeight.Medium, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(33.dp))
+        Text(b.strikeRate, color = CrexColors.TextPrimary, fontSize = numSp(16f), fontWeight = FontWeight.Medium, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(66.dp))
+        RowArrow()
+    }
+}
+
+// ──────────────────────────── Yet to bat ─────────────────────────────
+
+/** Two players a row, face beside name and career strike rate; an odd one out sits on the left. */
+@Composable
+private fun YetToBatSection(title: String, players: List<SquadMember>, onPlayer: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            title, color = CrexColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 0.8.sp, modifier = Modifier.padding(horizontal = 10.dp)
+        )
+        Spacer(Modifier.height(8.dp))
+        players.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                pair.forEach { WaitingBatter(it, onPlayer, Modifier.weight(1f)) }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun WaitingBatter(m: SquadMember, onPlayer: (String) -> Unit, modifier: Modifier) {
+    val tag = when { m.isCaptain -> " (c)"; m.isViceCaptain -> " (vc)"; else -> "" }
+    // The match screen draws at 90%, so these read a step smaller than written. A narrow
+    // phone's half-width tile gives a little back to the name.
+    BoxWithConstraints(modifier) {
+    val compact = maxWidth < 200.dp
+    val nameSize = if (compact) 15.sp else 17.sp
+    val nameLine = if (compact) 18.sp else 20.sp
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onPlayer(m.name) }
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Room around the face for the Pro / Hero frame, which draws outside it.
+        Box(Modifier.size(if (compact) 58.dp else 68.dp), contentAlignment = Alignment.Center) {
+            SquadAvatar(m, if (compact) 46.dp else 54.dp)
+        }
+        Spacer(Modifier.width(if (compact) 5.dp else 8.dp))
+        Column(Modifier.weight(1f)) {
+            Row {
+                Text(
+                    m.name, color = CrexColors.TextPrimary, fontSize = nameSize, lineHeight = nameLine,
+                    fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (tag.isNotEmpty()) {
+                    Text(tag, color = CrexColors.TextPrimary, fontSize = nameSize, lineHeight = nameLine,
+                        fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                }
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                // No career figures: say who they are rather than print a made-up number.
+                m.batStrikeRate?.let { "SR: " + String.format(java.util.Locale.US, "%.2f", it) }
+                    ?: if (m.hasProfile()) "No innings yet" else "Guest",
+                color = CrexColors.TextSecondary, fontSize = if (compact) 13.sp else 14.sp, maxLines = 1
+            )
+        }
+    }
     }
 }
 
 // ────────────────────────────── Bowling ──────────────────────────────
 
 @Composable
-private fun BowlingSection(card: InningsCard) {
+private fun BowlingSection(card: InningsCard, onPlayer: (String) -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(8.dp))
                 .background(CrexColors.Background)
-                .padding(horizontal = 10.dp, vertical = 7.dp)
+                .padding(start = 10.dp, end = 2.dp, top = 7.dp, bottom = 7.dp)
         ) {
-            Text("BOWLER", color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, modifier = Modifier.weight(1f))
+            Text("BOWLER", color = CrexColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp, modifier = Modifier.weight(1f))
             listOf("O", "M", "R", "W", "ER").forEachIndexed { i, h ->
-                Text(h, color = CrexColors.TextMuted, fontSize = numSp(10f), fontWeight = FontWeight.Bold, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(if (i == 4) 50.dp else 28.dp))
+                Text(h, color = CrexColors.TextPrimary, fontSize = numSp(13f), fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(if (i == 4) 54.dp else 33.dp))
             }
+            Spacer(Modifier.width(RowArrowWidth))
         }
         card.bowlers.forEachIndexed { index, bw ->
             Row(
-                Modifier.fillMaxWidth().opensPlayer(bw.name).padding(horizontal = 10.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().clickable(onClickLabel = "Open match figures") { onPlayer(bw.name) }.padding(start = 10.dp, end = 2.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(bw.name, color = CrexColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Text(bw.overs, color = CrexColors.TextSecondary, fontSize = numSp(13f), textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(28.dp))
-                Text("${bw.maidens}", color = CrexColors.TextSecondary, fontSize = numSp(13f), textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(28.dp))
-                Text("${bw.runs}", color = CrexColors.TextSecondary, fontSize = numSp(13f), textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(28.dp))
-                Text("${bw.wickets}", color = CrexColors.TextPrimary, fontSize = numSp(13f), fontWeight = FontWeight.Bold, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(28.dp))
-                Text(bw.econ, color = CrexColors.TextSecondary, fontSize = numSp(13f), textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(50.dp))
+                Text(bw.name, color = CrexColors.TextPrimary, fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text(bw.overs, color = CrexColors.TextPrimary, fontSize = numSp(16f), fontWeight = FontWeight.Medium, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(33.dp))
+                Text("${bw.maidens}", color = CrexColors.TextPrimary, fontSize = numSp(16f), fontWeight = FontWeight.Medium, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(33.dp))
+                Text("${bw.runs}", color = CrexColors.TextPrimary, fontSize = numSp(16f), fontWeight = FontWeight.Medium, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(33.dp))
+                Text("${bw.wickets}", color = CrexColors.TextPrimary, fontSize = numSp(17f), fontWeight = FontWeight.Black, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(33.dp))
+                Text(bw.econ, color = CrexColors.TextPrimary, fontSize = numSp(16f), fontWeight = FontWeight.Medium, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(54.dp))
+                RowArrow()
             }
             if (index < card.bowlers.lastIndex) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(1.dp).background(CrexColors.Border.copy(0.5f)))
@@ -267,9 +353,9 @@ private fun BowlingSection(card: InningsCard) {
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun FallOfWicketsSection(card: InningsCard) {
+private fun FallOfWicketsSection(card: InningsCard, onPlayer: (String) -> Unit) {
     Column(Modifier.fillMaxWidth()) {
-        Text("FALL OF WICKETS", color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, modifier = Modifier.padding(horizontal = 10.dp))
+        Text("FALL OF WICKETS", color = CrexColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp, modifier = Modifier.padding(horizontal = 10.dp))
         Spacer(Modifier.height(10.dp))
         FlowRow(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
@@ -280,7 +366,7 @@ private fun FallOfWicketsSection(card: InningsCard) {
                 Column(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .opensPlayer(f.batter)
+                        .clickable { onPlayer(f.batter) }
                         .background(CrexColors.AccentRed.copy(alpha = 0.06f))
                         .border(1.dp, CrexColors.AccentRed.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
                         .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -367,6 +453,17 @@ private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Un
         Spacer(Modifier.height(10.dp))
         content()
     }
+}
+
+private val RowArrowWidth = 22.dp
+
+/** Says the row opens something: that player's match sheet. */
+@Composable
+private fun RowArrow() {
+    Icon(
+        Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null,
+        tint = CrexColors.TextSecondary, modifier = Modifier.width(RowArrowWidth).height(22.dp)
+    )
 }
 
 /** Table numbers sized in dp: the columns are fixed-width, so a bigger system font must not push

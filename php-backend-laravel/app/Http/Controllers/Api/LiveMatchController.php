@@ -1081,6 +1081,8 @@ class LiveMatchController extends Controller
                 'outcome'   => $outcome,
                 'label'    => $label,
                 'runs'     => $runsOffBat + $extras,
+                // The batter's share of `runs`, for the player sheet's Batting tab.
+                'batRuns'  => $runsOffBat,
                 'wicket'   => $wicket,
                 'boundary' => ($type === 'runs' && ($runsOffBat === 4 || $runsOffBat === 6)),
                 'battingName' => $battingName,
@@ -1270,7 +1272,15 @@ class LiveMatchController extends Controller
             ? $entitlements->for($u)->plan->code
             : null);
 
-        return array_map(function ($member) use (&$cache, $users, $badges, $sport) {
+        // Career strike rates for the scorecard's "Yet to bat" grid, in one lookup. The same
+        // record, by the same id, as the profile's Career and the "new batter" card.
+        $strikeRates = $sport === 'cricket' && $ids !== []
+            ? \App\Models\PlayerCareerBatting::whereIn('player_id', $ids)
+                ->get()
+                ->mapWithKeys(fn ($row) => [$row->player_id => $row->strikeRate()])
+            : collect();
+
+        return array_map(function ($member) use (&$cache, $users, $badges, $strikeRates, $sport) {
             if (! is_array($member)) {
                 return $member;
             }
@@ -1285,6 +1295,8 @@ class LiveMatchController extends Controller
             $member['player_avatar_cut'] = $member['player_avatar'] !== '' ? AvatarCutout::existing($member['player_avatar']) : '';
             // What they play, from their own profile ("Batter · RH bat"), for the Squads tab.
             $member['role'] = $real && isset($users[$id]) ? self::playingRole($users[$id], $sport) : '';
+            // Career strike rate; null for typed names and anyone with no career balls faced.
+            $member['bat_sr'] = $real ? ($strikeRates[$id] ?? null) : null;
 
             return $member;
         }, $squad);

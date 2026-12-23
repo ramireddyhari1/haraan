@@ -83,7 +83,11 @@ data class CommentaryLine(
     val milestoneKind: String = "",
     /** Milestone cards only: the supporting figures, e.g. "54 off 15 · 3x4 · 6x6". */
     val detail: String = "",
-    val career: CareerBatting? = null
+    val career: CareerBatting? = null,
+    /** Balls only: who bowled it, who faced it, and the runs that came off the bat. */
+    val bowler: String = "",
+    val striker: String = "",
+    val batRuns: Int = 0,
 )
 data class InningsExtras(val total: Int, val wides: Int, val noBalls: Int, val byes: Int, val legByes: Int)
 data class InningsCard(

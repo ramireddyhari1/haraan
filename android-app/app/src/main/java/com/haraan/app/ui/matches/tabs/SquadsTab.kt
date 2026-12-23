@@ -198,7 +198,7 @@ internal fun SquadMember.hasProfile(): Boolean = id.isNotBlank() && !isGuest
 
 /** Their AI player avatar when they have one (the cut-out, on a soft disc), else their photo, else initials. */
 @Composable
-private fun SquadAvatar(m: SquadMember, size: Dp) {
+internal fun SquadAvatar(m: SquadMember, size: Dp) {
     val framed = Modifier.size(size).memberFrame(memberTierOf(m.name, m.id)).clip(CircleShape)
     val ai = com.haraan.app.data.ApiConfig.mediaUrl(m.playerAvatarCut.ifBlank { m.playerAvatar }.ifBlank { null })
     when {
