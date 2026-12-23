@@ -33,6 +33,7 @@ import com.haraan.app.data.PlayerForm
 import com.haraan.app.data.PlayerRepository
 import com.haraan.app.data.SquadMember
 import com.haraan.app.ui.matches.MatchUiState
+import com.haraan.app.ui.membership.memberTierOf
 import com.haraan.app.ui.pressable
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -144,21 +145,26 @@ private val KeepSwipe = object : NestedScrollConnection {
 @Composable
 private fun PlayerRail(squad: List<SquadMember>, selected: SquadMember, tint: Color, onPick: (SquadMember) -> Unit) {
     val nameSize = with(LocalDensity.current) { 12.5.dp.toSp() }
+    val badges = squad.any { memberTierOf(it.name).isMember }
     Row(
-        Modifier.fillMaxWidth().nestedScroll(KeepSwipe).horizontalScroll(rememberScrollState()),
+        Modifier.fillMaxWidth().nestedScroll(KeepSwipe).horizontalScroll(rememberScrollState())
+            // A member's gold frame is drawn outside the face: room for it inside the scroll.
+            .padding(horizontal = if (badges) 8.dp else 0.dp, vertical = if (badges) 4.dp else 0.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp), // the next face peeks in: there are more
     ) {
         squad.forEach { member ->
             val on = member.id == selected.id
+            // A member's face already wears a frame, so theirs is marked under the name instead of ringed.
+            val framed = memberTierOf(member.name).isMember
             Column(
                 Modifier.width(66.dp).pressable { onPick(member) },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(
-                    Modifier.size(62.dp).border(2.5.dp, if (on) tint else Color.Transparent, CircleShape),
+                    Modifier.size(62.dp).border(2.5.dp, if (on && !framed) tint else Color.Transparent, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) { PlayerDot(member.name, faceOf(member.name, squad), tint, size = 52.dp) }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(if (badges) 11.dp else 6.dp))
                 Text(
                     member.name.trim().split(" ").first(),
                     color = if (on) FormInk else FormNote,
@@ -166,6 +172,10 @@ private fun PlayerRail(squad: List<SquadMember>, selected: SquadMember, tint: Co
                     fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
                     textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
+                if (badges) {
+                    Spacer(Modifier.height(4.dp))
+                    Box(Modifier.width(26.dp).height(2.5.dp).background(if (on && framed) tint else Color.Transparent, CircleShape))
+                }
             }
         }
     }
