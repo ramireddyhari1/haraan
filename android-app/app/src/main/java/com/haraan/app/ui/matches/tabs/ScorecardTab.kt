@@ -225,7 +225,7 @@ private fun ScorecardBatterRow(b: ScorecardBatter, onPlayer: (String) -> Unit) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 b.name + if (atCrease) " *" else "",
-                color = CrexColors.TextPrimary, fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold,
+                color = NameInk, fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
             Text(
@@ -336,7 +336,7 @@ private fun BowlingSection(card: InningsCard, onPlayer: (String) -> Unit) {
                 Modifier.fillMaxWidth().clickable(onClickLabel = "Open match figures") { onPlayer(bw.name) }.padding(start = 10.dp, end = 2.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(bw.name, color = CrexColors.TextPrimary, fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(bw.name, color = NameInk, fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Text(bw.overs, color = CrexColors.TextPrimary, fontSize = numSp(16f), fontWeight = FontWeight.Medium, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(33.dp))
                 Text("${bw.maidens}", color = CrexColors.TextPrimary, fontSize = numSp(16f), fontWeight = FontWeight.Medium, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(33.dp))
                 Text("${bw.runs}", color = CrexColors.TextPrimary, fontSize = numSp(16f), fontWeight = FontWeight.Medium, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(33.dp))
@@ -353,31 +353,28 @@ private fun BowlingSection(card: InningsCard, onPlayer: (String) -> Unit) {
 
 // ─────────────────────────── Fall of wickets ──────────────────────────
 
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+/** The third table of the innings, on the same columns' edge as the other two: who fell, at what score, when. */
 @Composable
 private fun FallOfWicketsSection(card: InningsCard, onPlayer: (String) -> Unit) {
     Column(Modifier.fillMaxWidth()) {
-        Text("FALL OF WICKETS", color = CrexColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp, modifier = Modifier.padding(horizontal = 10.dp))
-        Spacer(Modifier.height(10.dp))
-        FlowRow(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            card.fallOfWickets.forEach { f ->
-                Column(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { onPlayer(f.batter) }
-                        .background(CrexColors.AccentRed.copy(alpha = 0.06f))
-                        .border(1.dp, CrexColors.AccentRed.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text("${f.score}-${f.wicketNo}", color = CrexColors.AccentRed, fontSize = 13.sp, fontWeight = FontWeight.Black,
-                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
-                    Text("${f.batter} · ${f.over}", color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Medium)
-                }
+        Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 2.dp, top = 7.dp, bottom = 7.dp)) {
+            Text("FALL OF WICKETS", color = CrexColors.TextPrimary, fontSize = numSp(13f), fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
+            Text("Score", color = CrexColors.TextPrimary, fontSize = numSp(13f), fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(62.dp))
+            Text("Over", color = CrexColors.TextPrimary, fontSize = numSp(13f), fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(54.dp))
+            Spacer(Modifier.width(RowArrowWidth))
+        }
+        card.fallOfWickets.forEachIndexed { index, f ->
+            Row(
+                Modifier.fillMaxWidth().clickable(onClickLabel = "Open match figures") { onPlayer(f.batter) }.padding(start = 10.dp, end = 2.dp, top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(f.batter, color = NameInk, fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text("${f.score}-${f.wicketNo}", color = CrexColors.TextPrimary, fontSize = numSp(17f), fontWeight = FontWeight.Bold, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(62.dp))
+                Text(f.over, color = CrexColors.TextPrimary, fontSize = numSp(16f), fontWeight = FontWeight.Medium, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(54.dp))
+                RowArrow()
+            }
+            if (index < card.fallOfWickets.lastIndex) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(1.dp).background(CrexColors.Border.copy(0.5f)))
             }
         }
     }
@@ -458,6 +455,9 @@ private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Un
 }
 
 private val RowArrowWidth = 22.dp
+
+/** Names in the tables: a step softer than the figures, which are what the eye is after. */
+private val NameInk = Color(0xFF334155)
 
 /** Says the row opens something: that player's match sheet. */
 @Composable
