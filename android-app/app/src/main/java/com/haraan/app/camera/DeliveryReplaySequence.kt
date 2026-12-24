@@ -204,7 +204,7 @@ internal fun DeliveryReplaySequence(
                         .padding(horizontal = 11.dp, vertical = 7.dp),
                 ) {
                     Text("Speed", color = Color.White.copy(alpha = 0.72f), fontSize = 10.sp)
-                    Text("%.0f km/h".format(speedKmh), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text(com.haraan.app.vision.QuadSpeed.about(speedKmh) + " km/h", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

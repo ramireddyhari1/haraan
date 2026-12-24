@@ -551,7 +551,7 @@ data class FlightMetrics(
             }
             return when (fit) {
                 is QuadSpeed.FitResult.Ok -> if (fit.flight.shownKmh == null) {
-                    MetricValue.Unavailable("the fit read faster than a ${fit.flight.ball.label.lowercase()} ball can be bowled")
+                    MetricValue.Unavailable(fit.flight.whyNoSpeed)
                 } else MetricValue.Estimated(
                     fit.flight.shownKmh!!,
                     "km/h",

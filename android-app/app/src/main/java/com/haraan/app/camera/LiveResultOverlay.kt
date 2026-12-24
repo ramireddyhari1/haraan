@@ -137,7 +137,7 @@ internal fun LiveResultOverlay(
                 if (speedKmh != null) {
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
-                            "%.0f".format(speedKmh * counted.value),
+                            com.haraan.app.vision.QuadSpeed.about(speedKmh * counted.value),
                             color = Color.White,
                             fontSize = 22.sp,
                             fontWeight = FontWeight.Bold,

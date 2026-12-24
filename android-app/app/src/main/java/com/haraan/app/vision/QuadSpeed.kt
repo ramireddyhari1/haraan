@@ -198,6 +198,12 @@ class PitchCamera private constructor(
  */
 object QuadSpeed {
 
+    /**
+     * A camera speed as every readout prints it: "~65". Behind the bowler it is an estimate,
+     * not yet checked against a speed gun, and the mark says so.
+     */
+    fun about(kmh: Double): String = "~%.0f".format(kmh)
+
     private const val G = 9.81
 
     /** Fewer sightings in the air than this and three unknowns are not pinned down. */
@@ -231,6 +237,9 @@ object QuadSpeed {
 
     /** [MAX_BOUNCE_ALONG_M] for the pitch being filmed: a short net's bouncer pitches nearer too. */
     internal fun maxBounceAlongM(): Double = MAX_BOUNCE_ALONG_M * PitchGround.pitchLengthM / PitchGeometry.STUMPS_TO_STUMPS_M
+
+    /** The pitch is 1.52 m either side of middle; past this it is not a delivery, wide or not. */
+    const val MAX_BOUNCE_ACROSS_M = 2.5
 
     /** A best fit this close to [MAX_BOUNCE_ALONG_M] was pushed there by the limit. */
     const val EDGE_MARGIN_M = 0.6
@@ -360,7 +369,13 @@ object QuadSpeed {
             val coarse = bestTb
             scan(coarse - TB_SCAN_STEP_MS, coarse + TB_SCAN_STEP_MS, TB_STEP_MS)
         }
-        val straight = best ?: return FitResult.Refused("the sightings around the bounce are too few or too close together to fit")
+        // At plain gravity nothing fits, but a ball that floated or dipped may: a whole delivery
+        // gets that try, a scrap does not (it would find a flight for anything).
+        val floated = if (best == null && ball != null && run.size >= FALLING_MIN_POINTS) {
+            weigh(run, camera, from, to, from, reachedStumpsMs, ball, ranges)
+        } else null
+        floated?.let { bestTb = it.tb }
+        val straight = best ?: floated?.v ?: return FitResult.Refused("the sightings around the bounce are too few or too close together to fit")
         if (run.size < FALLING_MIN_POINTS && behindSeen) {
             val near0 = run.filter { abs(it.timestampMs - bestTb) <= MAX_LOOKBACK_MS }
             val bestSolved = fitDragged(near0, camera, bestTb, reachedStumpsMs, Bends.NONE, dragK, ranges)
@@ -368,8 +383,11 @@ object QuadSpeed {
                 return FitResult.Refused("the fit put the ball behind the bowler's stumps when first seen")
             }
         }
+        val weighed = floated ?: ball?.let { weigh(run, camera, from, to, bestTb, reachedStumpsMs, it, ranges) }
+        weighed?.let { bestTb = it.tb }
+        val fall = weighed?.fall ?: 1.0
         val near = run.filter { abs(it.timestampMs - bestTb) <= MAX_LOOKBACK_MS }
-        val bent = bend(near, camera, bestTb, reachedStumpsMs, straight, dragK, ranges)
+        val bent = bend(near, camera, bestTb, reachedStumpsMs, weighed?.v ?: straight, dragK, ranges, fall)
         val v = bent.v
         val swingAccel = bent.swingAccel
 
@@ -399,14 +417,18 @@ object QuadSpeed {
         if (v[1] < MIN_BOUNCE_ALONG_M) {
             return FitResult.Refused("the fit pitched the ball %.1f m behind the stumps — the camera model is wrong".format(-v[1]))
         }
+        // Nor does one land metres to the side of the pitch: on net09 five and seven stray points
+        // fitted as 134 and 150 km/h "balls" pitching 3.9 and 3.4 m across.
+        if (abs(v[0]) > MAX_BOUNCE_ACROSS_M) {
+            return FitResult.Refused("the fit pitched the ball %.1f m to the side, off the pitch".format(abs(v[0])))
+        }
         // At the very edge of where a delivery can pitch, the search found nothing in range
         // and stopped against the limit: that is not a fit (a fielder walking, a follow-through).
         if (v[1] > maxBounceAlongM() - EDGE_MARGIN_M) {
             return FitResult.Refused("the fit pitched the ball %.1f m up, nearer the bowler than any delivery".format(v[1]))
         }
         val hasAfter = v.size == 8 && v[6] < 0
-        return FitResult.Ok(
-            Flight3d(
+        val flight = Flight3d(
                 bounceX = v[0],
                 bounceY = v[1],
                 bounceMs = bestTb,
@@ -423,9 +445,109 @@ object QuadSpeed {
                 turnFitted = hasAfter && bent.turned,
                 ball = ball ?: BallDrag.LEATHER,
                 dragK = dragK,
-            ),
-        )
+                fall = fall,
+                speedDoubt = weighed?.doubt,
+            )
+        return FitResult.Ok(flight)
     }
+
+    /*
+     * WHAT THE BALL FELL AT, AND HOW SURE THE SPEED IS.
+     *
+     * Gravity was the ruler that turned the picture into metres, and it was trusted exactly.
+     * But backspin holds a light ball up and topspin pulls it down: a tennis ball falling 10%
+     * slower than gravity read 10-17% too fast, one floating 30% read 35-50% too fast. So how
+     * fast it fell is weighed too, expected at gravity give or take [fallSigma]. Where the
+     * picture has a second ruler (the bounce seen, the arrival at the stumps, the ball's width)
+     * the fall comes out of the sightings; where it has none, the speeds the picture allows
+     * spread apart, and that spread is the doubt.
+     *
+     * Every bounce moment and fall is weighed by how well its flight goes through the
+     * sightings. The speed is the weighed middle, not the single best: behind the bowler the
+     * best one wins by a hair. The flight kept is the likeliest one at about that speed, so
+     * the path, the length and the speed are all from one flight.
+     *
+     * The doubt is about THIS ball's geometry. It is not an accuracy proven on a speed gun.
+     */
+    private class Weighed(val fall: Double, val tb: Double, val v: DoubleArray, val doubt: Double)
+
+    private fun weigh(
+        run: List<BallSighting>,
+        camera: PitchCamera,
+        from: Double,
+        to: Double,
+        bestTb: Double,
+        reachedStumpsMs: Double?,
+        ball: BallDrag,
+        ranges: Map<Long, Ranged>,
+    ): Weighed? {
+        class Answer(val fall: Double, val tb: Double, val v: DoubleArray, val miss: Double, val kmh: Double, val noise: Double)
+
+        val dragK = ball.perMetre
+        val sigma = fallSigma(ball)
+        val step = ((to - from) / WEIGH_STEPS).coerceAtLeast(TB_STEP_MS)
+        val moments = generateSequence(from) { it + step }.takeWhile { it <= to }.toList() + bestTb
+        val answers = ArrayList<Answer>()
+        for (tb in moments) {
+            val near = run.filter { abs(it.timestampMs - tb) <= MAX_LOOKBACK_MS }
+            for (n in -WEIGH_FALLS..WEIGH_FALLS) {
+                val fall = 1.0 + n * WEIGH_REACH * sigma / WEIGH_FALLS
+                val fit = fitDragged(near, camera, tb, reachedStumpsMs, Bends.NONE, dragK, ranges, fall) ?: continue
+                val v = fit.v
+                if (!physical(v) || v[3] >= 0 || !inFrontOfTheBowler(fit, near.first().timestampMs - tb, dragK)) continue
+                val kmh = releaseKmh(
+                    Flight3d(
+                        v[0], v[1], tb, v[2], v[3], v[4], null, null, null,
+                        near.first().timestampMs.toDouble(), near.last().timestampMs.toDouble(), camera.heightM,
+                        ball = ball, dragK = dragK, fall = fall,
+                    ),
+                )
+                if (!kmh.isFinite() || kmh < MIN_KMH || kmh > MAX_KMH) continue
+                val spare = (2 * near.size + fit.extraRows - fit.unknowns).coerceAtLeast(1)
+                answers += Answer(fall, tb, v, fit.rss, kmh, (fit.rss + NOISE_SAY * RAY_NOISE_M * RAY_NOISE_M) / (spare + NOISE_SAY))
+            }
+        }
+        if (answers.isEmpty()) return null
+        /*
+         * The miss a sighting has, from the flight that misses least AND from what tracked balls
+         * miss by anyway ([RAY_NOISE_M]). Five to seven points can be threaded almost exactly by
+         * many flights, so on their own they claim a precision they do not have: a net scrap of
+         * seven read 150 km/h "±4%". The usual miss counts as [NOISE_SAY] more sightings' worth.
+         */
+        val noise = answers.minOf { it.noise }
+        fun cost(a: Answer): Double = a.miss / noise + ((a.fall - 1.0) / sigma).let { it * it }
+        val least = answers.minOf { cost(it) }
+        val weights = answers.map { exp(-(cost(it) - least) / 2) }
+        val total = weights.sum()
+        val middle = answers.indices.sumOf { weights[it] * answers[it].kmh } / total
+        val spread = sqrt(answers.indices.sumOf { weights[it] * (answers[it].kmh - middle).let { d -> d * d } } / total)
+        val kept = answers.filter { abs(it.kmh - middle) <= KEEP_WITHIN * middle }.minByOrNull { cost(it) }
+            ?: answers.minByOrNull { abs(it.kmh - middle) }!!
+        val share = spread / middle
+        return Weighed(kept.fall, kept.tb, kept.v, sqrt(share * share + DOUBT_FLOOR * DOUBT_FLOOR))
+    }
+
+    /** How far off plain gravity a ball falls, as a share: spin moves a light one most. */
+    private fun fallSigma(ball: BallDrag): Double = when (ball) {
+        BallDrag.TENNIS -> 0.15
+        BallDrag.TAPE, BallDrag.RUBBER -> 0.10
+        BallDrag.LEATHER, BallDrag.SYNTHETIC -> 0.08
+    }
+
+    private const val WEIGH_STEPS = 40
+    private const val WEIGH_FALLS = 4
+    /** How many [fallSigma] either side of gravity are tried. */
+    private const val WEIGH_REACH = 2.5
+    private const val KEEP_WITHIN = 0.02
+    /** What no refit can see: the lens, the stumps' measured width. */
+    private const val DOUBT_FLOOR = 0.04
+
+    /*
+     * Past this share of doubt a speed is not shown at all. Only the hopeless ones: on simulated
+     * balls 0.15 hid mostly good speeds (6% out on average), because a doubt says how far out a
+     * speed could be, not that it is.
+     */
+    internal const val MAX_SPEED_DOUBT = 0.20
 
     /*
      * SWING AND TURN, ONLY WHEN THE SIGHTINGS DEMAND THEM.
@@ -446,8 +568,8 @@ object QuadSpeed {
      */
     private class Bent(val v: DoubleArray, val swingAccel: Double, val turned: Boolean)
 
-    private fun bend(points: List<BallSighting>, camera: PitchCamera, tb: Double, reachedStumpsMs: Double?, straight: DoubleArray, dragK: Double, ranges: Map<Long, Ranged>): Bent {
-        val base = fitDragged(points, camera, tb, reachedStumpsMs, Bends.NONE, dragK, ranges) ?: return Bent(straight, 0.0, false)
+    private fun bend(points: List<BallSighting>, camera: PitchCamera, tb: Double, reachedStumpsMs: Double?, straight: DoubleArray, dragK: Double, ranges: Map<Long, Ranged>, fall: Double): Bent {
+        val base = fitDragged(points, camera, tb, reachedStumpsMs, Bends.NONE, dragK, ranges, fall) ?: return Bent(straight, 0.0, false)
         val beforeSeen = points.filter { it.timestampMs <= tb }
         val afterSeen = points.filter { it.timestampMs > tb }
         val canTurn = afterSeen.size >= TURN_MIN_AFTER &&
@@ -462,7 +584,7 @@ object QuadSpeed {
          * is judged as a pair, and a single is kept only if it still holds up on its own.
          */
         fun candidate(bends: Bends, over: Solved): Solved? {
-            val fit = fitDragged(points, camera, tb, reachedStumpsMs, bends, dragK, ranges) ?: return null
+            val fit = fitDragged(points, camera, tb, reachedStumpsMs, bends, dragK, ranges, fall) ?: return null
             if (!physical(fit.v) || fit.v[3] >= 0) return null
             if (!significant(over, fit, points.size)) return null
             if (bends.turn && !turnWorthKeeping(fit.v, afterSeen, tb)) return null
@@ -521,11 +643,11 @@ object QuadSpeed {
     private const val MIN_TURN_SPAN_MS = 50.0
 
     /*
-     * F > 10 on one extra number is far past the 1% point for any sample this size (~7): a
+     * F > 14 on one extra number is far past the 1% point for any sample this size (~7): a
      * straight ball with a pixel of noise practically never gets a bend. Tuned on the
      * simulated noise in QuadSpeedTest; the real clips on the scoreboard must stay straight.
      */
-    private const val F_MIN = 10.0
+    private const val F_MIN = 14.0
 
     /** Under this a "bend" is not worth drawing; over the max it is not a cricket ball. */
     internal const val MIN_SWING_M = 0.05
@@ -559,7 +681,7 @@ object QuadSpeed {
                 "release speed, from the pitch corners (camera %.1f m up) and the ball's drag"
                     .format(result.flight.cameraHeightM),
             )
-        } ?: MetricValue.Unavailable("the fit read faster than a ${result.flight.ball.label.lowercase()} ball can be bowled")
+        } ?: MetricValue.Unavailable(result.flight.whyNoSpeed)
     }
 
     /** Search either side of the bounce finder's moment, and in what steps. */
@@ -660,6 +782,8 @@ object QuadSpeed {
         val extraRows: Int,
         /** Each width row's miss, as a share of the distance it gave (+ = fitted farther). */
         val sizeMisses: Map<Long, Double> = emptyMap(),
+        /** How far from the lens it put each sighting, metres. */
+        val away: DoubleArray? = null,
     ) {
         val error: Double get() = rss / rows
     }
@@ -684,14 +808,15 @@ object QuadSpeed {
         bends: Bends,
         dragK: Double,
         ranges: Map<Long, Ranged> = emptyMap(),
+        /** Gravity's pull as a share of the real one: see [weigh]. */
+        fall: Double = 1.0,
     ): Solved? {
         fun once(used: Map<Long, Ranged>): Solved? {
-            var fit = fitFlight(points, camera, tb, reachedStumpsMs, bends, 0.0, used) ?: return null
-            if (dragK <= 0.0) return fit
+            var fit = fitFlight(points, camera, tb, reachedStumpsMs, bends, 0.0, used, fall) ?: return null
             repeat(DRAG_ROUNDS) {
                 val pace = hypot(fit.v[2], fit.v[3])
                 if (!pace.isFinite() || pace <= 0.0) return fit
-                fit = fitFlight(points, camera, tb, reachedStumpsMs, bends, dragK * pace, used) ?: return null
+                fit = fitFlight(points, camera, tb, reachedStumpsMs, bends, dragK * pace, used, fall, fit.away) ?: return null
             }
             return fit
         }
@@ -758,7 +883,15 @@ object QuadSpeed {
 
     private const val SIZE_MIN_KEPT = 2
 
-    private const val DRAG_ROUNDS = 4
+    private const val DRAG_ROUNDS = 5
+
+    /** The distance a row's miss is quoted at: metres off the ray, as if [AWAY_M] from the lens. */
+    private const val AWAY_M = 10.0
+    private const val AWAY_MIN_M = 1.0
+    private const val AWAY_MAX_M = 40.0
+    /** A tracked ball's usual miss at [AWAY_M]: a pixel at 720 wide (the 4K clips' median is 1.6). */
+    private const val RAY_NOISE_M = 0.0065
+    private const val NOISE_SAY = 10.0
 
     private fun fitFlight(
         points: List<BallSighting>,
@@ -768,6 +901,16 @@ object QuadSpeed {
         bends: Bends,
         kappa: Double,
         ranges: Map<Long, Ranged> = emptyMap(),
+        fall: Double = 1.0,
+        /*
+         * HOW FAR FROM THE LENS EACH SIGHTING WAS, from the round before. A sighting is wrong by
+         * an ANGLE (a pixel), but the rows below are metres off its ray, and a pixel is ten
+         * times the metres at the far stumps that it is by the lens. Left in metres, a flight
+         * nearer the lens misses by less whatever the ball did, so noise pulled every ball
+         * nearer and slower: 8-14% slow in simulation, and the 4K clips 5-16% slow, worse with
+         * fewer frames. Each row is divided by its distance, so the miss is the angle.
+         */
+        away: DoubleArray? = null,
     ): Solved? {
         val kappaOut = kappa * PACE_KEPT_OFF_PITCH
         val before = points.count { it.timestampMs <= tb }
@@ -796,15 +939,17 @@ object QuadSpeed {
         // Width rows, kept apart to report how far each is out once solved.
         val sizeRows = ArrayList<Triple<Long, DoubleArray, Double>>()
         val sizeWeights = ArrayList<Double>()
-        for (sighting in points) {
+        val offsets = arrayOfNulls<Pair<DoubleArray, Array<DoubleArray>>>(points.size)
+        for ((index, sighting) in points.withIndex()) {
             val s = (sighting.timestampMs - tb) / 1000.0
             if (s > 0 && !hasAfter) continue
+            val level = away?.get(index)?.let { AWAY_M / it } ?: 1.0
             val d = camera.ray(sighting.x.toDouble(), sighting.y.toDouble())
             // With drag the ball's own clock runs slower than the steady one: see [Drag].
             val k = if (s <= 0) kappa else kappaOut
             val t = Drag.tau(s, k)
             // P - C = a + J u, J is 3 x n.
-            val a = doubleArrayOf(-c[0], -c[1], up * (-G * Drag.fall(s, k)) - c[2])
+            val a = doubleArrayOf(-c[0], -c[1], up * (-G * fall * Drag.fall(s, k)) - c[2])
             val j = Array(3) { DoubleArray(n) }
             j[0][0] = 1.0
             j[1][1] = 1.0
@@ -815,6 +960,7 @@ object QuadSpeed {
                 if (turnCol >= 0) j[0][turnCol] = t else j[0][2] = PACE_KEPT_OFF_PITCH * t
                 j[1][3] = PACE_KEPT_OFF_PITCH * t; j[2][5] = up * t
             }
+            offsets[index] = a to j
             // cross(a + J u, d) = 0  →  ([d]x J) u = cross(a, d)
             val rhs = PitchCamera.cross(a, d)
             val skew = arrayOf(
@@ -823,10 +969,11 @@ object QuadSpeed {
                 doubleArrayOf(-d[1], d[0], 0.0),
             )
             for (row in 0 until 3) {
-                val coeff = DoubleArray(n) { k -> skew[row][0] * j[0][k] + skew[row][1] * j[1][k] + skew[row][2] * j[2][k] }
-                rows.add(coeff to rhs[row])
+                val coeff = DoubleArray(n) { k -> level * (skew[row][0] * j[0][k] + skew[row][1] * j[1][k] + skew[row][2] * j[2][k]) }
+                val right = level * rhs[row]
+                rows.add(coeff to right)
                 for (p in 0 until n) {
-                    atb[p] += coeff[p] * rhs[row]
+                    atb[p] += coeff[p] * right
                     for (q in 0 until n) ata[p][q] += coeff[p] * coeff[q]
                 }
             }
@@ -886,12 +1033,22 @@ object QuadSpeed {
         } else {
             u.copyOf(5)
         }
+        val distances = DoubleArray(points.size) { i ->
+            val (a, j) = offsets[i] ?: return@DoubleArray AWAY_M
+            var sq = 0.0
+            for (axis in 0 until 3) {
+                var p = a[axis]
+                for (k in 0 until n) p += j[axis][k] * u[k]
+                sq += p * p
+            }
+            sqrt(sq).coerceIn(AWAY_MIN_M, AWAY_MAX_M)
+        }
         val misses = sizeRows.associate { (ts, coeff, rhs) ->
             var r = -rhs
             for (k in 0 until n) r += coeff[k] * u[k]
             ts to r
         }
-        return Solved(full, if (swingCol >= 0) u[swingCol] else 0.0, rss, rows.size, n, extraRows, misses)
+        return Solved(full, if (swingCol >= 0) u[swingCol] else 0.0, rss, rows.size, n, extraRows, misses, distances)
     }
 
     /** Gaussian elimination with partial pivoting; null when singular. */
@@ -954,6 +1111,10 @@ data class Flight3d(
      * the air — and the path before it is the slowing one (see [Drag]).
      */
     val dragK: Double = 0.0,
+    /** How fast it fell, as a share of gravity: under 1 a floating ball, over 1 a dipping one. */
+    val fall: Double = 1.0,
+    /** How unsure the speed is, as a share of it (see QuadSpeed.weigh); null = not worked out. */
+    val speedDoubt: Double? = null,
 ) {
     /** How fast drag bites into the leg in and the leg out, per second: k × speed at the bounce. */
     private val kIn: Double get() = dragK * hypot(inVx, inVy)
@@ -997,15 +1158,27 @@ data class Flight3d(
      * ~17%+), so when the release reads impossibly fast the measured average over the ground
      * is shown instead; when even that is beyond the ball, the speed is wrong and none is
      * shown — line and length still stand. Every readout uses this, never [speedKmh].
+     *
+     * Nor is one shown when the picture allows speeds too far apart ([speedUnsure]).
      */
     val shownKmh: Double?
         get() {
+            if (speedUnsure) return null
             val max = ball.maxKmh
             val release = speedKmh
             if (release.isFinite() && release in QuadSpeed.MIN_KMH..max) return release
             val ground = groundKmh
             return if (ground.isFinite() && ground in QuadSpeed.MIN_KMH..max) ground else null
         }
+
+    /** What to tell the user when [shownKmh] is null. */
+    val whyNoSpeed: String
+        get() = if (speedUnsure) "needs more of the flight in view to be sure of the speed"
+        else "the fit read faster than a ${ball.label.lowercase()} ball can be bowled"
+
+    /** The sightings fit speeds more than [QuadSpeed.MAX_SPEED_DOUBT] apart: no one number is honest. */
+    val speedUnsure: Boolean get() = (speedDoubt ?: 0.0) > QuadSpeed.MAX_SPEED_DOUBT
+
     /** Whether the leg after the bounce was SEEN and fitted (else it is projected). */
     val hasOutLeg: Boolean get() = outVx != null && outVy != null && outVzUp != null
 
@@ -1026,10 +1199,10 @@ data class Flight3d(
         val s = (ms - bounceMs) / 1000.0
         return if (s <= 0) {
             val t = Drag.tau(s, kIn)
-            Point3(bounceX + inVx * t + inAx * s * s / 2, bounceY + inVy * t, (-inVzDown * t - G * Drag.fall(s, kIn)).coerceAtLeast(0.0))
+            Point3(bounceX + inVx * t + inAx * s * s / 2, bounceY + inVy * t, (-inVzDown * t - G * fall * Drag.fall(s, kIn)).coerceAtLeast(0.0))
         } else {
             val t = Drag.tau(s, kOut)
-            Point3(bounceX + legVx * t, bounceY + legVy * t, (legVzUp * t - G * Drag.fall(s, kOut)).coerceAtLeast(0.0))
+            Point3(bounceX + legVx * t, bounceY + legVy * t, (legVzUp * t - G * fall * Drag.fall(s, kOut)).coerceAtLeast(0.0))
         }
     }
 

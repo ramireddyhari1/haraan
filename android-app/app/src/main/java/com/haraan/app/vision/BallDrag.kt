@@ -97,7 +97,7 @@ internal fun releaseKmh(f: Flight3d): Double {
         val kappa = f.dragK * v
         val horizontal = v * Drag.paceShare(s, kappa)
         // Up-positive vertical speed at the bounce is −inVzDown; see [Drag.fall]'s derivation.
-        val vz = (-f.inVzDown - Flight3d.G * (s + kappa * s * s / 2)) * Drag.paceShare(s, kappa)
+        val vz = (-f.inVzDown - Flight3d.G * f.fall * (s + kappa * s * s / 2)) * Drag.paceShare(s, kappa)
         val withVertical = if (abs(vz) < 0.5 * horizontal) sqrt(horizontal * horizontal + vz * vz) else horizontal
         return withVertical * 3.6
     }
@@ -116,7 +116,7 @@ internal fun releaseKmh(f: Flight3d): Double {
     // Down at the bounce is [inVzDown]; gravity added that much over the flight, so less of it
     // (or some upward speed, for a bouncer's high release) was there at the hand.
     val flightS = (releaseY - f.bounceY) / ground
-    val vz = f.inVzDown - Flight3d.G * flightS
+    val vz = f.inVzDown - Flight3d.G * f.fall * flightS
     val withVertical = if (abs(vz) < 0.5 * horizontal) sqrt(horizontal * horizontal + vz * vz) else horizontal
     return withVertical * 3.6
 }

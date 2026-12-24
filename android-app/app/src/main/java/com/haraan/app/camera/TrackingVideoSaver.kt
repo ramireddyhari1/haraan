@@ -335,7 +335,7 @@ internal class TrackingVideoSaver private constructor(private val context: Conte
             var y = top + 20f
             if (speedKmh != null) {
                 bold.textSize = 52f
-                val n = "%.0f".format(speedKmh)
+                val n = com.haraan.app.vision.QuadSpeed.about(speedKmh)
                 c.drawText(n, left + 24f, y + 50f, bold)
                 plain.textSize = 22f
                 plain.alpha = 190

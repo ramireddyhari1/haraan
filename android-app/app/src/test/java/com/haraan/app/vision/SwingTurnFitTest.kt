@@ -137,11 +137,12 @@ class SwingTurnFitTest {
 
     @Test
     fun `heavy noise on a straight ball is not read as a bend`() {
-        for (seed in 1 until 12) {
+        // A rate, not eleven lucky seeds: an F-test lets a rare one through at three pixels.
+        val invented = (1..100).filter { seed ->
             val f = fit(delivery(75.0, 4.0, noise = noise(3.0, seed)))
-            assertEquals("swing invented, seed $seed", 0.0, f.inAx, 0.0)
-            assertFalse("turn invented, seed $seed (${f.turnDeg}°)", f.turnFitted)
+            f.inAx != 0.0 || f.turnFitted
         }
+        assertTrue("bends invented on seeds $invented", invented.size <= 2)
     }
 
     @Test

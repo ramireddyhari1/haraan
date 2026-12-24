@@ -509,6 +509,8 @@ class TrackingScoreboardTest {
     private fun bendOf(f: Flight3d): String {
         val parts = listOfNotNull(
             f.inAx.takeIf { it != 0.0 }?.let { "swing %+.2f m".format(f.swingM) },
+            // How unsure the speed is; past QuadSpeed.MAX_SPEED_DOUBT it is not shown.
+            f.speedDoubt?.let { "speed ±%.0f%%%s".format(it * 100, if (f.speedUnsure) " HIDDEN" else "") },
             f.turnDeg.takeIf { f.turnFitted }?.let { "turn %+.1f°".format(it) },
         )
         return if (parts.isEmpty()) "–" else parts.joinToString(", ")

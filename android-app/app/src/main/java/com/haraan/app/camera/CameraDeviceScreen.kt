@@ -4592,6 +4592,8 @@ private data class MetricCardData(
     val decimals: Int,
     val unit: String,
     val note: String,
+    /** "~" on a speed fitted from behind the bowler: an estimate, and it says so. */
+    val prefix: String = "",
 )
 
 private fun metricCards(
@@ -4624,6 +4626,7 @@ private fun metricCards(
             note = reason(speed, "After the next ball")
                 ?: (speed as? com.haraan.app.vision.MetricValue.Estimated)?.let { "Estimated: ${it.basis}" }
                 ?: "Over the ground, scaled by the stumps",
+            prefix = if (metrics?.flight3d?.shownKmh != null || speed is com.haraan.app.vision.MetricValue.Estimated) "~" else "",
         ),
         MetricCardData(
             label = "Spin",
@@ -4966,7 +4969,7 @@ private fun MetricRow(
                 Text("—", color = Color.White.copy(alpha = 0.3f), fontSize = 17.sp, fontFamily = ArchivoDisplay)
             } else {
                 Text(
-                    "%.${card.decimals}f".format(shown.value),
+                    card.prefix + "%.${card.decimals}f".format(shown.value),
                     color = Color.White,
                     fontSize = 18.sp,
                     fontFamily = ArchivoDisplay,

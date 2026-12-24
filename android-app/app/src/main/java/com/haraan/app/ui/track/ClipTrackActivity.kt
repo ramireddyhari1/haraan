@@ -423,7 +423,7 @@ private fun DeliveryRow(n: Int, d: ClipDelivery, ball: com.haraan.app.vision.Bal
             Row(verticalAlignment = Alignment.Bottom) {
                 // Rolls when the ball is changed: the same flight, bowled at a different speed.
                 com.haraan.app.ui.matches.RollingFigure(
-                    d.speedFor(ball)?.let { "%.0f".format(it) } ?: "—",
+                    d.speedFor(ball)?.let { com.haraan.app.vision.QuadSpeed.about(it) } ?: "—",
                     Ink,
                     30,
                     display = false,
