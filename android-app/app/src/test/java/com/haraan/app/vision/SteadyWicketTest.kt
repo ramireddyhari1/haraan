@@ -108,4 +108,24 @@ class SteadyWicketTest {
         val wide = lock().copy(anchor = WicketAnchor(Point2(0.58, 0.50), Point2(0.62, 0.50)))
         assert(!search.agrees(wide, near, aspect))
     }
+
+    /** net02 at 120 fps: one shaky look as the ball arrived, and nothing was measured from the stumps. */
+    @Test
+    fun oneShakyLookDoesNotMakeThemUnfitToMeasureFrom() {
+        val s = SteadyWicket()
+        repeat(30) { s.add(lock().copy(heldFrames = 20 + it), it * 100L, near) }
+        s.add(lock().copy(heldFrames = 50, jitter = 0.05f), 3_000L, near)
+        org.junit.Assert.assertTrue(s.value()!!.isMeasurable)
+    }
+
+    @Test
+    fun stumpsThatKeepMovingAboutAreNotMeasuredFrom() {
+        val s = SteadyWicket()
+        repeat(30) {
+            val x = 0.60 + 0.012 * ((it % 3) - 1)
+            val l = lock().copy(anchor = WicketAnchor(Point2(x - 0.0068, 0.50), Point2(x + 0.0068, 0.50)), heldFrames = 20 + it, jitter = 0f)
+            s.add(l, it * 100L, near)
+        }
+        org.junit.Assert.assertFalse(s.value()!!.isMeasurable)
+    }
 }

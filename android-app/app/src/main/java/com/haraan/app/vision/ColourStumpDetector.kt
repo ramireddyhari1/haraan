@@ -66,6 +66,7 @@ class ColourStumpDetector(
                     packed, width / 2, height / 2, width / 2, rotationDegrees, creases,
                     lookForStones = false, focus = focus, allowSearch = allowSearch,
                 ).filterIsInstance<WicketSighting.Stumps>()
+                    .filter { resolved(it.set.spanX, if (rotationDegrees % 180 == 0) width / 2 else height / 2) }
             }
         } else {
             emptyList()
@@ -111,6 +112,19 @@ class ColourStumpDetector(
     companion object {
         /** A brightness sighting this good needs no second opinion from colour. */
         const val STRONG_SCORE = 0.75f
+
+        /**
+         * TOO FEW PIXELS TO MEASURE. A set of stumps a pitch away is five pixels wide in the
+         * half-size colour picture, and the comb cannot go below four ([StumpProfile]'s floor):
+         * on the net clips it settled on the floor, 0.0111 of the picture against a true 0.0139,
+         * scored better than brightness, and drew the held width down to it within half a second.
+         * The far wicket then stood a quarter too far off. A reading within a tenth of the floor is the floor.
+         */
+        const val MIN_COLOUR_HALF_SPAN_PX = 2.2f
+
+        /** Whether a set [spanFw] of the picture wide is wide enough in a picture [widthPx] wide. */
+        internal fun resolved(spanFw: Float, widthPx: Int): Boolean =
+            abs(spanFw) * widthPx / 2f >= MIN_COLOUR_HALF_SPAN_PX
 
         /**
          * One sighting per place, best first. Where both channels found the same wicket,

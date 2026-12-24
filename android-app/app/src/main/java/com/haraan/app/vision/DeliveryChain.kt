@@ -88,6 +88,9 @@ class DeliveryChain(
      */
     fun rearm() = ballStep.reset()
 
+    /** The last ball done with and the camera still running, as Auto does between two balls. */
+    fun nextBall() = ballStep.nextBall()
+
     /** Debug trace: the stumps lock in a line — where, what kind, and why. */
     internal fun stumpsLine(): String {
         val d = wickets.diagnostics()
@@ -116,6 +119,16 @@ class DeliveryChain(
         if (!OpenCvBallTracker.nightHandling) return
         val cw = ClipFrames.SENSOR_W / 2
         flicker.process(y, ClipFrames.SENSOR_W, ClipFrames.SENSOR_H, ClipFrames.SENSOR_W, u, cw, ClipFrames.SENSOR_H / 2, cw, 1)
+    }
+
+    /** Bench hook: both sets of stumps put where a hand would in Setup, as the live screen's Done does. */
+    internal fun placeStumps(anchor: WicketAnchor, near: BowlersEnd?) {
+        bowlersEnd = near
+        wickets.placeManually(anchor, aspect)
+        lock = wickets.lock()
+        steadyLock.clear()
+        steadyLock.add(lock, 0L)
+        ballStep.stumpsPlaced()
     }
 
     /** Whether the stumps are held well enough to build the corridor the ball is searched in. */
@@ -252,7 +265,7 @@ class DeliveryChain(
                 (ballStep.lastPick?.let { "wf=seeds ${it.seeds} paths ${it.paths} replaced=${it.replaced} " } ?: "") +
                 "tail=" + (if (System.getenv("BENCH_TRACK") != null) track else track.takeLast(8)).joinToString(";") { "%d,%.3f,%.3f,%d,%s".format(it.timestampMs, it.x, it.y, it.areaPx, it.diameterFw?.let { d -> "%.4f".format(d) } ?: "-") },
         )
-        val path = if (f != null && ground != null) ArPath.fromFlight(f, ground)?.takeIf { !it.isEmpty } else null
+        val path = if (f != null && ground != null) ArPath.fromFlight(f, ground, ArPath.leadOf(f, track, ballStep.seenAround, aspect))?.takeIf { !it.isEmpty } else null
         return CalledDelivery(calledMs, track, lock, f, path)
     }
 

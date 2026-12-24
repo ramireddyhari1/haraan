@@ -78,4 +78,11 @@ class StumpsArrivalTest {
         val run = listOf(s(1909, 0.589, 0.486), s(1917, 0.589, 0.488), s(1925, 0.589, 0.490), s(1934, 0.590, 0.491))
         assertEquals(1934.0, FlightMetrics.reachedStumps(run, lock, aspect)!!, 0.01)
     }
+
+    /** net08: lowest just under the stumps' foot, 1.1 spans to the side, then hit back up by the bat. */
+    @Test
+    fun aBallLowerThanTheStumpsFootIsStillInFrontOfThem() {
+        val run = listOf(s(1880, 0.5895, 0.489), s(1897, 0.590, 0.493), s(1914, 0.5905, 0.495), s(1934, 0.591, 0.4976))
+        assertNull(FlightMetrics.reachedStumps(run, lock, aspect))
+    }
 }

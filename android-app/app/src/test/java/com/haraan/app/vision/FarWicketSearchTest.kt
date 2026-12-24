@@ -68,4 +68,23 @@ class FarWicketSearchTest {
         // 1.4 fw lens: the near set 3.1 m away, the far one 23.2 m, so about 0.134 as wide.
         assertEquals(0.0117, span, 0.0005)
     }
+
+    /** A clip cut just before the ball shows the stumps for a moment only: found in a few looks, not a whole sweep. */
+    @Test
+    fun theUsualPlaceIsLookedAtFirst() {
+        for ((name, near) in listOf(
+            "img6053_f45_luma.gz" to BowlersEnd(Point2(0.425, 0.775), 0.0872),
+            "img6056_f120_luma.gz" to BowlersEnd(Point2(0.422, 0.766), 0.0862),
+        )) {
+            val search = FarWicketSearch()
+            val y = luma(name)
+            val calls = (1..SWEEP_CALLS).first { search.next(y, w, h, w, 90, near, aspect) != null }
+            org.junit.Assert.assertTrue("$name took $calls looks", calls <= 6)
+        }
+    }
+
+    @Test
+    fun everyPlaceIsStillLookedAtOnce() {
+        assertEquals((0 until 330).toList(), FarWicketSearch().order(30, 11, 0.012, 0.047).sorted())
+    }
 }

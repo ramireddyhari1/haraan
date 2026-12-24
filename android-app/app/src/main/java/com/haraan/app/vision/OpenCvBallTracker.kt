@@ -1589,6 +1589,17 @@ class OpenCvBallTracker(
         backgroundFrames = 0
     }
 
+    /**
+     * The next ball, with the camera still running: the tracks are let go and the picture they were
+     * found against is kept. Thrown away too, it took the better part of a second to build again,
+     * and a ball bowled two seconds after the last was seen for a fifth of its way (2026-12-24).
+     */
+    fun nextBall() {
+        finished = null
+        sightings.clear()
+        resetTrackingState()
+    }
+
     override fun reset() {
         finished = null
         forgetBackground()

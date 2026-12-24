@@ -89,7 +89,7 @@ class FarWicketSearch(
             found = null
         }
         repeat(minOf(cells, total)) {
-            val k = cell++ % total
+            val k = order(rows, cols, rowStep, colStep)[cell++ % total]
             val row = k / cols
             val col = k % cols
             val baseY = near.base.y - MIN_RISE - row * rowStep
@@ -99,6 +99,30 @@ class FarWicketSearch(
                 ?.let { found = it; return it }
         }
         return null
+    }
+
+    private var ordered = IntArray(0)
+    private var orderedFor: List<Number> = emptyList()
+
+    /**
+     * THE LIKELIEST PLACES FIRST. The sweep went row by row from the bottom of the band and took
+     * a second and a half to come round; on the net clips cut just before the ball (net04, net06,
+     * net08) the stumps were in plain view on the first frames and covered by the batter before the
+     * sweep reached them. The same cells, nearest first to where the batter's foot has stood on
+     * every clip so far ([USUAL_RISE], [USUAL_SIDE]); an unusual angle is still reached, as late
+     * as before.
+     */
+    internal fun order(rows: Int, cols: Int, rowStep: Double, colStep: Double): IntArray {
+        val key = listOf(rows, cols, rowStep, colStep)
+        if (key != orderedFor) {
+            orderedFor = key
+            ordered = (0 until rows * cols).sortedBy { k ->
+                val rise = (MIN_RISE + (k / cols) * rowStep - USUAL_RISE) / USUAL_RISE_SPREAD
+                val side = (-LEFT_OF_NEAR + (k % cols + 0.5) * colStep - USUAL_SIDE) / USUAL_SIDE_SPREAD
+                rise * rise + side * side
+            }.toIntArray()
+        }
+        return ordered
     }
 
     private var polarityOf: BowlersEnd? = null
@@ -224,6 +248,12 @@ class FarWicketSearch(
         private const val MAX_RISE = 0.45
         private const val LEFT_OF_NEAR = 0.20
         private const val RIGHT_OF_NEAR = 0.30
+
+        /** The middle of what those clips showed, and how far they strayed: where [order] starts. */
+        private const val USUAL_RISE = 0.27
+        private const val USUAL_RISE_SPREAD = 0.03
+        private const val USUAL_SIDE = 0.10
+        private const val USUAL_SIDE_SPREAD = 0.10
 
         /** Rows half a stump-height apart: the comb still sees most of the stumps between two. */
         private const val ROW_STEP_OF_HEIGHT = 0.5

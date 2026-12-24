@@ -225,6 +225,29 @@ class QuadSpeedTest {
         assertTrue(path.points.any { it.leg == ArLeg.IN } && path.points.any { it.leg == ArLeg.OUT })
     }
 
+    /** A slow ball, first in the fit well after it left the hand: 8 of 32 saved trails began with a hook (2026-12-22). */
+    @Test
+    fun `a slow ball's path begins where it was seen, not in a hook`() {
+        val lens = lens()
+        for (kmh in listOf(40.0, 48.0, 60.0)) {
+            val track = delivery(lens, kmh = kmh, lengthM = 3.0, noise = { i -> 0.0006 * ((i * 7919) % 5 - 2) })
+            val quad = quadFrom(lens)
+            // The tracker took hold late; the detector had the ball all along.
+            val late = track.drop(8)
+            val flight = (QuadSpeed.fit(late, quad, null, aspect.toFloat()) as QuadSpeed.FitResult.Ok).flight
+            val around = track.map { s -> WholeFlightFit.FrameCands(s.timestampMs, listOf(WholeFlightFit.Cand(s.x.toDouble(), s.y.toDouble(), 30))) }
+            val path = ArPath.fromFlight(flight, quad, aspect.toFloat(), ArPath.leadOf(flight, late, around, aspect.toFloat()))!!
+            assertEquals("$kmh: starts with the ball", track.first().timestampMs.toDouble(), path.startMs, 1.0)
+            for (s in track.filter { it.timestampMs < flight.bounceMs }) {
+                val p = path.points.minByOrNull { abs(it.ms - s.timestampMs) }!!
+                assertTrue("$kmh: path is off the ball at ${s.timestampMs}: ${p.x - s.x}, ${p.y - s.y}", abs(p.x - s.x) < 0.012 && abs(p.y - s.y) < 0.02)
+            }
+            // With nothing seen before it, the guessed start keeps to the ball's way.
+            val guessed = ArPath.fromFlight(flight, quad, aspect.toFloat())!!
+            assertTrue(guessed.startMs <= flight.firstSeenMs)
+        }
+    }
+
     // ── Calibrating from the two sets of stumps ──
 
     private fun stumpTaps(lens: Lens, end: CameraEnd, noise: (Int) -> Double = { 0.0 }): StumpCalibration.Taps {

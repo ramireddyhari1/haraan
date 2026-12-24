@@ -401,7 +401,7 @@ object ClipDeliveryAnalyzer {
                     for (called in calledNow) {
                         deliveryOf(called)?.let { d ->
                             d.frames += recentFrames.filter { it.first >= d.startMs - REPLAY_LEAD_MS }
-                            deliveries += d
+                            OneBall.add(deliveries, d) { it.called?.track }
                         }
                     }
                     analysed++
@@ -415,7 +415,7 @@ object ClipDeliveryAnalyzer {
             // A flight still in the air when the clip ends is called as it stands.
             chain.finish()?.let(::deliveryOf)?.let { d ->
                 d.frames += recentFrames.filter { it.first >= d.startMs - REPLAY_LEAD_MS }
-                deliveries += d
+                OneBall.add(deliveries, d) { it.called?.track }
             }
         }
 

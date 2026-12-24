@@ -56,14 +56,37 @@ data class ArPath(
          * The fitted flight, projected back into the picture through [quad]'s camera. Null
          * when the corners do not describe a camera.
          */
-        fun fromFlight(flight: Flight3d, quad: PitchQuad, frameAspect: Float): ArPath? {
+        fun fromFlight(flight: Flight3d, quad: PitchQuad, frameAspect: Float, lead: List<BallSighting> = emptyList()): ArPath? {
             val camera = PitchCamera.from(quad, frameAspect) ?: return null
-            return fromFlight(flight, camera)
+            return fromFlight(flight, camera, lead)
         }
 
+        /**
+         * The ball as seen before the fit's first sighting ([FlightLead]): the track's own earlier
+         * points, and the detector's [around] it.
+         */
+        fun leadOf(flight: Flight3d, track: List<BallSighting>, around: List<WholeFlightFit.FrameCands>, frameAspect: Float): List<BallSighting> {
+            val from = flight.firstSeenMs
+            val (before, seen) = track.partition { it.timestampMs < from }
+            val byMs = around.associateBy { it.ms }.toMutableMap()
+            // What the tracker chose on a frame is offered beside what it was chosen from.
+            for (s in before) {
+                val own = WholeFlightFit.Cand(s.x.toDouble(), s.y.toDouble(), s.areaPx)
+                byMs[s.timestampMs] = WholeFlightFit.FrameCands(s.timestampMs, byMs[s.timestampMs]?.cands.orEmpty() + own)
+            }
+            return FlightLead.before(seen, byMs.values.toList(), frameAspect)
+        }
+
+        /** How far back a guess at the unseen start may bend from the way the ball was going when first seen (cosine). */
+        private const val BACKFILL_MIN_COS = 0.5
+
+        /** The seen start is eased onto the fit over this long, so the two join without a step. */
+        private const val JOIN_MS = 200.0
+
         /** The fitted flight through a camera given directly (the stumps-only model). */
-        fun fromFlight(flight: Flight3d, camera: PitchCamera): ArPath? {
-            val start = flight.releaseMs
+        fun fromFlight(flight: Flight3d, camera: PitchCamera, lead: List<BallSighting> = emptyList()): ArPath? {
+            // Seen from earlier on: from there, and nothing guessed. Else run back to the hand.
+            val start = if (lead.isNotEmpty()) lead.first().timestampMs.toDouble() else guessedStart(flight, camera)
             /*
              * ON TO THE STUMPS, EVEN UNSEEN. Filmed from behind the bowler the ball is often
              * lost before it pitches, and the path used to stop in mid-air at the last
@@ -92,7 +115,7 @@ data class ArPath(
             val points = (0..SAMPLES).mapNotNull { i ->
                 val ms = start + (end - start) * i / SAMPLES
                 val at = pos(ms)
-                val p = camera.project(at) ?: return@mapNotNull null
+                val p = (if (ms < flight.firstSeenMs) onLead(ms, flight, camera, lead) else null) ?: camera.project(at) ?: return@mapNotNull null
                 // How wide a ball-sized tube is here, in frame widths: thick near the lens.
                 val l = camera.project(Point3(at.x - TUBE_HALF_WIDTH_M, at.y, at.z))
                 val r = camera.project(Point3(at.x + TUBE_HALF_WIDTH_M, at.y, at.z))
@@ -150,6 +173,52 @@ data class ArPath(
                 bowlerStumps = bowlerStumps,
             )
         }
+
+        /**
+         * THE UNSEEN START IS NOT DRAWN ROUND A CORNER. Run back too far the fit's arc turns over
+         * and the tube curls into a hook beside the ball. It is run back towards the release only
+         * while it keeps to the way the ball was going when first seen.
+         */
+        private fun guessedStart(flight: Flight3d, camera: PitchCamera): Double {
+            val release = flight.releaseMs
+            val seen = flight.firstSeenMs
+            if (release >= seen) return release
+            fun at(ms: Double) = camera.project(flight.at(ms))
+            val a = at(seen) ?: return release
+            val b = at(seen + BACKFILL_STEP_MS) ?: return release
+            val wayX = b.x - a.x
+            val wayY = (b.y - a.y) / camera.aspect
+            val way = kotlin.math.hypot(wayX, wayY)
+            if (way < 1e-6) return release
+            var start = seen
+            var next = a
+            while (start - BACKFILL_STEP_MS >= release) {
+                val p = at(start - BACKFILL_STEP_MS) ?: break
+                val dx = next.x - p.x
+                val dy = (next.y - p.y) / camera.aspect
+                val step = kotlin.math.hypot(dx, dy)
+                if (step > 1e-6 && (dx * wayX + dy * wayY) / (step * way) < BACKFILL_MIN_COS) return start
+                next = p
+                start -= BACKFILL_STEP_MS
+            }
+            return release
+        }
+
+        private const val BACKFILL_STEP_MS = 10.0
+
+        /** Where the ball was seen at [ms], between the sightings of [lead], eased onto the fit where they meet. */
+        private fun onLead(ms: Double, flight: Flight3d, camera: PitchCamera, lead: List<BallSighting>): Point2? {
+            if (lead.isEmpty()) return null
+            val near = lead.sortedBy { kotlin.math.abs(it.timestampMs - ms) }.take(LEAD_SMOOTH)
+            val ts = DoubleArray(near.size) { (near[it].timestampMs - ms) / 1000.0 }
+            val x = WholeFlightFit.predict(ts, DoubleArray(near.size) { near[it].x.toDouble() }, 0.0)
+            val y = WholeFlightFit.predict(ts, DoubleArray(near.size) { near[it].y.toDouble() }, 0.0)
+            val share = (1.0 - (flight.firstSeenMs - ms) / JOIN_MS).coerceIn(0.0, 1.0)
+            val fit = camera.project(flight.at(ms)) ?: return Point2(x, y)
+            return Point2(x + (fit.x - x) * share, y + (fit.y - y) * share)
+        }
+
+        private const val LEAD_SMOOTH = 5
 
         /**
          * The sightings as seen, split at the bounce the picture shows, with the wicket from

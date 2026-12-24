@@ -510,6 +510,32 @@ class WicketTrackerTest {
         assertEquals(PitchGeometry.STUMP_SET_WIDTH_M / 0.10, lock.metresPerUnitAcross()!!, 1e-3)
     }
 
+    /** Setup's box is dragged onto the stumps, never sized to them (phone run, 2026-12-24). */
+    @Test
+    fun `stumps placed with the setup box take the real stumps' size once seen`() {
+        val tracker = WicketTracker()
+        tracker.lockManually(Point2(0.49, 0.70), Point2(0.51, 0.70), Point2(0.5, 0.65), frameAspect = aspect, sizeFromBox = true)
+        assertTrue(tracker.sizeGuessed)
+        // A look at something else, then the real set: a little lower and a third wider.
+        tracker.feed(stumps(x = 0.56f, baseY = 0.70f, span = 0.023f, height = 0.05f), frames = 6)
+        assertTrue("not from beside the box", tracker.sizeGuessed)
+        val lock = tracker.feed(stumps(x = 0.502f, baseY = 0.705f, span = 0.023f, height = 0.05f), frames = WicketTracker.SIZE_SIGHTINGS, startMs = 500L)!!
+        assertFalse(tracker.sizeGuessed)
+        assertTrue(tracker.takeSizeRead())
+        assertFalse("said once", tracker.takeSizeRead())
+        assertEquals(WicketLockSource.MANUAL, lock.source)
+        assertEquals(0.023f, lock.anchor.span(aspect), 1e-4f)
+        // Read once, held from there.
+        assertEquals(0.023f, tracker.feed(stumps(x = 0.502f, baseY = 0.705f, span = 0.030f), frames = 20, startMs = 1_000L)!!.anchor.span(aspect), 0.0031f)
+    }
+
+    @Test
+    fun `stumps tapped or adjusted by hand keep the size they were given`() {
+        val tracker = WicketTracker()
+        tracker.lockManually(Point2(0.49, 0.70), Point2(0.51, 0.70), Point2(0.5, 0.65), frameAspect = aspect)
+        assertFalse(tracker.sizeGuessed)
+    }
+
     @Test
     fun `taps in either order describe the same wicket`() {
         val forward = WicketTracker().apply {

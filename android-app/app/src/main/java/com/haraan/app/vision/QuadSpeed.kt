@@ -34,7 +34,8 @@ class PitchCamera private constructor(
     val centre: DoubleArray,
     /** +1 when world z points up out of the pitch, -1 when the solve came out mirrored. */
     val up: Double,
-    private val aspect: Double,
+    /** Upright frame width over height. */
+    val aspect: Double,
     /**
      * For a camera given outright ([of]): whether its height was measured or assumed. A
      * camera solved from pitch corners always measured it.

@@ -88,7 +88,7 @@ class SteadyWicket(private val keep: Int = KEEP, private val minHeld: Int = MIN_
             }
         }
         if (lock != null && lock.kind == WicketKind.STUMPS && lock.state == WicketTrackState.CONFIRMED &&
-            lock.heldFrames >= minHeld
+            lock.settled(minHeld)
         ) {
             lastConfirmedMs = nowMs
             latest = lock
@@ -110,7 +110,19 @@ class SteadyWicket(private val keep: Int = KEEP, private val minHeld: Int = MIN_
     fun value(): WicketLock? {
         val l = latest ?: return null
         if (seen.size < MIN_SIGHTINGS) return l
-        return l.copy(anchor = medianOf(seen))
+        val m = medianOf(seen)
+        return l.copy(anchor = m, jitter = spreadAround(m, l.aspect))
+    }
+
+    /**
+     * HOW STEADY THESE ARE, NOT HOW STEADY THE LAST LOOK WAS. The lock's own jitter came along
+     * with [latest]: one shaky look as the bowler ran past made the median of ninety unfit to
+     * measure from, the moment the ball reached the stumps was thrown away, and the fit put the
+     * bounce elsewhere (net02 at 120 fps: 88 km/h, and 106 at 60 and 30).
+     */
+    private fun spreadAround(m: WicketAnchor, aspect: Float): Float {
+        val down = if (aspect > 0f) 1.0 / aspect else 1.0
+        return seen.map { kotlin.math.hypot(it.base.x - m.base.x, (it.base.y - m.base.y) * down) }.sorted()[seen.size / 2].toFloat()
     }
 
     fun clear() {

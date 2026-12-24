@@ -297,6 +297,9 @@ data class WicketFocus(
     val aspect: Float,
 )
 
+/** Held for [frames] looks — or put there by a person, which needs no looks at all. */
+fun WicketLock.settled(frames: Int): Boolean = source == WicketLockSource.MANUAL || heldFrames >= frames
+
 /** Everything the tracker knows about how it is doing, for a screen to print. */
 data class WicketDiagnostics(
     val state: WicketTrackState,
@@ -484,6 +487,22 @@ class WicketTracker {
     /** Detector agreements since the hand placed the wicket; few means no real stumps there. */
     private var manualConfirms = 0
 
+    /**
+     * SETUP'S BOX SAYS WHERE THE STUMPS ARE, NOT HOW BIG THEY ARE. Its drawn stumps have one fixed
+     * size. When the detector missed them on the very frame Done was tapped, that size was held for
+     * good — 24.1 m away instead of 19.7, and every ball of the session read a third too slow
+     * (phone run, 2026-12-24). True until the detector has read the real set there.
+     */
+    @Volatile
+    var sizeGuessed = false
+        private set
+    private val realSize = ArrayList<WicketAnchor>()
+    private var sizeRead = false
+
+    /** True once, when the real stumps' size has just replaced the box's: hold them from here. */
+    @Synchronized
+    fun takeSizeRead(): Boolean = sizeRead.also { sizeRead = false }
+
     /** Residuals of observed-minus-predicted, newest last, for the jitter figure. */
     private val residuals = ArrayDeque<Float>()
 
@@ -613,6 +632,31 @@ class WicketTracker {
         }
     }
 
+    /** A sighting in the placed box, counted; true once enough of them agree on one set of stumps. */
+    private fun readRealSize(held: WicketAnchor, seen: WicketAnchor): Boolean {
+        val ratio = seen.span(aspect) / held.span(aspect).coerceAtLeast(1e-6f)
+        if (distance(seen.base, held.base) > held.span(aspect) * SIZE_NEAR_SPANS || ratio !in SIZE_RATIO_MIN..SIZE_RATIO_MAX) return false
+        realSize.removeAll {
+            distance(it.base, seen.base) > seen.span(aspect) * SIZE_SAME_PLACE ||
+                kotlin.math.abs(it.span(aspect) - seen.span(aspect)) > seen.span(aspect) * SIZE_SAME_SPAN
+        }
+        realSize += seen
+        return realSize.size >= SIZE_SIGHTINGS
+    }
+
+    private fun pinCurrentSize(timestampMs: Long) {
+        anchor = realSize.sortedBy { it.span(aspect) }[realSize.size / 2]
+        placed = anchor
+        realSize.clear()
+        sizeGuessed = false
+        sizeRead = true
+        residuals.clear()
+        ageFrames = 0
+        lastSeenMs = timestampMs
+        manualConfirms = MANUAL_REAL_AFTER
+        note = "hand-placed, at the size the detector read"
+    }
+
     /**
      * A hand-placed lock is carried, never replaced.
      *
@@ -631,7 +675,9 @@ class WicketTracker {
 
         val sameKind = sightings.filter { WicketAnchor.kindOf(it) == kind }
         val nearest = sameKind.minByOrNull { distance(WicketAnchor.of(it).base, held.base) }
-        if (nearest != null) {
+        if (nearest != null && sizeGuessed && readRealSize(held, WicketAnchor.of(nearest))) {
+            pinCurrentSize(timestampMs)
+        } else if (nearest != null) {
             val observed = WicketAnchor.of(nearest)
             val gate = gateFor(held, MANUAL_NUDGE_GATE_SPANS)
             val error = distance(observed.base, held.base)
@@ -1208,6 +1254,8 @@ class WicketTracker {
         top: Point2? = null,
         kind: WicketKind = WicketKind.STUMPS,
         frameAspect: Float = aspect,
+        /** From Setup's box: the place is the person's, the size is only the drawing's. */
+        sizeFromBox: Boolean = false,
     ) {
         if (frameAspect > 0f) aspect = frameAspect
         // Left and right as the operator tapped them, in whichever order. Which is which
@@ -1226,6 +1274,7 @@ class WicketTracker {
         anchor = WicketAnchor(l, r, top)
         holdAsManual(kind)
         placed = anchor
+        sizeGuessed = sizeFromBox && kind == WicketKind.STUMPS
     }
 
     /**
@@ -1273,6 +1322,9 @@ class WicketTracker {
         residuals.clear()
         scoreEma = 1f
         manualConfirms = 0
+        sizeGuessed = false
+        sizeRead = false
+        realSize.clear()
         note = "hand-placed"
     }
 
@@ -1297,6 +1349,10 @@ class WicketTracker {
         streak = CONFIRM_FRAMES
         coastFrames = 0
         ageFrames = 0
+        // Seen for a moment only, its width is one frame's opinion: read again before it is held for good.
+        sizeGuessed = kind == WicketKind.STUMPS && heldFrames < SIZE_TRUSTED_FRAMES
+        sizeRead = false
+        realSize.clear()
         heldFrames = maxOf(heldFrames, 1)
         blindFrames = 0
         hypotheses.clear()
@@ -1748,6 +1804,15 @@ class WicketTracker {
 
         /** Detector agreements before a hand-placed wicket counts as real stumps (not rocks). */
         const val MANUAL_REAL_AFTER = 6
+
+        /** The real stumps are inside the box Setup drew round them, and a like size: see [sizeGuessed]. */
+        const val SIZE_NEAR_SPANS = 3f
+        const val SIZE_RATIO_MIN = 0.5f
+        const val SIZE_RATIO_MAX = 2.2f
+        const val SIZE_SAME_PLACE = 0.25f
+        const val SIZE_SAME_SPAN = 0.12f
+        const val SIZE_SIGHTINGS = 6
+        const val SIZE_TRUSTED_FRAMES = 20
 
         /** How far the detector may nudge a hand-placed wicket from where it was put, in spans. */
         const val MANUAL_MAX_DRIFT_SPANS = 0.15f

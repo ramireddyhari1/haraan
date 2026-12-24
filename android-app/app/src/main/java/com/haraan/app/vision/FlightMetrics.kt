@@ -199,6 +199,12 @@ data class FlightMetrics(
              */
             val before = run.getOrNull(run.indexOf(at) - 1) ?: return null
             if (before.y > at.y) return null
+            /*
+             * ...AND NOT BELOW THEIR FOOT. A ball on the stumps' line is on the ground they stand
+             * in or above it; one lower in the picture is still in front of them. net08 was hit
+             * back from there, and taken as an arrival it read 131 km/h for 103.
+             */
+            if (at.y > base.y) return null
             return at.timestampMs.toDouble()
         }
 

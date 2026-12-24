@@ -106,7 +106,7 @@ internal class VideoCameraFeed(
                     Log.w(TAG, "can't open $path", it)
                     return
                 }
-                val wallStart = SystemClock.elapsedRealtimeNanos()
+                var wallStart = SystemClock.elapsedRealtimeNanos()
                 origins += originNs / 1e6
                 var lastPtsMs = 0.0
                 var frames = 0
@@ -119,9 +119,9 @@ internal class VideoCameraFeed(
                         if (!running) throw Stopped()
                         sampler.sensorYuv(image, stream.rotation, y, u)
                         val shot = sampler.thumbnailParts(PICTURE_W, PICTURE_H).toBitmap()
-                        // Never faster than it was filmed.
+                        // Never faster than it was filmed, nor hurrying after a slow stretch: a lens does not.
                         val wait = wallStart + (ptsMs * 1e6).toLong() - SystemClock.elapsedRealtimeNanos()
-                        if (wait > 0) Thread.sleep(wait / 1_000_000, (wait % 1_000_000).toInt())
+                        if (wait > 0) Thread.sleep(wait / 1_000_000, (wait % 1_000_000).toInt()) else wallStart -= wait
                         shown.value = shot
                         analyse(VideoFeedFrame(y, u, v, originNs + (ptsMs * 1e6).toLong(), shot))
                         lastPtsMs = ptsMs

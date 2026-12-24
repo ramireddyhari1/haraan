@@ -1,6 +1,7 @@
 package com.haraan.app.vision
 
 import com.haraan.app.camera.deliveryCorridor
+import kotlin.math.abs
 
 /**
  * THE BALL, FRAME BY FRAME — the one copy of it.
@@ -56,9 +57,44 @@ class BallStep(
     )
 
     /** A fresh ball: the tracker restarted, nothing called. The corridor is kept. */
+    /**
+     * [flight] again, now that the ball is over: a call can come while it is still in the air (the
+     * track broke off for a moment), with a fifth of a second of it — and a speed from that little is
+     * 15 % out (2026-12-24). The whole flight chosen from everything seen since, when it is longer.
+     */
+    fun whole(flight: List<BallSighting>, lock: WicketLock?, aspect: Float): List<BallSighting> {
+        if (!WholeFlightFit.enabled || lock == null || flight.size < 2) return flight
+        val from = flight.first().timestampMs - WholeFlightFit.LEAD_MS
+        val seen = synchronized(this) { candidates.window(from, flight.last().timestampMs + WHOLE_AFTER_MS) }
+        val all = runCatching { WholeFlightFit.pick(seen, flight, lock, aspect) }.getOrNull()?.track ?: return flight
+        // The same ball: it holds the time already called.
+        return all.takeIf { it.size > flight.size && it.first().timestampMs <= flight.last().timestampMs && it.last().timestampMs >= flight.first().timestampMs } ?: flight
+    }
+
+    /** As [reset], when the camera has not stopped: see [OpenCvBallTracker.nextBall]. */
+    @Synchronized
+    fun nextBall() {
+        tracker.nextBall()
+        called = null
+    }
+
+    @Synchronized // The screen asks for this while the camera thread may be mid-frame.
     fun reset() {
         tracker.reset()
         called = null
+    }
+
+    /**
+     * What the detector saw around the last call, for following the ball back to the hand
+     * ([FlightLead]). A copy, safe from any thread.
+     */
+    @Volatile
+    var seenAround: List<WholeFlightFit.FrameCands> = emptyList()
+        private set
+
+    /** Setup or Adjust put the stumps somewhere new: look there from the next frame, not in up to a second. */
+    fun stumpsPlaced() {
+        lastCorridorMs = Long.MIN_VALUE / 2
     }
 
     /**
@@ -68,6 +104,7 @@ class BallStep(
      * mid-delivery. Only no lock at all goes back to the whole frame. With neither good enough,
      * [early] ([SteadyWicket.early]) still says where to look.
      */
+    @Synchronized
     fun refreshCorridor(
         steady: WicketLock?,
         live: WicketLock?,
@@ -82,6 +119,14 @@ class BallStep(
         val c = deliveryCorridor(steady ?: live, camera, uprightWidthPx, aspect)
             ?: deliveryCorridor(early, camera, uprightWidthPx, aspect, minHeldFrames = 0)
         if (c != null) {
+            /*
+             * A NEW BOX STARTS THE TRACKER AGAIN, so it is only given one that is really elsewhere.
+             * The box is snapped to a grid, and stumps standing on a grid line flicked it one step
+             * back and forth: each flick threw away the picture the ball is found against, and the
+             * ball with it. One step is noise; and no box is changed under a ball in the air.
+             */
+            val held = corridor
+            if (held != null && (inFlight(nowMs) || held.indices.all { abs(held[it] - c[it]) < CORRIDOR_NOISE })) return
             corridor = c
             tracker.setCorridor(c[0], c[1], c[2], c[3], Point2(c[4].toDouble(), c[5].toDouble()))
         } else if (live == null && steady == null && early == null) {
@@ -94,6 +139,7 @@ class BallStep(
      * One frame. With no stumps lock the ball is tracked but nothing is called: "done" and
      * "came at the stumps" both need to know where the stumps are.
      */
+    @Synchronized
     fun frame(
         luma: ByteArray,
         width: Int,
@@ -106,11 +152,9 @@ class BallStep(
     ): Result {
         val sighting = tracker.onFrame(luma, width, height, rowStride, rotationDegrees, timestampMs)
         runCatching { sizer.frame(luma, width, height, rowStride, rotationDegrees, timestampMs, sighting, tracker.lastCandidates) }
-        if (WholeFlightFit.enabled) {
-            // A frame that never reached the candidate step is kept as an empty frame.
-            val fresh = tracker.lastCandidatesMs == timestampMs
-            candidates.add(timestampMs, if (fresh) tracker.lastCandidates else emptyList(), if (fresh) tracker.lastCandidateAreas else IntArray(0))
-        }
+        // A frame that never reached the candidate step is kept as an empty frame.
+        val fresh = tracker.lastCandidatesMs == timestampMs
+        candidates.add(timestampMs, if (fresh) tracker.lastCandidates else emptyList(), if (fresh) tracker.lastCandidateAreas else IntArray(0))
         lock ?: return Result(sighting, null, false)
 
         // Asked on every frame, sighting or not: going quiet IS the signal. A flight a newer
@@ -155,6 +199,7 @@ class BallStep(
             else -> null
         } ?: return Result(sighting, null, false)
 
+        seenAround = candidates.window(newly.first().timestampMs - FlightLead.MAX_LEAD_MS, timestampMs)
         if (keepLooking) {
             called = newly
         } else if (replaced == null) {
@@ -164,7 +209,17 @@ class BallStep(
         return Result(sighting, sizer.sized(newly), false)
     }
 
+    /** A track with a sighting this recent: a ball may be in the air. */
+    private fun inFlight(nowMs: Long): Boolean =
+        tracker.track().let { it.size >= IN_FLIGHT_POINTS && nowMs - it.last().timestampMs < IN_FLIGHT_MS }
+
     companion object {
+        /** One step of the corridor's 0.02 grid, and a hair. */
+        private const val CORRIDOR_NOISE = 0.021f
+        private const val IN_FLIGHT_POINTS = 4
+        private const val IN_FLIGHT_MS = 300L
+        private const val WHOLE_AFTER_MS = 900L
+
         const val CORRIDOR_REFRESH_MS = 1_000L
 
         /** A later flight needs at least this many points to replace one already called. */

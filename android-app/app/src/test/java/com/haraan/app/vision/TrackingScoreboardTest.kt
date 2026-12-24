@@ -157,7 +157,7 @@ class TrackingScoreboardTest {
             val frames = indexOf(File(dir, clip.raw + ".idx"), clip)
             val nativeFps = 1000.0 / ((frames.last().second - frames.first().second) / (frames.size - 1).coerceAtLeast(1))
             val step = maxOf(1, (nativeFps / 30).roundToInt())
-            for (mode in if (System.getenv("BENCH_NOLIVE") != null) emptyList() else LIVE_MODES) {
+            for (mode in if (System.getenv("BENCH_NOLIVE") != null) emptyList() else LIVE_MODES.filter { System.getenv("BENCH_PLACED") == null || it.placed }) {
                 live += run(File(dir, clip.raw), clip, frames, step, "${(nativeFps / step).roundToInt()} fps ${mode.label}", mode)
             }
         }
@@ -186,6 +186,8 @@ class TrackingScoreboardTest {
         val armLeadMs: Long,
         val detail: Double,
         val resetAfterCall: Boolean,
+        /** Setup's Done pressed at that moment: the stumps placed by hand, nothing looked at before. */
+        val placed: Boolean = false,
     )
 
     private class HiddenRow(val clip: String, val seconds: Int, val stateAfter: String, val steadyKept: Boolean, val shown: Boolean, val kmh: Double?)
@@ -302,6 +304,26 @@ class TrackingScoreboardTest {
         return ColdStart(confirmed, ready, chain.currentLock?.base)
     }
 
+    /** Where both sets of stumps stand, from the whole clip: what a careful hand would place. */
+    private fun settledStumps(raw: File, frames: List<Frame>): Pair<WicketAnchor, BowlersEnd?>? {
+        val y = ByteArray(ClipFrames.SENSOR_W * ClipFrames.SENSOR_H)
+        val u = ByteArray(ClipFrames.SENSOR_W / 2 * (ClipFrames.SENSOR_H / 2))
+        val chain = DeliveryChain()
+        return try {
+            RandomAccessFile(raw, "r").use { f ->
+                for (k in frames.indices step 4) {
+                    f.seek(frames[k].line * (y.size + u.size).toLong())
+                    f.readFully(y)
+                    f.readFully(u)
+                    chain.warm(y, u, frames[k].second.toLong())
+                }
+            }
+            chain.measuringLock?.anchor?.let { it to chain.bowlersEnd }
+        } finally {
+            chain.release()
+        }
+    }
+
     /** One clip through the chain, every [step]-th frame, scored against its truth. */
     private fun run(raw: File, clip: Clip, frames: List<Frame>, step: Int, rate: String, live: LiveMode? = null): List<Row> {
         val sw = ClipFrames.SENSOR_W
@@ -355,7 +377,7 @@ class TrackingScoreboardTest {
                     chain.warm(y, u, before[k].second.toLong())
                 }
             }
-            for (k in 0 until minOf(frames.size, WARM_UP_MAX_FRAMES * warmStep) step warmStep) {
+            if (live?.placed != true) for (k in 0 until minOf(frames.size, WARM_UP_MAX_FRAMES * warmStep) step warmStep) {
                 read(frames[k].line, frames[k].second)
                 // BENCH_DUMP=<frame>: that warm-up frame as the stumps finder gets it (after any correction), PGM.
                 val dumpAt = System.getenv("BENCH_DUMP")?.toIntOrNull()
@@ -368,7 +390,11 @@ class TrackingScoreboardTest {
             for (k in frames.indices step step) {
                 read(frames[k].line, frames[k].second)
                 if (!armed) {
-                    if (frames[k].second < armMs!!) {
+                    if (live?.placed == true) {
+                        if (frames[k].second < armMs!!) continue
+                        val (far, near) = settledStumps(raw, frames) ?: return emptyList()
+                        chain.placeStumps(far, near)
+                    } else if (frames[k].second < armMs!!) {
                         chain.warm(y, u, frames[k].second.toLong())
                         continue
                     }
@@ -398,6 +424,10 @@ class TrackingScoreboardTest {
                 }
             }
             chain.finish()?.let { called += it }
+            // Those shown, kept one to a ball as the clip screen keeps them.
+            val shown = ArrayList<CalledDelivery>()
+            called.filter { it.path != null }.forEach { d -> OneBall.add(shown, d) { it.track } }
+            called.retainAll { it.path == null || it in shown }
         } finally {
             chain.release()
             f.close()
@@ -415,6 +445,8 @@ class TrackingScoreboardTest {
                 d !in used && d.track.first().timestampMs <= endMs && d.track.last().timestampMs >= startMs
             }.maxByOrNull { (if (it.flight != null) 1000 else 0) + it.track.size }
             match?.let { used += it }
+            // What Auto would say to this real ball (AutoCall): "drop" here is a ball lost.
+            match?.let { println("[auto] ${clip.id} ${if (AutoCall.isDelivery(it.track, it.flight, judged = true)) "keep" else "DROP"} ${AutoCall.describe(it.track, it.flight)} · ${AutoCall.describeGround(it.lock, chain.bowlersEnd, CameraIntrinsics(1.4, "bench", assumed = true), ClipFrames.UPRIGHT_W, chain.aspect)}") }
 
             // Ball positions: only labelled frames this rate actually analysed count.
             val labels = clip.balls.filterKeys { it in analysed }.map { (frame, p) ->
@@ -755,6 +787,9 @@ class TrackingScoreboardTest {
             LiveMode("live: armed 0.5 s before", 500, 1.5, false),
             LiveMode("live: armed 2 s, detail 1", 2_000, 1.0, false),
             LiveMode("live: armed 2 s, reset after call", 2_000, 1.5, true),
+            // The testers' first ball after READY (2026-12-24): stumps placed, bowled at once.
+            LiveMode("live: placed, ball at once", 100, 1.5, false, placed = true),
+            LiveMode("live: placed 1 s before", 1_000, 1.5, false, placed = true),
         )
         const val WARM_UP_MAX_FRAMES = 150
         /** Release to the batter's stumps: the pitch less the bowler's stride past the crease. */
