@@ -75,6 +75,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -823,6 +824,9 @@ private fun CameraMode(
     var recordingSize by remember { mutableStateOf<String?>(null) }
     /** Picked on this screen and kept on this phone; Auto follows /control. See CameraQualityPick. */
     var qualityPick by remember { mutableStateOf(CameraQualityPick.load(ctx)) }
+    /** Keep each clip as recorded, nothing drawn on it. Off until picked; see RawClipSaver. */
+    var keepRawClips by remember { mutableStateOf(RawClipSaver.isOn(ctx)) }
+    val rawClipStatus by remember { RawClipSaver.get(ctx).status }.collectAsState()
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
     // Held only so its target rotation can be corrected on a turn — see below.
     var analysisUseCase by remember { mutableStateOf<ImageAnalysis?>(null) }
@@ -2832,6 +2836,13 @@ private fun CameraMode(
                             CameraQualityPick.save(ctx, next)
                         }
                     },
+                    keepRaw = keepRawClips,
+                    rawStatus = rawClipStatus,
+                    onKeepRaw = { next ->
+                        view.performHapticFeedback(Feel.SELECT)
+                        keepRawClips = next
+                        RawClipSaver.setOn(ctx, next)
+                    },
                 )
                 Spacer(Modifier.width(8.dp))
                 AutoChip(
@@ -3537,12 +3548,18 @@ private fun CameraMode(
                         runCatching { file.delete() }
                         return@startClip
                     }
+                    val rawSession = if (keepRawClips) practiceId?.let { BowlingSessionStore.get(ctx, it) } else null
                     // An Auto segment nothing was bowled in: gone, without a buzz.
                     if (stillAuto && calledFlight == null) {
                         // Debug builds keep the last few, so a ball the tracker missed can be
                         // traced afterwards: a net test (2026-12-09) left only the one ball it
                         // called, and the misses could not be looked at.
-                        if (com.haraan.app.BuildConfig.DEBUG) keepMissedSegment(ctx, file) else runCatching { file.delete() }
+                        // With raw clips on they are kept in the Gallery, in any build.
+                        when {
+                            keepRawClips && videoFeed == null -> RawClipSaver.get(ctx).keep(file, handOver = true, ballCalled = false, label = "", session = rawSession)
+                            com.haraan.app.BuildConfig.DEBUG -> keepMissedSegment(ctx, file)
+                            else -> runCatching { file.delete() }
+                        }
                         return@startClip
                     }
                     // The scorer called this ball dead: nothing was bowled worth keeping.
@@ -3569,6 +3586,21 @@ private fun CameraMode(
                     // The window closed. Nobody pressed stop, so this is the only way to
                     // know it is shut and the next delivery can be armed.
                     view.performHapticFeedback(Feel.TICK)
+                    // One number for this ball, the same on its raw clip and its drawn video.
+                    val ballLabel by lazy(LazyThreadSafetyMode.NONE) {
+                        if (practiceId != null) {
+                            "Ball ${practiceBallsNumbered.incrementAndGet()}"
+                        } else {
+                            overs.takeIf { it.isNotBlank() }?.let { "Over $it" } ?: ballSeq?.let { "Ball $it" }.orEmpty()
+                        }
+                    }
+                    // Before the size check: a clip too big to send is still worth keeping here.
+                    // Not with a video standing in for the lens: the recording is of the room.
+                    if (keepRawClips && videoFeed == null) {
+                        // A clip started by hand may hold no ball the tracker saw; it still
+                        // counts as one, because somebody meant to film it.
+                        RawClipSaver.get(ctx).keep(file, handOver = false, ballCalled = true, label = ballLabel, session = rawSession)
+                    }
                     // Checked here so a clip that cannot be accepted never crosses ground
                     // Wi-Fi at all.
                     if (file.length() > MAX_REVIEW_BYTES) {
@@ -3626,11 +3658,7 @@ private fun CameraMode(
                         } else {
                             null
                         }
-                        val label = if (practiceId != null) {
-                            "Ball ${practiceBallsNumbered.incrementAndGet()}"
-                        } else {
-                            overs.takeIf { it.isNotBlank() }?.let { "Over $it" } ?: ballSeq?.let { "Ball $it" }.orEmpty()
-                        }
+                        val label = ballLabel
                         val practiceAlbum = practiceId?.let { BowlingSessionStore.get(ctx, it)?.album }
                         scope.launch {
                             val deadline = android.os.SystemClock.uptimeMillis() + SAVE_WAIT_MS
@@ -5579,6 +5607,9 @@ private fun QualityChip(
     fps: Int?,
     enabled: Boolean,
     onPick: (CameraQualityPick) -> Unit,
+    keepRaw: Boolean,
+    rawStatus: RawClipSaver.Status,
+    onKeepRaw: (Boolean) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     val running = if (size != null && fps != null) "$size $fps" else "…"
@@ -5587,7 +5618,9 @@ private fun QualityChip(
             Modifier
                 .clip(RoundedCornerShape(999.dp))
                 .background(Color.White.copy(alpha = if (enabled) 0.12f else 0.06f))
-                .clickableCapture(enabled = enabled, onClick = { open = true })
+                // Opens mid-clip too: with Auto on the phone is nearly always filming, and raw
+                // clips can be switched then. Only the sizes wait.
+                .clickableCapture(enabled = true, onClick = { open = true })
                 .padding(horizontal = 11.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -5604,6 +5637,8 @@ private fun QualityChip(
             CameraQualityPick.entries.forEach { q ->
                 val on = q == pick
                 androidx.compose.material3.DropdownMenuItem(
+                    enabled = enabled,
+                    modifier = Modifier.alpha(if (enabled) 1f else 0.45f),
                     text = {
                         Column {
                             Text(q.label, color = Color.White, fontSize = 14.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold)
@@ -5621,6 +5656,27 @@ private fun QualityChip(
                     },
                 )
             }
+            androidx.compose.material3.HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+            androidx.compose.material3.DropdownMenuItem(
+                text = {
+                    Column(Modifier.widthIn(max = 220.dp)) {
+                        Text("Save raw clips", color = Color.White, fontSize = 14.sp, fontWeight = if (keepRaw) FontWeight.Bold else FontWeight.SemiBold)
+                        Text(
+                            when {
+                                keepRaw && rawStatus.storageFull -> "Phone storage is nearly full. Last clip not saved."
+                                keepRaw && rawStatus.saved > 0 -> "${rawStatus.saved} saved since the app opened, in Movies/${RawClipSaver.ROOT_ALBUM}"
+                                else -> "Video with nothing drawn on it, only on this phone. Uses a lot of space."
+                            },
+                            color = Color.White.copy(alpha = 0.6f),
+                            fontSize = 12.sp,
+                        )
+                    }
+                },
+                trailingIcon = {
+                    androidx.compose.material3.Switch(checked = keepRaw, onCheckedChange = null)
+                },
+                onClick = { onKeepRaw(!keepRaw) },
+            )
         }
     }
 }
