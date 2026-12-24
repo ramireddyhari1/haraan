@@ -116,6 +116,18 @@ class SavedTeamRepository(
     }
   }
 
+  /** Deletes a team (its maker only). False when it didn't go through. */
+  suspend fun delete(token: String, id: Long): Boolean = withContext(Dispatchers.IO) {
+    val c = open("/api/teams/$id", "DELETE", token)
+    try {
+      c.responseCode in 200..299
+    } catch (_: Exception) {
+      false
+    } finally {
+      c.disconnect()
+    }
+  }
+
   suspend fun markUsed(token: String, id: Long) = withContext(Dispatchers.IO) {
     val c = open("/api/teams/$id/used", "POST", token)
     try {

@@ -1163,6 +1163,23 @@ private fun ProfileContent(
         if (fetched != null) tournaments = fetched
     }
 
+    // ── Teams (own profile only) ─────────────────────────────────────────────
+    // The same saved teams Create Match offers. /control can switch them off, and the tab
+    // goes with them. Null = not loaded, or the fetch failed (teamsFailed).
+    val ownProfile = p.social?.isSelf ?: isSelf
+    var teamsPage by remember(p.playerId) { mutableStateOf<com.haraan.app.data.SavedTeamsPage?>(null) }
+    var teamsFailed by remember(p.playerId) { mutableStateOf(false) }
+    var teamEditor by remember(p.playerId) { mutableStateOf<TeamEditorTarget?>(null) }
+    val showTeams = ownProfile && teamsPage?.enabled != false
+    suspend fun loadTeams() {
+        val token = TokenStore.getSignedInToken(context) ?: run { teamsFailed = true; return }
+        val fetched = com.haraan.app.data.SavedTeamRepository().search(token, "", "")
+        teamsFailed = fetched == null
+        if (fetched != null) teamsPage = fetched
+    }
+    LaunchedEffect(p.playerId, refreshing, ownProfile) { if (ownProfile && !refreshing) loadTeams() }
+    LaunchedEffect(showTeams) { if (!showTeams && selectedTab == TAB_TEAMS) selectedTab = TAB_MATCHES }
+
     // ── Trophies + Badges ────────────────────────────────────────────────────
     // Same null-vs-empty contract: a failed fetch says so instead of an empty cabinet.
     var trophies by remember(p.playerId) { mutableStateOf<com.haraan.app.data.TrophyCase?>(null) }
@@ -1340,6 +1357,7 @@ private fun ProfileContent(
                 showTrophies = p.careerTabs.trophies,
                 showBadges = p.careerTabs.badges,
                 showMilestones = showMilestones,
+                showTeams = showTeams,
             ) { selectedTab = it }
         }
 
@@ -1506,6 +1524,25 @@ private fun ProfileContent(
                     Spacer(Modifier.height(3.dp))
                 }
             }
+            // ── Teams ────────────────────────────────────────────────────────
+            TAB_TEAMS -> {
+                val page = teamsPage
+                when {
+                    page == null && !teamsFailed -> item {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 44.dp), Alignment.Center) {
+                            CircularProgressIndicator(color = BlueBright, modifier = Modifier.size(26.dp))
+                        }
+                    }
+                    page == null -> item { TabEmpty("Couldn't load your teams", "Check your connection and pull down to refresh.") }
+                    else -> item {
+                        ProfileTeamsContent(
+                            teams = page.teams,
+                            onNew = { teamEditor = TeamEditorTarget(null) },
+                            onOpen = { teamEditor = TeamEditorTarget(it) },
+                        )
+                    }
+                }
+            }
             // ── Trophies ─────────────────────────────────────────────────────
             TAB_TROPHIES -> {
                 val case = trophies
@@ -1562,6 +1599,24 @@ private fun ProfileContent(
 
         item { Spacer(Modifier.height(16.dp)) }
     }
+    }
+
+    teamEditor?.let { target ->
+        SavedTeamEditor(
+            team = target.team,
+            defaultSport = mainSportKey(p),
+            onDismiss = { teamEditor = null },
+            onSaved = { saved ->
+                teamsPage = teamsPage?.let { page -> page.copy(teams = listOf(saved) + page.teams.filterNot { it.id == saved.id }) }
+                teamEditor = null
+                view.performHapticFeedback(Feel.COMMIT)
+                Toast.makeText(context, "${saved.name} saved", Toast.LENGTH_SHORT).show()
+            },
+            onDeleted = { id ->
+                teamsPage = teamsPage?.let { page -> page.copy(teams = page.teams.filterNot { it.id == id }) }
+                teamEditor = null
+            },
+        )
     }
 
     if (showShare) ShareCardSheet(p, e, onDismiss = { onShowShare(false) })
@@ -1708,6 +1763,7 @@ private fun ProfileTabs(
     showTrophies: Boolean = true,
     showBadges: Boolean = true,
     showMilestones: Boolean = false,
+    showTeams: Boolean = false,
     onSelect: (Int) -> Unit,
 ) {
     // Display order; each tab keeps its stable id (the `when` in the list switches on it).
@@ -1720,6 +1776,7 @@ private fun ProfileTabs(
         add(Triple(TAB_MATCHES, "Matches", matchesIcon))
         add(Triple(TAB_INSIGHTS, "Insights", Icons.Filled.Insights))
         add(Triple(TAB_STATS, "Stats", Icons.Filled.BarChart))
+        if (showTeams) add(Triple(TAB_TEAMS, "Teams", Icons.Filled.Groups))
         if (showMilestones) add(Triple(TAB_MILESTONES, "Milestones", Icons.Filled.MilitaryTech))
         if (showTrophies) add(Triple(TAB_TROPHIES, "Trophies", Icons.Filled.EmojiEvents))
         if (showBadges) add(Triple(TAB_BADGES, "Badges", Icons.Filled.MilitaryTech))
@@ -4219,3 +4276,4 @@ private const val TAB_INSIGHTS = 4
 private const val TAB_TROPHIES = 5
 private const val TAB_BADGES = 6
 private const val TAB_MILESTONES = 7
+private const val TAB_TEAMS = 8

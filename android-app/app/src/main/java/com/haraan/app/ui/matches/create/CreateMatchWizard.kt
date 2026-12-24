@@ -2079,7 +2079,7 @@ private fun PlayerResultRow(
 }
 
 @Composable
-private fun TeamBlock(
+internal fun TeamBlock(
     heading: String,
     /** "Team" / "Player" / "Pair" — labels the name field and the icon picker. */
     noun: String,
@@ -2095,6 +2095,8 @@ private fun TeamBlock(
     searchPlayers: suspend (String) -> List<PlayerLite>,
     /** Null when saved teams are off (or not loaded yet): no trace of them shows. */
     saved: SavedTeamSlot? = null,
+    /** False where an uploaded icon has nowhere to be kept (a saved team stores an emblem only). */
+    allowPhoto: Boolean = true,
 ) {
     var entry by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<PlayerLite>>(emptyList()) }
@@ -2230,6 +2232,7 @@ private fun TeamBlock(
             photoUri = photoUri,
             onEmblem = onEmblem,
             onPhoto = onPhoto,
+            allowPhoto = allowPhoto,
         )
         Spacer(Modifier.height(12.dp))
 
@@ -2786,7 +2789,7 @@ private fun EmptySeat() {
 }
 
 /** One side's link to saved teams: where to search and save, and which saved team it holds. */
-private class SavedTeamSlot(
+internal class SavedTeamSlot(
     val access: com.haraan.app.data.SavedTeamsAccess,
     val sport: String,
     /** My teams — shown before anything is typed. */
@@ -3085,6 +3088,7 @@ private fun TeamIconPicker(
     photoUri: android.net.Uri?,
     onEmblem: (Int) -> Unit,
     onPhoto: (android.net.Uri?) -> Unit,
+    allowPhoto: Boolean = true,
 ) {
     val photoLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -3096,7 +3100,11 @@ private fun TeamIconPicker(
         Column {
             Text("$noun icon", color = Text1, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             Text(
-                if (photoUri != null) "Custom image" else "Pick a default or upload your own",
+                when {
+                    photoUri != null -> "Custom image"
+                    allowPhoto -> "Pick a default or upload your own"
+                    else -> "Pick one"
+                },
                 color = Text3, fontSize = 12.sp,
             )
         }
@@ -3124,6 +3132,7 @@ private fun TeamIconPicker(
                 )
             }
         }
+        if (!allowPhoto) return@Row
         // Upload tile — shows the picked thumbnail once chosen, otherwise a "+".
         Box(
             Modifier
