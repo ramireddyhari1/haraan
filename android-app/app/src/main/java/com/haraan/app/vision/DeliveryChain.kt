@@ -61,6 +61,7 @@ class DeliveryChain(
     private var lock: WicketLock? = null
     private var lastStumpsMs = Long.MIN_VALUE / 2
     private var stumpsChecks = 0
+    private var movesSeen = 0
 
     /** The bowler's stumps' feet, once seen. */
     var bowlersEnd: BowlersEnd? = null
@@ -78,7 +79,7 @@ class DeliveryChain(
         private set
 
     /** The stumps deliveries are measured from: the steadied lock, else this frame's. */
-    val measuringLock: WicketLock? get() = steadyLock.value() ?: lock
+    val measuringLock: WicketLock? get() = steadyLock.value() ?: lock ?: steadyLock.early()
     val stumpsFound: Boolean get() = steadyLock.value() != null
 
     /**
@@ -129,9 +130,10 @@ class DeliveryChain(
             lastStumpsMs = ts
             feedStumps(y, u, ts)
         }
-        ballStep.refreshCorridor(steadyLock.value(), lock, camera, ClipFrames.UPRIGHT_W, aspect, ts)
+        ballStep.refreshCorridor(steadyLock.value(), lock, camera, ClipFrames.UPRIGHT_W, aspect, ts, steadyLock.early())
         val t0 = System.nanoTime()
-        val l = lock
+        // Stumps hidden long enough for the lock to lapse are still where they were.
+        val l = lock ?: measuringLock
         val step = ballStep.frame(y, ClipFrames.SENSOR_W, ClipFrames.SENSOR_H, ClipFrames.SENSOR_W, 90, ts, l, aspect)
         ballNs += System.nanoTime() - t0
         val track = step.called ?: return emptyList()
@@ -200,6 +202,19 @@ class DeliveryChain(
         )
         lock = step.lock
         bowlersEnd = step.bowlersEnd
+        /*
+         * THE PHONE WAS MOVED, AND NOTHING CARRIED THE LOCK. This chain measures no camera motion
+         * (the live screen does), so a lock coasting unseen stayed at its old place, and while it
+         * coasted the stumps were not searched for: net09, seconds after a pan, was lost whole.
+         */
+        if (steadyLock.moves != movesSeen) {
+            movesSeen = steadyLock.moves
+            if (lock?.state == WicketTrackState.TEMPORARILY_LOST && lock?.source != WicketLockSource.MANUAL) {
+                wickets.reset()
+                farSearch.reset()
+                lock = null
+            }
+        }
         steadyLock.value()?.takeIf { it.isMeasurable }?.let { l ->
             farStumpsAt = doubleArrayOf(l.anchor.base.x, l.anchor.base.y, l.anchor.span(aspect).toDouble())
         }

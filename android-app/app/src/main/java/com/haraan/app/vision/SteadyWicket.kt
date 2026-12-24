@@ -17,7 +17,27 @@ import kotlin.math.abs
  * drops the live lock at exactly the moment the ball is let go, and a corridor that went with
  * it left the tracker searching the whole frame — where it followed the bowler's feet.
  */
-class SteadyWicket(private val keep: Int = KEEP) {
+class SteadyWicket(private val keep: Int = KEEP, private val minHeld: Int = MIN_HELD_FRAMES) {
+    /** The same memory kept from the first confirmed sightings: see [early]. */
+    private val first = if (minHeld > 0) SteadyWicket(keep, minHeld = 0) else null
+
+    /**
+     * WHERE THE STUMPS ARE, BEFORE THEY HAVE BEEN HELD LONG ENOUGH TO MEASURE FROM.
+     *
+     * [value] asks for [MIN_HELD_FRAMES] checks, a second and a half at ten a second. A batter
+     * taking guard in front of his stumps shows them for a few checks and covers them again: on
+     * the net clips (net06, net09, net10) they were found, in the right place, and never used,
+     * so no corridor was built and the tracker followed the bowler's legs. A search box half the
+     * picture wide needs only the place. Fed through [addFirst], with locks the bowler's stumps
+     * vouch for; forgotten by the same rules as [value].
+     */
+    fun early(): WicketLock? = first?.value()
+
+    /** This frame's lock for [early]: null when it is not one the bowler's stumps agree with. */
+    fun addFirst(lock: WicketLock?, nowMs: Long, near: BowlersEnd? = null) {
+        first?.add(lock, nowMs, near)
+    }
+
     private val seen = ArrayDeque<WicketAnchor>()
     private var latest: WicketLock? = null
 
@@ -28,6 +48,10 @@ class SteadyWicket(private val keep: Int = KEEP) {
     /** Null until they are seen: Long.MIN_VALUE here overflowed `now - it` and nothing was ever forgotten. */
     private var nearSameMs: Long? = null
     private var nearMovedStreak = 0
+    private var ownMoves = 0
+
+    /** How many times held stumps were dropped because the bowler's set showed the phone had moved. */
+    val moves: Int get() = ownMoves + (first?.moves ?: 0)
 
     /**
      * Folds in this frame's lock (checked at [nowMs] on the camera's clock); returns the steady
@@ -54,14 +78,17 @@ class SteadyWicket(private val keep: Int = KEEP) {
                 abs(near.base.y - ref.base.y) > ref.spanFw * NEAR_MOVED_SPANS
             ) {
                 // One sighting off can be the bowler's leg across them; several in a row is the phone.
-                if (++nearMovedStreak >= NEAR_MOVED_SIGHTINGS) clear()
+                if (++nearMovedStreak >= NEAR_MOVED_SIGHTINGS) {
+                    clear()
+                    ownMoves++
+                }
             } else {
                 nearMovedStreak = 0
                 nearSameMs = nowMs
             }
         }
         if (lock != null && lock.kind == WicketKind.STUMPS && lock.state == WicketTrackState.CONFIRMED &&
-            lock.heldFrames >= MIN_HELD_FRAMES
+            lock.heldFrames >= minHeld
         ) {
             lastConfirmedMs = nowMs
             latest = lock
@@ -92,6 +119,7 @@ class SteadyWicket(private val keep: Int = KEEP) {
         nearRef = null
         nearSameMs = null
         nearMovedStreak = 0
+        first?.clear()
     }
 
     /** The phone was moved: the latest anchors agree with each other and not with the rest. */

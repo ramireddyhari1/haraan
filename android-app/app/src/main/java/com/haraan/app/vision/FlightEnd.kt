@@ -102,6 +102,12 @@ object FlightEnd {
      * Towards means the gap to the wicket's base closed by at least [MIN_APPROACH] of the
      * distance the run covered: a fall at the far end or a throw across the pitch covers
      * plenty of picture without getting much nearer.
+     *
+     * A BALL THE BATTER HITS IS JUDGED BY HOW IT CAME, NOT WHERE HE SENT IT. Tracked through
+     * the bat as one run it ends as far from the stumps as the bowler's hand was (net06, net08:
+     * some sixty clean points let go as "somebody walking about"). So a run that came to the
+     * stumps counts by its way in, asked more of than a whole run: most of that movement must
+     * be towards them, or a throw passing in front would do.
      */
     fun travelsToward(track: List<BallSighting>, wicket: WicketLock, frameAspect: Float): Boolean {
         val base = BallPath.flatten(wicket.base, frameAspect)
@@ -111,12 +117,37 @@ object FlightEnd {
             val last = BallPath.flatten(run.last(), frameAspect)
             val covered = hypot(last.x - first.x, last.y - first.y)
             val closed = hypot(first.x - base.x, first.y - base.y) - hypot(last.x - base.x, last.y - base.y)
-            covered >= MIN_FLIGHT_EXTENT_FW && closed >= covered * MIN_APPROACH
+            (covered >= MIN_FLIGHT_EXTENT_FW && closed >= covered * MIN_APPROACH) || hitAwayAt(run, wicket.base, frameAspect) != null
         }
+    }
+
+    /**
+     * Where in [run] the batter met the ball: the index of its nearest point to the stumps' foot,
+     * when it came in to them and ended well away again; null for a run that was not hit away.
+     * [FlightTrim] cuts there too, so the speed is the bowler's and not the bat's.
+     */
+    fun hitAwayAt(run: List<BallSighting>, stumps: Point2, frameAspect: Float): Int? {
+        val base = BallPath.flatten(stumps, frameAspect)
+        val at = run.map { BallPath.flatten(it, frameAspect) }
+        val gaps = at.map { hypot(it.x - base.x, it.y - base.y) }
+        val nearest = gaps.indices.minByOrNull { gaps[it] } ?: return null
+        if (nearest + 1 < MIN_FLIGHT_POINTS || gaps[nearest] > HIT_REACH_FW) return null
+        if (gaps.last() - gaps[nearest] < MIN_HIT_AWAY_FW) return null
+        val covered = hypot(at[nearest].x - at[0].x, at[nearest].y - at[0].y)
+        return nearest.takeIf { covered >= MIN_FLIGHT_EXTENT_FW && gaps[0] - gaps[nearest] >= covered * MIN_HIT_APPROACH }
     }
 
     /** Share of a run's movement that has to be towards the wicket for it to be a delivery. */
     const val MIN_APPROACH = 0.35
+
+    /** The same for a ball hit away, over its way in: a real one comes almost straight at them. */
+    const val MIN_HIT_APPROACH = 0.7
+
+    /** A ball is met with the bat up to about this far from the stumps' foot, frame widths. */
+    const val HIT_REACH_FW = 0.08
+
+    /** ...and ends at least this much further off than it came: past the stumps or onto the pads is nearer. */
+    const val MIN_HIT_AWAY_FW = 0.15
 
     private fun atWicket(ball: BallPath.Flat, wicket: WicketLock, aspect: Float): Boolean {
         val base = BallPath.flatten(wicket.base, aspect)

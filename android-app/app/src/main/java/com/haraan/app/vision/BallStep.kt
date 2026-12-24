@@ -65,16 +65,26 @@ class BallStep(
      * Re-derived until there is one, then once a second; from the steadied stumps when there
      * are any, which outlive the live lock the bowler's run-up knocks out. A lock flickering
      * for a moment keeps the corridor it had — dropping it would restart the tracker, perhaps
-     * mid-delivery. Only no lock at all goes back to the whole frame.
+     * mid-delivery. Only no lock at all goes back to the whole frame. With neither good enough,
+     * [early] ([SteadyWicket.early]) still says where to look.
      */
-    fun refreshCorridor(steady: WicketLock?, live: WicketLock?, camera: CameraIntrinsics?, uprightWidthPx: Int, aspect: Float, nowMs: Long) {
+    fun refreshCorridor(
+        steady: WicketLock?,
+        live: WicketLock?,
+        camera: CameraIntrinsics?,
+        uprightWidthPx: Int,
+        aspect: Float,
+        nowMs: Long,
+        early: WicketLock? = null,
+    ) {
         if (corridor != null && nowMs - lastCorridorMs < CORRIDOR_REFRESH_MS) return
         lastCorridorMs = nowMs
         val c = deliveryCorridor(steady ?: live, camera, uprightWidthPx, aspect)
+            ?: deliveryCorridor(early, camera, uprightWidthPx, aspect, minHeldFrames = 0)
         if (c != null) {
             corridor = c
             tracker.setCorridor(c[0], c[1], c[2], c[3], Point2(c[4].toDouble(), c[5].toDouble()))
-        } else if (live == null && steady == null) {
+        } else if (live == null && steady == null && early == null) {
             corridor = null
             tracker.setCorridor(null, null, null, null, null)
         }

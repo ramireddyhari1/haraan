@@ -1664,7 +1664,7 @@ private fun CameraMode(
                         }
                         // From behind the bowler, look only along the delivery's corridor and
                         // expect the ball to head for the batter's stumps. See BallStep.
-                        ballStep.refreshCorridor(steadyWicket.value(), wicketLock, cameraIntrinsics, uprightWidthPx, uprightAspect, frameMs)
+                        ballStep.refreshCorridor(steadyWicket.value(), wicketLock, cameraIntrinsics, uprightWidthPx, uprightAspect, frameMs, steadyWicket.early())
                         corridorRef.set(ballStep.corridor)
                         val step = ballStep.frame(
                             luma = bytes,
@@ -1676,7 +1676,8 @@ private fun CameraMode(
                             // viewer's, a quarter turn apart on every portrait phone.
                             rotationDegrees = image.imageInfo.rotationDegrees,
                             timestampMs = frameMs,
-                            lock = wicketLock,
+                            // Hidden long enough to lapse, the stumps are still where they were.
+                            lock = wicketLock ?: steadyWicket.value() ?: steadyWicket.early(),
                             aspect = uprightAspect,
                         )
                         val sighting = step.sighting
@@ -3301,7 +3302,7 @@ private fun CameraMode(
         val measureFlight: (List<com.haraan.app.vision.BallSighting>) -> Pair<com.haraan.app.vision.FlightMetrics, com.haraan.app.vision.ArPath> = { unsized ->
             // The ball's full-resolution widths, for its distance near the lens (BallSizer).
             val flight = ballStep.sized(unsized)
-            val measureLock = steadyWicket.value() ?: wicketLock
+            val measureLock = steadyWicket.value() ?: wicketLock ?: steadyWicket.early()
             val (quadFor3d, groundCamera) = flightCameras(found, measureLock, cameraIntrinsics, uprightWidthPx, uprightAspect, bowlersEndBase)
             val metrics = com.haraan.app.vision.FlightMetrics.of(flight, uprightAspect, quadFor3d, measureLock, groundCamera, ball)
             val path = metrics.flight3d?.let { f3 ->
@@ -3328,7 +3329,7 @@ private fun CameraMode(
              * never closed on the batter's stumps — the bowler's hand coming down towards the
              * camera, a fielder's throw — was drawn as the delivery. Those are let go.
              */
-            val lock = steadyWicket.value() ?: wicketLock
+            val lock = steadyWicket.value() ?: wicketLock ?: steadyWicket.early()
             val bowled = measured.flight3d != null || (
                 flight.size >= com.haraan.app.vision.FlightEnd.MIN_FLIGHT_POINTS &&
                     if (lock != null) {
@@ -3578,7 +3579,7 @@ private fun CameraMode(
                     if (lastMetrics == null && analysingSince == null) {
                         // A track still open at the end is shown only if it came at the stumps.
                         val open = vision.track().takeIf { t ->
-                            val l = wicketLock
+                            val l = wicketLock ?: steadyWicket.value() ?: steadyWicket.early()
                             l == null || com.haraan.app.vision.FlightEnd.travelsToward(t, l, uprightAspect)
                         }
                         (calledFlight ?: open)?.let { showFlight(it, true) }
@@ -3696,7 +3697,7 @@ private fun CameraMode(
                     if (videoFeed == null && copied && startMs != null && live.size >= com.haraan.app.vision.FlightEnd.MIN_FLIGHT_POINTS) {
                         val generation = clipGeneration
                         val corridorNow = corridorRef.get()
-                        val lockNow = steadyWicket.value() ?: wicketLock
+                        val lockNow = steadyWicket.value() ?: wicketLock ?: steadyWicket.early()
                         val aspectNow = uprightAspect
                         scope.launch {
                           try {
@@ -6645,13 +6646,15 @@ internal fun deliveryCorridor(
     camera: com.haraan.app.vision.CameraIntrinsics?,
     uprightWidthPx: Int,
     uprightAspect: Float,
+    /** Zero for a lock the bowler's stumps vouch for instead ([com.haraan.app.vision.SteadyWicket.early]). */
+    minHeldFrames: Int = CORRIDOR_MIN_HELD_FRAMES,
 ): FloatArray? {
     val l = lock ?: return null
     if (l.kind != com.haraan.app.vision.WicketKind.STUMPS) return null
     // Only a settled lock: a stumps tracker re-acquiring after the bowler ran through the
     // picture can hold the wrong thing for a moment, and a corridor built on it pointed the
     // ball tracker at the wrong place for the very second the ball was bowled.
-    if (l.state != com.haraan.app.vision.WicketTrackState.CONFIRMED || l.heldFrames < CORRIDOR_MIN_HELD_FRAMES) return null
+    if (l.state != com.haraan.app.vision.WicketTrackState.CONFIRMED || l.heldFrames < minHeldFrames) return null
     val cam = camera ?: return null
     if (uprightWidthPx <= 0 || uprightAspect <= 0f) return null
     val h = (uprightWidthPx / uprightAspect).toInt()

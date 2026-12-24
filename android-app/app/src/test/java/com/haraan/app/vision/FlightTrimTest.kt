@@ -92,6 +92,55 @@ class FlightTrimTest {
         assertEquals(run, FlightTrim.receding(run, aspect, stumps))
     }
 
+    /** net08 at 60 fps: the hit starts slowly beside the stumps, under every speed and side limit. */
+    @Test
+    fun cutsWhereTheBatterHitIt() {
+        val run = receding(60)
+        val last = run.last()
+        val hit = listOf(0.012f to -0.004f, 0.030f to -0.012f, 0.058f to -0.02f, 0.10f to -0.06f, 0.17f to -0.09f, 0.26f to -0.11f)
+            .mapIndexed { i, (dx, dy) -> BallSighting(last.timestampMs + 40L * (i + 1), last.x + dx, last.y + dy, 0.5f, 3) }
+        assertEquals(run, FlightTrim.receding(run + hit, aspect, Point2(last.x.toDouble(), last.y.toDouble())))
+    }
+
+    /** Real 30 fps tracks: "ms:x,y" as the bench printed them. */
+    private fun track(s: String) = s.trim().split(Regex("\\s+")).map { p ->
+        val (t, xy) = p.split(":")
+        val (x, y) = xy.split(",")
+        BallSighting(t.toLong(), x.toFloat(), y.toFloat(), 0.8f, 4)
+    }
+
+    private val net09 = track("51256:.470,.391 51290:.488,.409 51323:.501,.428 51356:.512,.444 51390:.521,.457 51423:.528,.470 51490:.541,.493 51523:.546,.502 51556:.551,.511 51590:.554,.521 51623:.557,.530")
+    private val net04 = track("27096:.473,.407 27130:.492,.428 27163:.508,.444 27196:.520,.458 27230:.530,.471 27263:.540,.485 27296:.546,.495 27330:.554,.507 27363:.559,.517 27430:.567,.505 27463:.572,.495 27496:.575,.488 27530:.579,.480")
+
+    @Test
+    fun cutsTheBowlersArmOffTheStart() {
+        val arm = track("50990:.271,.365 51090:.310,.380 51123:.322,.400")
+        assertEquals(net09, FlightTrim.receding(arm + net09, aspect))
+    }
+
+    @Test
+    fun cutsTheBallsOwnGhostOffTheStart() {
+        assertEquals(net04, FlightTrim.receding(track("27063:.423,.363") + net04, aspect))
+    }
+
+    @Test
+    fun keepsTheTrueStart() {
+        val whole = track("26963:.322,.277 26996:.381,.325 27030:.421,.360 27063:.452,.385") + net04
+        assertEquals(whole, FlightTrim.receding(whole, aspect))
+    }
+
+    @Test
+    fun oneStrayPointDoesNotCostTheStart() {
+        val whole = track("26963:.322,.277 26996:.381,.325 27030:.421,.360 27063:.423,.363") + net04
+        assertEquals(whole, FlightTrim.receding(whole, aspect))
+    }
+
+    @Test
+    fun cutsTheBatterAfterAShortLoss() {
+        val ball = track("56626:.459,.375 56693:.499,.411 56726:.512,.428 56760:.522,.441 56793:.532,.454 56826:.540,.467 56860:.547,.478 56893:.553,.487 56960:.560,.507 57026:.567,.524")
+        val batter = track("57093:.599,.493 57160:.606,.483 57193:.620,.477")
+        assertEquals(ball, FlightTrim.receding(ball + batter, aspect))
+    }
 }
 
 class BowlersEndFilterTest {
@@ -122,5 +171,4 @@ class BowlersEndFilterTest {
         repeat(BowlersEndFilter.MOVED_RUN) { f.add(s(0.54, 0.78)) }
         assertEquals(0.54, f.value()!!.base.x, 1e-9)
     }
-
 }

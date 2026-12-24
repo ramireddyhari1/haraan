@@ -146,4 +146,34 @@ class FlightEndTest {
         val back = flight(fromY = 0.75, toY = 0.50).map { it.copy(timestampMs = it.timestampMs + 2_000L) }
         assertTrue(FlightEnd.travelsToward(inbound + back, lock(baseY = 0.85), aspect))
     }
+
+    /** One unbroken run: in from the hand to [meet], then away to [end]. */
+    private fun hit(meet: Pair<Double, Double>, end: Pair<Double, Double>): List<BallSighting> {
+        val hand = 0.30 to 0.30
+        val legs = (0..20).map { hand to meet to it / 20.0 } + (1..20).map { meet to end to it / 20.0 }
+        return legs.mapIndexed { i, (leg, t) ->
+            val (a, b) = leg
+            BallSighting(i * 16L, (a.first + (b.first - a.first) * t).toFloat(), (a.second + (b.second - a.second) * t).toFloat(), 0.8f, 20)
+        }
+    }
+
+    /** net06, net08: the bat sends it as far from the stumps as the hand was, all in one track. */
+    @Test
+    fun `a ball hit away in one unbroken track is a delivery`() {
+        val far = lock(baseY = 0.50, span = 0.0135)
+        assertTrue(FlightEnd.travelsToward(hit(0.51 to 0.50, 0.89 to 0.30), far, aspect))
+        assertTrue(FlightEnd.travelsToward(hit(0.51 to 0.50, 0.30 to 0.32), far, aspect))
+    }
+
+    @Test
+    fun `out and back without coming near the stumps is not a delivery`() {
+        assertFalse(FlightEnd.travelsToward(hit(0.38 to 0.36, 0.25 to 0.20), lock(baseY = 0.50, span = 0.0135), aspect))
+    }
+
+    @Test
+    fun `something leaving the stumps is not a delivery`() {
+        val far = lock(baseY = 0.50, span = 0.0135)
+        val leaving = hit(0.51 to 0.50, 0.89 to 0.30).drop(20).mapIndexed { i, s -> s.copy(timestampMs = i * 16L) }
+        assertFalse(FlightEnd.travelsToward(leaving, far, aspect))
+    }
 }

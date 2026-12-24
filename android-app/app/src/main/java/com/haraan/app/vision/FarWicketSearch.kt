@@ -37,6 +37,20 @@ class FarWicketSearch(
     }
 
     /**
+     * Whether [lock] is where, and as wide as, [near] says the batter's stumps must be: the same
+     * band and width [next] accepts. False without the bowler's stumps, which are the evidence.
+     */
+    fun agrees(lock: WicketLock, near: BowlersEnd?, aspect: Float): Boolean {
+        val n = near ?: return false
+        val span = predictedSpan(n) ?: return false
+        val base = lock.anchor.base
+        return lock.kind == WicketKind.STUMPS &&
+            lock.anchor.span(aspect) / span in MIN_SPAN_RATIO..MAX_SPAN_RATIO &&
+            n.base.y - base.y in MIN_RISE..MAX_RISE &&
+            base.x - n.base.x in -LEFT_OF_NEAR..RIGHT_OF_NEAR
+    }
+
+    /**
      * Up to [cells] more cells of the band above [near]; the batter's stumps when one fits,
      * else null. Successive calls continue the sweep where the last one stopped.
      *

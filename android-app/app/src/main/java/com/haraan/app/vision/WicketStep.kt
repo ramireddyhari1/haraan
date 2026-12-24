@@ -54,6 +54,7 @@ object WicketStep {
         }
         val lock = wickets.onFrame(far, motion, aspect, timestampMs)
         steady.add(lock, timestampMs, nearNow)
+        steady.addFirst(lock?.takeIf { farSearch.agrees(it, near ?: nearNow, aspect) }, timestampMs, nearNow)
         return Result(lock, nearNow, near)
     }
 }

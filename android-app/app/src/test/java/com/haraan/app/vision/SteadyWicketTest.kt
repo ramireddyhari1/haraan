@@ -65,6 +65,7 @@ class SteadyWicketTest {
         val moved = BowlersEnd(Point2(0.52, 0.74), 0.087)
         repeat(SteadyWicket.NEAR_MOVED_SIGHTINGS) { s.add(null, t, moved); t += 100 }
         assertNull("the phone moved; the held place is wrong now", s.value())
+        org.junit.Assert.assertEquals(1, s.moves)
     }
 
     @Test
@@ -77,5 +78,34 @@ class SteadyWicketTest {
         t += 100
         repeat(SteadyWicket.NEAR_MOVED_SIGHTINGS - 1) { s.add(null, t, leg); t += 100 }
         assertNotNull(s.value())
+    }
+
+    /** net06, net09, net10: seen in the right place for a few checks, then the batter covers them. */
+    @Test
+    fun aBriefSightingIsRememberedForSearchingButNotForMeasuring() {
+        val s = SteadyWicket()
+        var t = 0L
+        fun step(l: WicketLock?, n: BowlersEnd?) { s.add(l, t, n); s.addFirst(l, t, n); t += 100 }
+        repeat(3) { step(lock().copy(heldFrames = it + 1), near) }
+        repeat(100) { step(null, near) }
+        assertNull("too brief to measure from", s.value())
+        val early = s.early()
+        assertNotNull(early)
+        val cam = CameraIntrinsics(1.4, "test", assumed = true)
+        assertNull(com.haraan.app.camera.deliveryCorridor(early, cam, 720, aspect))
+        assertNotNull(com.haraan.app.camera.deliveryCorridor(early, cam, 720, aspect, minHeldFrames = 0))
+        // The phone moves: the remembered place is wrong and goes.
+        repeat(SteadyWicket.NEAR_MOVED_SIGHTINGS) { step(null, BowlersEnd(Point2(0.52, 0.74), 0.087)) }
+        assertNull(s.early())
+    }
+
+    @Test
+    fun onlyALockTheBowlersStumpsAgreeWithIsVouchedFor() {
+        val search = FarWicketSearch(1.4)
+        assert(search.agrees(lock(), near, aspect))
+        assert(!search.agrees(lock(), null, aspect))
+        assert(!search.agrees(lock(x = 0.90), near, aspect))
+        val wide = lock().copy(anchor = WicketAnchor(Point2(0.58, 0.50), Point2(0.62, 0.50)))
+        assert(!search.agrees(wide, near, aspect))
     }
 }

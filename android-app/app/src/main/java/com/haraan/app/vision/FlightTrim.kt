@@ -15,8 +15,57 @@ import kotlin.math.hypot
  * ball cannot make; everything before it is kept as measured.
  */
 object FlightTrim {
-    fun receding(run: List<BallSighting>, frameAspect: Float, stumps: Point2? = null): List<BallSighting> {
+    /** [run] with both ends cut to the ball itself: see [withoutTail] and [withoutLead]. */
+    fun receding(run: List<BallSighting>, frameAspect: Float, stumps: Point2? = null): List<BallSighting> =
+        withoutLead(withoutTail(run, frameAspect, stumps), frameAspect)
+
+    /**
+     * A TRACK THAT BEGAN ON SOMETHING ELSE. At 30 fps a flight is some fifteen points, and one or
+     * two that are not the ball at its start turn the speed right round: net09 joined three points
+     * of the bowler's arm to the ball and read 32 km/h for a ball 60 and 120 fps put at 89; net04
+     * began on the ball's own ghost, where it had been a frame before (what a frame difference
+     * leaves behind), and read 132 for 108.
+     *
+     * Coming down to the pitch the picture path is one smooth curve, so the six points that follow
+     * say where the ball was before them. The start is cut after the last point that is off that
+     * curve by a good part of a step — when the points before it are off it too: one stray
+     * point in a good flight is no reason to lose its start. Never judged across the bounce, where
+     * the path really does kink.
+     */
+    private fun withoutLead(run: List<BallSighting>, frameAspect: Float): List<BallSighting> {
+        val a = if (frameAspect > 0f) frameAspect.toDouble() else 1.0
+        val lowest = run.indices.maxByOrNull { run[it].y } ?: return run
+        // Alone off the curve, with good points before it: passed over, and not used to judge those.
+        val stray = HashSet<Int>()
+        for (i in minOf(run.size / 2, lowest - LEAD_POINTS) downTo 0) {
+            val next = (i + 1..lowest).filter { it !in stray }.take(LEAD_POINTS).map { run[it] }
+            if (next.size < LEAD_POINTS) continue
+            if (next.zipWithNext().any { (p, q) -> q.y <= p.y }) continue
+            val t0 = next.first().timestampMs
+            val ts = DoubleArray(LEAD_POINTS) { (next[it].timestampMs - t0) / 1000.0 }
+            val xs = DoubleArray(LEAD_POINTS) { next[it].x.toDouble() }
+            val ys = DoubleArray(LEAD_POINTS) { next[it].y / a }
+            fun offCurve(p: BallSighting): Boolean {
+                val t = (p.timestampMs - t0) / 1000.0
+                val x = WholeFlightFit.predict(ts, xs, t)
+                val y = WholeFlightFit.predict(ts, ys, t)
+                return hypot(p.x - x, p.y / a - y) > maxOf(LEAD_OFF_FW, hypot(x - xs[0], y - ys[0]) * LEAD_OFF_STEPS)
+            }
+            if (!offCurve(run[i])) continue
+            if ((maxOf(0, i - 2) until i).all { offCurve(run[it]) }) return run.subList(i + 1, run.size)
+            stray += i
+        }
+        return run
+    }
+
+    private fun withoutTail(run: List<BallSighting>, frameAspect: Float, stumps: Point2?): List<BallSighting> {
         if (run.size <= MIN_KEPT) return run
+        // Hit away: what follows the bat is not the delivery. At 60 fps (net08) three points of the
+        // hit stayed in, and the fit read 129 km/h for a ball the other rates put near 100.
+        if (stumps != null) {
+            FlightEnd.hitAwayAt(run, stumps, frameAspect)?.takeIf { it + 1 >= MIN_KEPT }
+                ?.let { return withoutTail(run.subList(0, it + 1), frameAspect, stumps) }
+        }
         val a = if (frameAspect > 0f) frameAspect.toDouble() else 1.0
         // The way across the picture the flight set out, from its first half.
         val half = run.subList(0, run.size / 2)
@@ -66,7 +115,14 @@ object FlightTrim {
                  */
                 val dx = abs(q.x - p.x).toDouble()
                 val recentSide = sideways.takeLast(RECENT).sorted()[RECENT / 2]
-                val veered = dx > SIDE_JUMP && dx / dt > recentSide * SIDE_SPEEDUP
+                /*
+                 * LOST, THEN SEEN WELL ACROSS. At 30 fps (net06, net10) the ball was lost for two
+                 * to five frames off the pitch and the track went on along the batter, at twice the
+                 * ball's sideways speed: too slow for the test above, far too fast for a ball that
+                 * only slows in the picture. After a gap less is asked.
+                 */
+                val afterGap = lost >= SIDE_GAP_MS && lost * 2 > usualGap * 3
+                val veered = dx > SIDE_JUMP && dx / dt > recentSide * (if (afterGap) SIDE_SPEEDUP_AFTER_GAP else SIDE_SPEEDUP)
                 if (tooFast || turnedBack || roseTooFar || veered) return run.subList(0, i)
             }
             if (stumps != null) {
@@ -121,6 +177,18 @@ object FlightTrim {
     /** A late step this far across (frame widths), at this many times the ball's sideways speed, is not the ball. */
     private const val SIDE_JUMP = 0.03
     private const val SIDE_SPEEDUP = 3.0
+
+    /** The same after the ball was unseen for this long and at least half as long again as usual. */
+    private const val SIDE_SPEEDUP_AFTER_GAP = 1.9
+    private const val SIDE_GAP_MS = 60L
+
+    /** The start is judged against this many points after it... */
+    private const val LEAD_POINTS = 6
+
+    /** ...and is off their curve by more than this, frame widths, and this share of the way to it. */
+    private const val LEAD_OFF_FW = 0.02
+    /** Ghosts and the arm came out a whole step off or more (net01, net04, net09), a true start half at worst. */
+    private const val LEAD_OFF_STEPS = 0.7
 
     /** Anywhere in the flight, a gap this many times the track's usual spacing (and at least this long) ends it. */
     private const val MAX_GAP_SPACINGS = 12L
