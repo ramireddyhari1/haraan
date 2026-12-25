@@ -33,6 +33,8 @@ import java.io.File
  *                 `span` (outer stump centres, frame widths) apart — the band names must
  *                 show however far down the pitch the stumps are.
  *
+ *   `?mode=map`   the pitch map with `n` made-up balls (default 14), `ball=leather` for red ones.
+ *
  * `?ball=miss` swaps in a ball sliding down leg.
  */
 class Replay3dPreviewActivity : ComponentActivity() {
@@ -50,6 +52,22 @@ class Replay3dPreviewActivity : ComponentActivity() {
         setContent {
             when (mode) {
                 "ar" -> ArPreview(flight)
+                "map" -> {
+                    val n = data.getQueryParameter("n")?.toIntOrNull() ?: 14
+                    val made = remember {
+                        val r = java.util.Random(4)
+                        List(n) { i ->
+                            val y = if (i % 9 == 8) -0.2 else if (i % 7 == 6) null else (4.6 + r.nextGaussian() * 2.4).coerceIn(0.2, 12.0)
+                            com.haraan.app.camera.PitchedBall("$i", 0L, y?.let { r.nextGaussian() * 0.35 }, y, 96.0 + r.nextInt(24))
+                        }
+                    }
+                    com.haraan.app.camera.PitchMapOverlay(
+                        balls = made,
+                        ball = if (data.getQueryParameter("ball") == "leather") BallDrag.LEATHER else BallDrag.TENNIS,
+                        filming = false,
+                        onClose = { finish() },
+                    )
+                }
                 "guide" -> GuidePreview(
                     bx = data.getQueryParameter("bx")?.toDoubleOrNull() ?: 0.614,
                     by = data.getQueryParameter("by")?.toDoubleOrNull() ?: 0.508,

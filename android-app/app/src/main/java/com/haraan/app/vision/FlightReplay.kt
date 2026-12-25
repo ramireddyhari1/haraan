@@ -853,13 +853,17 @@ private fun Color.compositeOver(under: Color): Color = Color(
 )
 
 /** One set of stumps: shaded round, a shadow on the pitch, bails that fly on a hit. */
-private fun DrawScope.stumps(
+internal fun DrawScope.stumps(
     camera: ReplayCamera,
     w: Double,
     h: Double,
     y: Double,
     glowing: Boolean,
     bailsLift: Float,
+    /** Where each stump's shadow falls: the banks of lights, or one sun. */
+    shadows: List<Pair<Double, Double>> = FLOOD_SHADOWS,
+    /** Drawn behind each stump, so pale wood shows on a pale pitch by day. */
+    edge: Color? = null,
 ) {
     val top = PitchGeometry.STUMP_HEIGHT_M
     fun at(p: Point3) = camera.project(p, w, h)?.let { Offset(it.x.toFloat(), it.y.toFloat()) }
@@ -875,11 +879,12 @@ private fun DrawScope.stumps(
         val head = at(Point3(x, y, top)) ?: continue
         val px = max(2.4f, camera.pixels(0.035, Point3(x, y, 0.35), w, h).toFloat())
         // Four faint shadows, one per bank of lights: the look of every night match.
-        for ((sx, sy) in FLOOD_SHADOWS) {
+        for ((sx, sy) in shadows) {
             at(Point3(x + sx, y + sy, 0.0))?.let { tip ->
                 drawLine(Color.Black.copy(alpha = 0.12f), base, tip, px, StrokeCap.Round)
             }
         }
+        edge?.let { drawLine(it, base, head, px + 1.4.dp.toPx(), StrokeCap.Butt) }
         val shade = if (glowing) {
             listOf(Color(0xFFFFE3E3), Color(0xFFF2B5B5), Color(0xFFB86A6A))
         } else {

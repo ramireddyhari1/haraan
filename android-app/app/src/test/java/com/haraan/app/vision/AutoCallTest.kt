@@ -45,4 +45,30 @@ class AutoCallTest {
         assertFalse("even with a speed", AutoCall.isDelivery(train, flight(), judged = true))
         assertTrue("a ball falls", AutoCall.isDelivery(track(9), flight(), judged = true))
     }
+
+    /** Slides from [x0] at [height] for [flat] points, after [falling] points coming down to it. */
+    private fun joined(atMs: Long, height: Float, falling: Int, flat: Int): List<BallSighting> =
+        (0 until falling).map { BallSighting(atMs + it * 33L, 0.30f + it * 0.03f, height - (falling - it) * 0.025f, 1f, 30) } +
+            (0 until flat).map { BallSighting(atMs + (falling + it) * 33L, 0.42f + it * 0.03f, height, 1f, 30) }
+
+    @Test
+    fun aPieceOfTheTrainThatBendsIsKnownByTheTrainBeforeIt() {
+        val bent = joined(3_000, 0.445f, falling = 5, flat = 4)
+        assertFalse("on its own it could be a ball", AutoCall.Passing().isMoreOfIt(bent))
+        val passing = AutoCall.Passing()
+        passing.isMoreOfIt(joined(0, 0.444f, falling = 0, flat = 8))
+        assertTrue(passing.isMoreOfIt(bent))
+    }
+
+    @Test
+    fun aBallBowledWhileTheTrainGoesPastIsStillABall() {
+        val passing = AutoCall.Passing()
+        passing.isMoreOfIt(joined(0, 0.444f, falling = 0, flat = 8))
+        // The first ball of the net clip, as the phone saw it with the train behind.
+        val ball = listOf(0.398f to 0.311f, 0.421f to 0.340f, 0.450f to 0.378f, 0.459f to 0.395f, 0.468f to 0.408f, 0.474f to 0.422f, 0.480f to 0.435f)
+            .mapIndexed { i, (x, y) -> BallSighting(1_500 + i * 33L, x, y, 1f, 30) }
+        assertFalse(passing.isMoreOfIt(ball))
+        assertFalse("long gone", passing.isMoreOfIt(joined(20_000, 0.445f, falling = 5, flat = 4)))
+        assertFalse("somewhere else in the picture", AutoCall.Passing().also { it.isMoreOfIt(joined(0, 0.30f, 0, 8)) }.isMoreOfIt(joined(900, 0.445f, 5, 4)))
+    }
 }

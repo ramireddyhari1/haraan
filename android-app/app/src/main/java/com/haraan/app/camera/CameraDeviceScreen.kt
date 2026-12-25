@@ -77,7 +77,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -784,6 +786,36 @@ private fun CameraMode(
     // The phone's own gallery: waiting clips, and sent ones for the admin-set hours.
     val galleryClips by uploadQueue.gallery.collectAsState()
     var showGallery by remember { mutableStateOf(false) }
+    var showPitchMap by remember { mutableStateOf(false) }
+    /*
+     * WHERE EVERY BALL LANDED, for the pitch map: kept for the session or the match, so leaving
+     * the camera and coming back does not lose the spell. A ball is put here the moment it is
+     * read, and moved if its clip reads it better.
+     */
+    val pitchMapKey = practiceId?.let { "session-$it" } ?: "match-${session.matchId}"
+    // This opening of the camera: clip numbers start again at 1 each time.
+    val pitchMapRun = remember { System.currentTimeMillis() }
+    var pitchedBalls by remember(pitchMapKey) { mutableStateOf<List<PitchedBall>>(emptyList()) }
+    fun changePitchMap(change: (List<PitchedBall>) -> List<PitchedBall>) {
+        val next = change(pitchedBalls)
+        if (next == pitchedBalls) return
+        pitchedBalls = next
+        PitchMapStore.save(ctx.applicationContext, pitchMapKey, next)
+    }
+    fun notePitched(generation: Int, flight: com.haraan.app.vision.Flight3d?) {
+        // Side-on, the stumps are not seen face-on and no landing is measured.
+        if (session.role != com.haraan.app.data.MatchDeviceRole.LBW_REVIEW) return
+        changePitchMap {
+            PitchMap.with(it, PitchedBall("$pitchMapRun-$generation", System.currentTimeMillis(), flight?.bounceX, flight?.bounceY, flight?.shownKmh))
+        }
+    }
+    LaunchedEffect(pitchMapKey) {
+        val saved = PitchMapStore.load(ctx.applicationContext, pitchMapKey)
+            // The test camera has no session of its own: a new day at the ground starts clean.
+            .filter { session.sessionToken != "debug_token" || pitchMapRun - it.atMs < TEST_MAP_KEEP_MS }
+        // Behind anything already bowled while it was read.
+        pitchedBalls = saved.filter { s -> pitchedBalls.none { it.id == s.id } } + pitchedBalls
+    }
 
     DisposableEffect(uploadQueue) {
         val listener = object : ClipUploadQueue.UploadListener {
@@ -1080,6 +1112,8 @@ private fun CameraMode(
     var bowlersEndBase by remember { mutableStateOf<com.haraan.app.vision.BowlersEnd?>(null) }
     // Steadied over many sightings: one taken through the bowler's stride moved the ground.
     val bowlersEndFilter = remember { com.haraan.app.vision.BowlersEndFilter() }
+    // Setup's box says where they are; the picture says how wide: see NearStumpsSize.
+    val nearStumpsSize = remember { com.haraan.app.vision.NearStumpsSize() }
     // The stumps steadied over many frames, for measuring the flight: see SteadyWicket.
     val steadyWicket = remember { com.haraan.app.vision.SteadyWicket() }
     // Its value as of the last frame, for drawing on the UI thread: see drawingLock.
@@ -1237,6 +1271,20 @@ private fun CameraMode(
     val ballResults = remember { java.util.concurrent.ConcurrentHashMap<Int, BallResult>() }
     // The debug video feed, when one stands in for the lens: its own file is the "clip".
     val feedRef = remember { java.util.concurrent.atomic.AtomicReference<VideoCameraFeed?>(null) }
+    /**
+     * Which clip each ball was filmed in, by when it was first seen. The next segment often starts
+     * in the very moment a ball has been read, and the result was filed under both clips: one ball
+     * landed twice on the pitch map (2026-12-26).
+     */
+    val ballClips = remember { LinkedHashMap<Long, Int>() }
+    fun clipOf(ballMs: Long?): Int {
+        if (ballMs == null) return clipGeneration
+        ballClips.entries.firstOrNull { kotlin.math.abs(it.key - ballMs) <= SAME_BALL_SEEN_MS }?.let { return it.value }
+        if (ballClips.size > 12) ballClips.remove(ballClips.keys.first())
+        return clipGeneration.also { ballClips[ballMs] = it }
+    }
+    /** A train or the like behind the ground, remembered from one call to the next. */
+    val passingBehind = remember { com.haraan.app.vision.AutoCall.Passing() }
     val refineSettled = remember { java.util.concurrent.ConcurrentHashMap.newKeySet<Int>() }
     /** A clip's start on the camera clock as measured from its ball (ClipClock), by generation. */
     val clipStartFixed = remember { java.util.concurrent.ConcurrentHashMap<Int, Double>() }
@@ -1351,6 +1399,7 @@ private fun CameraMode(
         cameraMotion.clearKeyframe()
         bowlersEndPinned = false
         bowlersEndHandPlaced = false
+        nearStumpsSize.stop()
     }
 
     DisposableEffect(Unit) {
@@ -1390,6 +1439,7 @@ private fun CameraMode(
         var lastAnalysisErrorLogMs = 0L
         var lastGateLogMs = 0L
         var idleAnalysisFrame = 0
+        var nearLookFrame = 0
         var lastLiveFrameMs = Long.MIN_VALUE / 2
         var lastLoupeMs = 0L
 
@@ -1856,6 +1906,31 @@ private fun CameraMode(
                         wicketLock = wicketTracker.lock()
                         pinToScene()
                         android.util.Log.i(ANALYSIS_TAG, "hand-placed stumps: size read from the picture")
+                    }
+                    // The bowler's set gets looks of its own until its width is known, never beside a ball.
+                    val nearToRead = bowlersEndBase?.takeIf { bowlersEndPinned && nearStumpsSize.settling }
+                    val lookMs = image.imageInfo.timestamp / 1_000_000
+                    if (nearToRead != null && stumpDetector.available && ++nearLookFrame % (if (thermalVeryHot) 8 else 4) == 0 &&
+                        latestBall?.let { lookMs - it.timestampMs > 1_500 } != false
+                    ) {
+                        val sightings = stumpDetector.detectCandidates(
+                            y = bytes,
+                            width = image.width,
+                            height = image.height,
+                            yRowStride = plane.rowStride,
+                            rotationDegrees = image.imageInfo.rotationDegrees,
+                            u = chroma,
+                            uRowStride = uPlane?.rowStride ?: 0,
+                            uPixelStride = uPlane?.pixelStride ?: 1,
+                            lookForStones = false,
+                            focus = nearStumpsSize.focus(nearToRead, uprightAspect),
+                            allowSearch = false,
+                        )
+                        nearStumpsSize.look(nearToRead, sightings)?.takeIf { bowlersEndBase === nearToRead }?.let { read ->
+                            bowlersEndBase = read
+                            scenePins.get()?.let { p -> p.near = p.near?.copy(spanFw = read.spanFw, riseFh = read.riseFh) }
+                            android.util.Log.i(ANALYSIS_TAG, "bowler's stumps: width read %.4f, was %.4f%s".format(read.spanFw, nearToRead.spanFw, if (nearStumpsSize.settling) "" else ", settled"))
+                        }
                     }
                     /*
                      * THE HAND-PLACED SETS GO WHERE THE PICTURE GOES (field test 2026-12-03).
@@ -2644,6 +2719,9 @@ private fun CameraMode(
          * while filming — how long it has been filming. One flat surface colour, no
          * gradient rims, no forever-pulsing lights.
          */
+        // Under every control, so it never tints one.
+        if (granted) FilmingGlow(filming = recording || autoRolling)
+
         run {
             /*
              * READY IS A PROMISE TO THE PLAYER, SO IT DOES NOT FLICKER.
@@ -2980,6 +3058,17 @@ private fun CameraMode(
                 ) { tint -> StumpsGlyph(Modifier.size(20.dp), tint) }
             }
             val rightTools: @Composable (Modifier) -> Unit = { slot ->
+                if (session.role == com.haraan.app.data.MatchDeviceRole.LBW_REVIEW) {
+                    ToolButton(
+                        label = "Pitch",
+                        active = false,
+                        onClick = {
+                            view.performHapticFeedback(Feel.SELECT)
+                            showPitchMap = true
+                        },
+                        modifier = slot,
+                    ) { tint -> PitchMapGlyph(Modifier.size(20.dp), tint) }
+                }
                 GalleryButton(
                     latest = galleryClips.firstOrNull(),
                     waitingCount = galleryClips.count { it.state != GalleryClip.State.SENT },
@@ -3061,8 +3150,6 @@ private fun CameraMode(
             }
         }
 
-        // Filming is said by the REC timer and the red stop button. A red edge round the picture
-        // was here too: it ran through the buttons and looked cut off (user, 2026-12-25).
         if (granted) {
             DeliveryDetectedFlash(
                 trigger = deliveryFlash,
@@ -3154,9 +3241,11 @@ private fun CameraMode(
                 val framesEnd = maxOf(flight.lastOrNull()?.timestampMs?.toDouble() ?: 0.0, path.endMs) + REPLAY_TAIL_MS
                 val frames = flight.firstOrNull()?.let { replayFrames.since(it.timestampMs - ReplayFrameRing.LEAD_MS) }.orEmpty()
                     .filter { it.first <= framesEnd }
-                android.util.Log.i(ANALYSIS_TAG, "result: ball ${flight.firstOrNull()?.timestampMs}, ${flight.size} pts, replay $replay, played $playedBallMs")
+                android.util.Log.i(ANALYSIS_TAG, "result: ball ${flight.firstOrNull()?.timestampMs}, ${flight.size} pts, replay $replay, played $playedBallMs; ${com.haraan.app.vision.AutoCall.describe(flight, metrics.flight3d)}")
                 // A refinement keeps the frames the first result had: they are the ball's.
-                ballResults[clipGeneration] = BallResult(path, metrics.flight3d, frames.takeIf { it.size >= 2 } ?: ballResults[clipGeneration]?.frames.orEmpty())
+                val clip = clipOf(flight.firstOrNull()?.timestampMs)
+                ballResults[clip] = BallResult(path, metrics.flight3d, frames.takeIf { it.size >= 2 } ?: ballResults[clip]?.frames.orEmpty())
+                notePitched(clip, metrics.flight3d)
                 when {
                     !replay -> liveResult?.let { old -> liveResult = LiveReplay(old.frames, path, metrics.flight3d?.shownKmh, metrics.flight3d, old.ballMs) }
                     // As a ball-tracking camera shows it: on the live picture, at once, and left
@@ -3208,7 +3297,7 @@ private fun CameraMode(
                 val (judgeQuad, judgeGround) = flightCameras(found, judgeLock, cameraIntrinsics, uprightWidthPx, uprightAspect, bowlersEndBase)
                 val fit = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { measureFlight(flight) }.first.flight3d
                 val before = autoHeld
-                val real = com.haraan.app.vision.AutoCall.isDelivery(flight, fit, judged = judgeQuad != null || judgeGround != null)
+                val real = !passingBehind.isMoreOfIt(flight) && com.haraan.app.vision.AutoCall.isDelivery(flight, fit, judged = judgeQuad != null || judgeGround != null)
                 val kept = before != null && (!real || !com.haraan.app.vision.AutoCall.replaces(before.first, before.second, flight, fit))
                 android.util.Log.i(ANALYSIS_TAG, "auto: ${com.haraan.app.vision.AutoCall.describe(flight, fit)}: ${if (kept) "kept the ball before it" else if (real) "a ball" else "not a ball"}")
                 android.util.Log.i(ANALYSIS_TAG, "auto ground: ${com.haraan.app.vision.AutoCall.describeGround(judgeLock, bowlersEndBase, cameraIntrinsics, uprightWidthPx, uprightAspect)}")
@@ -3448,6 +3537,7 @@ private fun CameraMode(
                     // The scorer called this ball dead: nothing was bowled worth keeping.
                     if (discardClip) {
                         discardClip = false
+                        changePitchMap { all -> all.filterNot { it.id == "$pitchMapRun-$thisGeneration" } }
                         runCatching { file.delete() }
                         view.performHapticFeedback(Feel.REMOVE)
                         return@startClip
@@ -3617,6 +3707,7 @@ private fun CameraMode(
                             if (generation != clipGeneration || recording) {
                                 val (metrics, path) = measureFlight(refinedTrack0)
                                 ballResults[generation] = BallResult(path, metrics.flight3d, ballResults[generation]?.frames.orEmpty())
+                                notePitched(generation, metrics.flight3d)
                                 return@launch
                             }
                             refinedFps = refined.fps
@@ -4003,6 +4094,11 @@ private fun CameraMode(
                     setupWatch++
                     // Real stumps seen in a box that was dragged, not sized: their size, the hand's place.
                     val nearRead = bowlersEndBase?.takeIf { !bowlersEndPinned && !put.nearSized && nearBox.contains(it.base, nearBox.width, 0.5) }
+                    // Setup opened again before the width was read, and only moved or left: still a guess.
+                    val nearStillGuess = nearHeld != null && nearStumpsSize.settling && nearHeld.riseFh?.let { rise ->
+                        kotlin.math.abs((nearBox.baseY - nearBox.topY) * (stumpsZoom / zoom.ratio) / rise - 1.0) < 0.01
+                    } == true
+                    nearStumpsSize.stop()
                     if (!put.nearFound) {
                         val k = com.haraan.app.vision.PitchGeometry.STUMP_CENTRES_SPAN_M / com.haraan.app.vision.PitchGeometry.STUMP_SET_WIDTH_M
                         bowlersEndBase = com.haraan.app.vision.BowlersEnd(
@@ -4015,6 +4111,7 @@ private fun CameraMode(
                     // follow the detector, the bowler's set wandered with every ball (2026-11-20).
                     bowlersEndHandPlaced = if (put.nearFound) bowlersEndPinned && bowlersEndHandPlaced else nearRead == null
                     bowlersEndPinned = bowlersEndBase != null
+                    nearStumpsSize.placed(sizedByHand = put.nearSized && !nearStillGuess)
                     stumpsZoom = zoom.ratio
                     pinToScene()
                     view.performHapticFeedback(Feel.COMMIT)
@@ -4110,6 +4207,16 @@ private fun CameraMode(
                     autoMode -> AUTO_REPLAY_HOLD_MS
                     else -> null
                 },
+            )
+        }
+        // A scorer's ball takes the screen back; Auto films on behind the map.
+        LaunchedEffect(recording, autoSegment) { if (recording && !autoSegment) showPitchMap = false }
+        if (showPitchMap) {
+            PitchMapOverlay(
+                balls = pitchedBalls,
+                ball = ball,
+                filming = recording || autoRolling,
+                onClose = { showPitchMap = false },
             )
         }
         if (showGallery) {
@@ -5127,6 +5234,102 @@ private const val LINE_VIEW_HALF_M = 0.6
 
 /** Outer stump centres from middle: half the wicket less half a stump. */
 private const val STUMP_CENTRE_M = com.haraan.app.vision.PitchGeometry.STUMP_SET_WIDTH_M / 2.0 - 0.0175
+
+/**
+ * FILMING, AS A RED GLOW MOVING ROUND THE EDGE OF THE SCREEN.
+ *
+ * What the user asked for (2026-12-25): the soft edge light a phone shows while its assistant is
+ * working, in red. It replaced a red line round the PICTURE, which ends inside the screen, so
+ * the line ran through the buttons and looked cut off. This one has no line at all: it is
+ * brightest at the glass, gone 30 dp in, and follows the phone's own rounded corners.
+ *
+ * The falloff is worked out once, small, and stretched ([glowMask]); each frame only turns the
+ * colours in it, [GLOW_FRAMES_PER_S] times a second. Built from stacked strokes it showed rings
+ * and cost the GPU four times the whole screen (Motorola, 2026-12-26).
+ * Only the drawing reads the clock, so nothing recomposes while it moves.
+ */
+@Composable
+private fun FilmingGlow(filming: Boolean) {
+    // Slow to go: Auto's next clip starts a moment after the last, and the glow must not blink.
+    val shown by animateFloatAsState(
+        if (filming) 1f else 0f,
+        tween(if (filming) 350 else 900, easing = FastOutSlowInEasing),
+        label = "filmingGlow",
+    )
+    val visible by remember { androidx.compose.runtime.derivedStateOf { shown > 0.01f } }
+    if (!visible) return
+    val clock = remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            clock.longValue = android.os.SystemClock.uptimeMillis()
+            delay(1_000L / GLOW_FRAMES_PER_S)
+        }
+    }
+    val view = LocalView.current
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val corner = remember(view, configuration) {
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            view.rootWindowInsets?.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT)?.radius?.toFloat()
+        } else {
+            null
+        } ?: 0f
+    }
+    androidx.compose.foundation.layout.Spacer(
+        Modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val centre = Offset(size.width / 2f, size.height / 2f)
+                // Two bright stretches chasing each other, never dark between them. The first and
+                // last stops match, so there is no seam where the sweep closes.
+                val shader = androidx.compose.ui.graphics.SweepGradientShader(
+                    centre,
+                    colors = listOf(GlowDeep, GlowHot, GlowDeep, GlowSoft, GlowDeep),
+                    colorStops = listOf(0f, 0.22f, 0.5f, 0.74f, 1f),
+                )
+                val turn = android.graphics.Matrix()
+                val mask = glowMask(size.width, size.height, corner, 34.dp.toPx())
+                val whole = android.graphics.RectF(0f, 0f, size.width, size.height)
+                // An alpha-only bitmap is painted in the shader's colours.
+                val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).apply { this.shader = shader }
+                onDrawBehind {
+                    val ms = clock.longValue
+                    turn.setRotate(ms % GLOW_LAP_MS * 360f / GLOW_LAP_MS, centre.x, centre.y)
+                    shader.setLocalMatrix(turn)
+                    val breath = 0.88f + 0.12f * kotlin.math.sin(ms % GLOW_BREATH_MS * 2.0 * Math.PI / GLOW_BREATH_MS).toFloat()
+                    paint.alpha = (255 * breath * shown).toInt().coerceIn(0, 255)
+                    drawContext.canvas.nativeCanvas.drawBitmap(mask, null, whole, paint)
+                }
+            },
+    )
+}
+
+/** How bright the glow is everywhere: full at the rounded edge of the glass, nothing [reach] px in. */
+private fun glowMask(width: Float, height: Float, corner: Float, reach: Float): android.graphics.Bitmap {
+    val w = (width / GLOW_MASK_SCALE).toInt().coerceAtLeast(1)
+    val h = (height / GLOW_MASK_SCALE).toInt().coerceAtLeast(1)
+    val alpha = IntArray(w * h)
+    for (y in 0 until h) for (x in 0 until w) {
+        // Distance in from the edge of a rounded rectangle.
+        val px = kotlin.math.abs((x + 0.5f) * width / w - width / 2f) - (width / 2f - corner)
+        val py = kotlin.math.abs((y + 0.5f) * height / h - height / 2f) - (height / 2f - corner)
+        val outside = kotlin.math.hypot(px.coerceAtLeast(0f), py.coerceAtLeast(0f))
+        val inward = corner - outside - maxOf(px, py).coerceAtMost(0f)
+        val near = (1f - inward / reach).coerceIn(0f, 1f)
+        // Steep at the glass and long in the tail, so there is no inner edge to read as a frame.
+        alpha[y * w + x] = (255 * 0.9f * near * near * near.let { 0.4f + 0.6f * it }).toInt() shl 24
+    }
+    return android.graphics.Bitmap.createBitmap(alpha, w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        .extractAlpha()
+}
+
+private const val GLOW_FRAMES_PER_S = 30L
+private const val GLOW_LAP_MS = 5_000L
+private const val GLOW_BREATH_MS = 3_200L
+/** The mask is this many times smaller than the screen; stretching it back is the smoothing. */
+private const val GLOW_MASK_SCALE = 6
+private val GlowHot = Color(0xFFFF3B30)
+private val GlowSoft = Color(0xD9FF453A)
+private val GlowDeep = Color(0x2EC81E1E)
 
 /**
  * WICKETS, on the camera phone, as soon as the ball is done.
@@ -6839,8 +7042,10 @@ private fun clockLabel(epochMs: Long): String =
  */
 private class ScenePins(
     val far: com.haraan.app.vision.WicketAnchor?,
-    val near: com.haraan.app.vision.BowlersEnd?,
+    near: com.haraan.app.vision.BowlersEnd?,
 ) {
+    /** Its width is read after it is placed: see NearStumpsSize. */
+    @Volatile var near = near
     @Volatile var applied: com.haraan.app.vision.FrameMotion? = null
     val follow = com.haraan.app.vision.PinFollow(listOfNotNull(far?.base, near?.base))
     /** The phone's tilt when they were placed: the first steady reading after. */
@@ -6878,3 +7083,9 @@ private fun keepMissedSegment(context: Context, file: java.io.File) {
 }
 
 private const val MISSED_KEEP = 15
+
+/** Two readings starting this close are of one ball; two balls are seconds apart. */
+private const val SAME_BALL_SEEN_MS = 700L
+
+/** How long the test camera's pitch map lasts; a session's or a match's is kept. */
+private const val TEST_MAP_KEEP_MS = 6 * 60 * 60 * 1_000L

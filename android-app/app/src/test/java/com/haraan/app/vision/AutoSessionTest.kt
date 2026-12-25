@@ -40,6 +40,7 @@ class AutoSessionTest {
             f.seek(k * (y.size + u.size).toLong()); f.readFully(y); f.readFully(u)
         }
         val shown = ArrayList<CalledDelivery>()
+        val passing = AutoCall.Passing()
         var held: CalledDelivery? = null
         var closeMs = 0L
         var armedMs = 0L
@@ -52,7 +53,9 @@ class AutoSessionTest {
                 for (c in chain.frame(y, u, ts)) {
                     if (held != null && c.track.first().timestampMs == held!!.track.first().timestampMs) continue
                     val h = held
+                    val more = passing.isMoreOfIt(c.track)
                     val said = when {
+                        more -> "dropped, more of what went past".also { if (h == null) chain.nextBall() }
                         !AutoCall.isDelivery(c.track, c.flight, judged = true) -> "dropped".also { if (h == null) chain.nextBall() }
                         h != null && !AutoCall.replaces(h.track, h.flight, c.track, c.flight) -> "kept the one before"
                         else -> "taken".also { held = c; closeMs = ts + 1_200 }

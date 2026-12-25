@@ -36,8 +36,12 @@ object AutoCall {
      * most runs of the same clip, once with a speed (2026-12-24). A ball bowled away from the
      * phone is always rising or falling in the picture; this keeps one height for most of its way.
      */
-    internal fun slidesAcross(track: List<BallSighting>, share: Float = FLAT_SHARE): Boolean {
+    internal fun slidesAcross(track: List<BallSighting>, share: Float = FLAT_SHARE): Boolean = slide(track, share) != null
+
+    /** The height in the picture [track] slid across at, when at least [share] of it did. */
+    private fun slide(track: List<BallSighting>, share: Float): Float? {
         var best = 0
+        var height = 0f
         for (i in track.indices) {
             var lo = track[i].y
             var hi = lo
@@ -45,10 +49,36 @@ object AutoCall {
                 lo = minOf(lo, track[j].y)
                 hi = maxOf(hi, track[j].y)
                 if (hi - lo > FLAT_HEIGHT) break
-                if (kotlin.math.abs(track[j].x - track[i].x) >= FLAT_TRAVEL) best = maxOf(best, j - i + 1)
+                if (kotlin.math.abs(track[j].x - track[i].x) >= FLAT_TRAVEL && j - i + 1 > best) {
+                    best = j - i + 1
+                    height = (lo + hi) / 2
+                }
             }
         }
-        return best >= track.size * share
+        return height.takeIf { best > 0 && best >= track.size * share }
+    }
+
+    /**
+     * WHAT IS GOING PAST BEHIND THE GROUND. A train takes a quarter of a minute, and each piece of
+     * it is a new track: most slide flat and are refused, but one joined on to a leaf or an arm
+     * bends enough to pass for a ball (user, 2026-12-26). Once something has slid across, less of
+     * the same line is enough to know the next piece by.
+     */
+    class Passing {
+        private val seen = ArrayDeque<Pair<Long, Float>>()
+
+        /** Whether [track] is more of what has just gone past. Tells it about the track as well. */
+        fun isMoreOfIt(track: List<BallSighting>): Boolean {
+            val at = track.lastOrNull()?.timestampMs ?: return false
+            seen.removeAll { at - it.first > PASSING_MS || it.first > at }
+            val part = slide(track, FLAT_SHARE_PASSING)
+            val more = part != null && seen.any { kotlin.math.abs(it.second - part) <= SAME_LINE }
+            val whole = slide(track, FLAT_SHARE)
+            if (whole != null || more) seen.addLast(at to (whole ?: part!!))
+            return more
+        }
+
+        fun clear() = seen.clear()
     }
 
     /**
@@ -78,7 +108,8 @@ object AutoCall {
         val a = track.first()
         val b = track.last()
         return "%d pts over %d ms, %.2f,%.2f to %.2f,%.2f, ".format(track.size, b.timestampMs - a.timestampMs, a.x, a.y, b.x, b.y) +
-            (flight?.let { f -> f.at(f.firstSeenMs).let { "%.0f km/h (%.0f average), first at %.1f m, %.1f high, pitched %.1f m".format(f.shownKmh ?: f.speedKmh, f.groundKmh, it.y, it.z, f.bounceY) } } ?: ("no 3D flight" + track.joinToString(" ", " [", "]") { "%.3f,%.3f".format(it.x, it.y) }))
+            (flight?.let { f -> f.at(f.firstSeenMs).let { "%.0f km/h (%.0f average), first at %.1f m, %.1f high, pitched %.1f m".format(f.shownKmh ?: f.speedKmh, f.groundKmh, it.y, it.z, f.bounceY) } } ?: "no 3D flight") +
+            track.joinToString(" ", " [", "]") { "%.3f,%.3f".format(it.x, it.y) }
     }
 
     /** With no fit, fewer points than this are a scrap: the false ones had 5 to 11. */
@@ -88,6 +119,10 @@ object AutoCall {
     private const val FLAT_SHARE = 0.6f
     /** Nothing says it is a ball, and a good part of it went straight across: the train, joined on to something else. */
     private const val FLAT_SHARE_UNFITTED = 0.35f
+    private const val FLAT_SHARE_PASSING = 0.35f
+    /** How long after one piece the next may still be the same train. */
+    private const val PASSING_MS = 6_000L
+    private const val SAME_LINE = 0.015f
     private const val FIRST_SEEN_MIN_M = 4.0
     private const val RELEASE_MIN_M = 0.4
     private const val RELEASE_MAX_M = 3.6
