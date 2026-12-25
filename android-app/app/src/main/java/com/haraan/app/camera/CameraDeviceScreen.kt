@@ -986,7 +986,6 @@ private fun CameraMode(
     var lastBounce by remember { mutableStateOf<com.haraan.app.vision.Bounce?>(null) }
     // Off by default: it is an aiming aid, not decoration, and it is in the way once the
     // phone is set. Persisted for the session so it does not reappear every delivery.
-    var showGuide by remember { mutableStateOf(true) }
 
     /*
      * THE SHAPE OF THE PICTURE THE ANALYSER IS SEEING, upright.
@@ -1114,18 +1113,14 @@ private fun CameraMode(
     // The phone's own gravity says nothing about footage another camera took.
     if (videoFeed == null) rememberDeviceTiltFeed()
 
-    /** The wicket placed by hand, two taps at the base of the outer stumps. */
-    var wicketTapping by remember { mutableStateOf(false) }
-    // The markings' Adjust: both sets dragged into place by hand (see MarkingsAdjust).
-    var adjusting by remember { mutableStateOf(false) }
-    // Set by Adjust: the bowler's stumps stay where the hand put them, not where the detector
-    // next sees them. Cleared by Reset, Setup, a turn of the phone, or the phone being moved.
+    // Set by Setup: the bowler's stumps stay where the hand put them, not where the detector
+    // next sees them. Cleared by a turn of the phone, or the phone being moved.
     var bowlersEndPinned by remember { mutableStateOf(false) }
     /** The bowler's set was put there by hand (rocks, nothing): drawn as stumps. */
     var bowlersEndHandPlaced by remember { mutableStateOf(false) }
-    /** Both sets as placed at the last Setup/Adjust Done, followed with the camera; see ScenePins. */
+    /** Both sets as placed at the last Setup Done, followed with the camera; see ScenePins. */
     val scenePins = remember { java.util.concurrent.atomic.AtomicReference<ScenePins?>(null) }
-    /** Setup or Adjust was just finished: the analyser measures from the new places at once. */
+    /** Setup was just finished: the analyser measures from the new places at once. */
     val stumpsPlaced = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     /** A finger is moving them, or they went back to the detector: stop following. */
     fun unpinFromScene() {
@@ -1143,19 +1138,8 @@ private fun CameraMode(
         stumpsPlaced.set(true)
     }
 
-    /*
-     * CALIBRATING FROM THE STUMPS, AND WHICH END THE PHONE IS AT.
-     *
-     * The end is the operator's to say — the phone cannot tell a bowler's stumps from a
-     * batter's — and it decides what every tap means. Six taps, the outer feet and the
-     * middle top at each end, solve the camera outright (see [StumpCalibration]); the quad
-     * that comes out outranks anything tapped or detected, because it was solved from the
-     * one landmark every ground has.
-     */
-    var cameraEnd by androidx.compose.runtime.saveable.rememberSaveable {
-        mutableStateOf(com.haraan.app.vision.CameraEnd.BOWLER)
-    }
-    var stumpCalTapping by remember { mutableStateOf(false) }
+    /** The phone stands behind the bowler's stumps; Setup places both sets from there. */
+    val cameraEnd = com.haraan.app.vision.CameraEnd.BOWLER
 
     /*
      * AUTO: FILMING WITH NOBODY SCORING.
@@ -1200,10 +1184,6 @@ private fun CameraMode(
     /** A flight called while [autoRolling]: it belongs to the segment about to start. */
     var gapCall by remember { mutableStateOf<List<com.haraan.app.vision.BallSighting>?>(null) }
     var deliveryFlash by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    var stumpCalTaps by remember { mutableStateOf<List<com.haraan.app.vision.Point2>>(emptyList()) }
-    var stumpQuad by remember { mutableStateOf<com.haraan.app.vision.PitchQuad?>(null) }
-    var calibrationNote by remember { mutableStateOf<String?>(null) }
-    var wicketTaps by remember { mutableStateOf<List<com.haraan.app.vision.Point2>>(emptyList()) }
 
     /*
      * The last delivery's numbers, worked out once when the clip ends.
@@ -1294,7 +1274,7 @@ private fun CameraMode(
     var setupNote by remember { mutableStateOf<String?>(null) }
     /** The phone moved since the stumps were set: the chip asks for a check instead of READY. */
     var stumpsNeedCheck by remember { mutableStateOf(false) }
-    /** Bumped on each Setup/Adjust Done, so the moved-watch is armed afresh every time. */
+    /** Bumped on each Setup Done, so the moved-watch is armed afresh every time. */
     var setupWatch by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var showAr by remember { mutableStateOf(false) }
     var replayClip by remember { mutableStateOf<ReplayClip?>(null) }
@@ -1308,7 +1288,7 @@ private fun CameraMode(
     /*
      * THE MAGNIFIER'S PICTURE, from the analyser, upright. Grabbing the preview instead
      * (PreviewView.bitmap) copied the screen on the main thread, ~100 ms each time, and the
-     * drag it was meant to help stuttered (2026-11-20). Only made while Setup or Adjust is open.
+     * drag it was meant to help stuttered (2026-11-20). Only made while Setup is open.
      */
     val loupeWanted = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     val loupeFrame = remember { java.util.concurrent.atomic.AtomicReference<android.graphics.Bitmap?>(null) }
@@ -1354,10 +1334,6 @@ private fun CameraMode(
         pitchQuad = null
         tappedCorners = emptyList()
         tapping = false
-        // Solved in the old orientation: describes nothing in this one.
-        stumpQuad = null
-        stumpCalTaps = emptyList()
-        stumpCalTapping = false
         /*
          * Auto-detected wicket is reset on rotation so it immediately re-detects upright
          * in the new orientation/aspect ratio without carrying stale rotated coordinates.
@@ -1370,14 +1346,11 @@ private fun CameraMode(
             wicketDiagnostics = wicketTracker.diagnostics()
         }
         cameraMotion.reset()
-        wicketTaps = emptyList()
-        wicketTapping = false
         // Placed in the old orientation: describes nothing in this one.
         scenePins.set(null)
         cameraMotion.clearKeyframe()
         bowlersEndPinned = false
         bowlersEndHandPlaced = false
-        adjusting = false
     }
 
     DisposableEffect(Unit) {
@@ -1516,8 +1489,7 @@ private fun CameraMode(
                         // Corners set by hand outrank a detected quad, so once there are
                         // four of them the Hough transform is looking for an answer that
                         // has already been given.
-                        tappedCorners.size < 4 &&
-                        stumpQuad == null
+                        tappedCorners.size < 4
                     // Vision yields to heat. Filming is the product; this is bolted to the
                     // side of it, and a phone that throttles its encoder mid-delivery has
                     // lost the thing the operator is actually standing there to do.
@@ -1641,7 +1613,7 @@ private fun CameraMode(
                     )
 
                     /*
-                     * READY MEANS THE NEXT BALL. After Setup or Adjust the steadied stumps still
+                     * READY MEANS THE NEXT BALL. After Setup the steadied stumps still
                      * held the old place, or nothing until the new one had been looked at fifteen
                      * times: two seconds in Auto, and never while a scorer's clip was filming, so the
                      * first balls after READY were missed (testers, 2026-12-24). What the hand placed
@@ -2213,14 +2185,14 @@ private fun CameraMode(
                 ).takeIf { it.isPlausible() }
             }
         }
-        val found = stumpQuad ?: tappedQuad ?: pitchQuad?.copy(cameraEnd = cameraEnd)
+        val found = tappedQuad ?: pitchQuad?.copy(cameraEnd = cameraEnd)
         // READY: the wicket is locked and the length guide is laid on the real ground.
         val guideReady by remember {
             androidx.compose.runtime.derivedStateOf {
                 wicketLock?.let { it.state != com.haraan.app.vision.WicketTrackState.TENTATIVE } == true
             }
         }
-        if (showGuide && granted && found != null) {
+        if (granted && found != null) {
             /*
              * FOUND. The guide is now the pitch, not a picture of one: drawn from the
              * corners the detector located, in that pitch's own perspective.
@@ -2268,7 +2240,7 @@ private fun CameraMode(
                     }
                 }
             }
-        } else if (showGuide && granted && !guideReady) {
+        } else if (granted && !guideReady) {
             // A fixed aiming funnel, for before anything is found. Once the wicket locks, the
             // length guide is drawn on the real ground and this generic shape — which knows
             // nothing about where the pitch is — would only contradict it.
@@ -2511,7 +2483,7 @@ private fun CameraMode(
         }
         // Off unless switched on in haraan://vision-check; read when the screen opens.
         val groundReadoutOn = remember { com.haraan.app.vision.GroundReadout.isOn(ctx) }
-        if (groundReadoutOn && granted && !setupAligning && !adjusting) {
+        if (groundReadoutOn && granted && !setupAligning) {
             /*
              * GROUND READOUT (debug builds). Field test 2026-12-10: the creases leaned ~4° on a
              * level phone and the bowler's crease sat a metre in front of the real stumps, and a
@@ -2546,87 +2518,6 @@ private fun CameraMode(
                         .background(Color.Black.copy(alpha = 0.6f), androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
                         .padding(horizontal = 6.dp, vertical = 4.dp),
                 )
-            }
-        }
-
-        /*
-         * PLACING THE WICKET BY HAND.
-         *
-         * Two taps, at the base of each outer stump. The detector will fail on a wicket in
-         * shadow, behind a batter, or made of a stone with a bail-coloured chip in it, and a
-         * calibration that only works when the detector agrees is not a calibration. A
-         * person who can see the wicket can always point at it.
-         *
-         * Its own overlay and its own taps rather than a mode on the corner flow, because
-         * the two are answering different questions and a shared "tapping" flag would let an
-         * interrupted corner sequence finish as a wicket.
-         */
-        if (wicketTapping && granted) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .pointerInput(uprightAspect) {
-                        detectTapGestures { offset ->
-                            val box = com.haraan.app.vision.FrameBox.letterbox(
-                                size.width.toFloat(),
-                                size.height.toFloat(),
-                                uprightAspect,
-                            )
-                            // A tap on a letterbox bar is outside the analysed frame, where
-                            // no detector can ever agree with it.
-                            if (!box.contains(offset)) return@detectTapGestures
-                            val next = wicketTaps + box.toFrame(offset)
-                            wicketTaps = next
-                            if (next.size >= 2) {
-                                wicketTracker.lockManually(
-                                    baseLeft = next[0],
-                                    baseRight = next[1],
-                                    // The optional third tap is the top of a stump, and it
-                                    // buys the vertical scale. The two base points cannot
-                                    // give it at any price: they are collinear, and a line
-                                    // fixes distances only along itself.
-                                    top = next.getOrNull(2),
-                                    kind = com.haraan.app.vision.WicketKind.STUMPS,
-                                    frameAspect = uprightAspect,
-                                )
-                                wicketLock = wicketTracker.lock()
-                                wicketDiagnostics = wicketTracker.diagnostics()
-                            }
-                            // Told by feel, because the person doing this is looking at a
-                            // wicket rather than at the phone.
-                            view.performHapticFeedback(if (next.size >= 2) Feel.COMMIT else Feel.TICK)
-                            if (next.size >= 3) {
-                                wicketTapping = false
-                                wicketTaps = emptyList()
-                            }
-                        }
-                    },
-            ) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val box = com.haraan.app.vision.FrameBox.letterbox(
-                        size.width,
-                        size.height,
-                        uprightAspect,
-                    )
-                    wicketTaps.forEachIndexed { i, point ->
-                        val o = box.toView(point)
-                        drawCircle(Color(0xFFBDD3FF), radius = 7.dp.toPx(), center = o)
-                        drawCircle(
-                            Color.Black.copy(alpha = 0.6f),
-                            radius = 7.dp.toPx(),
-                            center = o,
-                            style = Stroke(width = 1.5.dp.toPx()),
-                        )
-                        if (i > 0) {
-                            drawLine(
-                                Color(0xFFBDD3FF).copy(alpha = 0.75f),
-                                box.toView(wicketTaps[i - 1]),
-                                o,
-                                strokeWidth = 2.dp.toPx(),
-                            )
-                        }
-                    }
-                }
             }
         }
 
@@ -2738,77 +2629,6 @@ private fun CameraMode(
             }
         }
 
-        if (stumpCalTapping && granted) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .pointerInput(uprightAspect, cameraEnd) {
-                        detectTapGestures { offset ->
-                            // Normalised against the PICTURE, as every calibration tap must be.
-                            val frame = frameRect(size.width.toFloat(), size.height.toFloat(), uprightAspect)
-                            if (!frame.contains(offset)) return@detectTapGestures
-                            val local = frame.normalise(offset)
-                            val next = stumpCalTaps + com.haraan.app.vision.Point2(local.x.toDouble(), local.y.toDouble())
-                            if (next.size < 6) {
-                                stumpCalTaps = next
-                                calibrationNote = null
-                                view.performHapticFeedback(Feel.TICK)
-                                return@detectTapGestures
-                            }
-                            val result = com.haraan.app.vision.StumpCalibration.solve(
-                                com.haraan.app.vision.StumpCalibration.Taps(next[0], next[1], next[2], next[3], next[4], next[5]),
-                                cameraEnd,
-                                uprightAspect,
-                            )
-                            if (result == null || !result.trustworthy) {
-                                // Kept in the flow: start the six again rather than leave.
-                                stumpCalTaps = emptyList()
-                                calibrationNote = "Those taps don't fit one camera — start again from the near stumps"
-                                view.performHapticFeedback(Feel.REMOVE)
-                            } else {
-                                stumpQuad = result.quad
-                                stumpCalTaps = emptyList()
-                                stumpCalTapping = false
-                                calibrationNote = "Calibrated · camera %.1f m up".format(result.cameraHeightM)
-                                view.performHapticFeedback(Feel.COMMIT)
-                            }
-                        }
-                    },
-            ) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val frame = frameRect(size.width, size.height, uprightAspect)
-                    stumpCalTaps.forEachIndexed { i, point ->
-                        val o = frame.at(point.x.toFloat(), point.y.toFloat())
-                        val top = i % 3 == 2
-                        drawCircle(Color(0xFF2563EB), radius = 7.dp.toPx(), center = o)
-                        drawCircle(Color.White, radius = 7.dp.toPx(), center = o, style = Stroke(width = 1.8.dp.toPx()))
-                        // A top is joined down to the feet it stands between.
-                        if (top) {
-                            val l = stumpCalTaps[i - 2]
-                            val r = stumpCalTaps[i - 1]
-                            val foot = frame.at(((l.x + r.x) / 2).toFloat(), ((l.y + r.y) / 2).toFloat())
-                            drawLine(Color.White.copy(alpha = 0.8f), foot, o, strokeWidth = 2.dp.toPx())
-                        } else if (i % 3 == 1) {
-                            drawLine(
-                                Color.White.copy(alpha = 0.8f),
-                                frame.at(stumpCalTaps[i - 1].x.toFloat(), stumpCalTaps[i - 1].y.toFloat()),
-                                o,
-                                strokeWidth = 2.dp.toPx(),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        /*
-         * THE PANEL STANDS DOWN WHILE A WICKET IS BEING PLACED.
-         *
-         * Found on a phone with three stumps in frame: a Compose surface that handles its
-         * own touches eats every tap inside it, so every tap aimed at a stump under the
-         * chrome did nothing. While somebody is pointing at a wicket the whole picture IS
-         * the control; the prompt and the way out are drawn separately below.
-         */
         /*
          * THE CHROME, drawn the way a camera draws it.
          *
@@ -2824,7 +2644,7 @@ private fun CameraMode(
          * while filming — how long it has been filming. One flat surface colour, no
          * gradient rims, no forever-pulsing lights.
          */
-        if (!wicketTapping && !stumpCalTapping) {
+        run {
             /*
              * READY IS A PROMISE TO THE PLAYER, SO IT DOES NOT FLICKER.
              *
@@ -2864,6 +2684,16 @@ private fun CameraMode(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
                         .background(Scrim)
+                        // The engineer's readout: a long press, and only in a test build.
+                        .then(
+                            if (com.haraan.app.BuildConfig.DEBUG) {
+                                Modifier.pointerInput(Unit) {
+                                    detectTapGestures(onLongPress = { showAdminPanel = !showAdminPanel })
+                                }
+                            } else {
+                                Modifier
+                            },
+                        )
                         .padding(start = 11.dp, end = 13.dp, top = 7.dp, bottom = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -2923,26 +2753,23 @@ private fun CameraMode(
                         RawClipSaver.setOn(ctx, next)
                     },
                 )
-                Spacer(Modifier.width(8.dp))
-                AutoChip(
-                    on = autoMode,
-                    onToggle = {
-                        autoMode = !autoMode
-                        view.performHapticFeedback(Feel.SELECT)
-                        // Off while an Auto segment is running: stop it, and let the finish
-                        // drop it as it would any segment without a ball.
-                        if (!autoMode && autoSegment && calledFlight == null) {
-                            activeRecording?.stop()
-                            activeRecording = null
-                        }
-                    },
-                )
-                Spacer(Modifier.width(8.dp))
-                ChromeIconButton(
-                    active = showAdminPanel,
-                    description = "Wicket diagnostics",
-                    onClick = { showAdminPanel = !showAdminPanel },
-                ) { tint -> TuningGearGlyph(Modifier.size(16.dp), tint) }
+                // Not while the stumps are being placed: nothing films until Done.
+                if (!setupAligning) {
+                    Spacer(Modifier.width(8.dp))
+                    AutoChip(
+                        on = autoMode,
+                        onToggle = {
+                            autoMode = !autoMode
+                            view.performHapticFeedback(Feel.SELECT)
+                            // Off while an Auto segment is running: stop it, and let the finish
+                            // drop it as it would any segment without a ball.
+                            if (!autoMode && autoSegment && calledFlight == null) {
+                                activeRecording?.stop()
+                                activeRecording = null
+                            }
+                        },
+                    )
+                }
                 Spacer(Modifier.width(8.dp))
                 ChromeIconButton(active = false, description = "Leave", onClick = onExit) { tint ->
                     ExitCrossGlyph(Modifier.size(13.dp), tint)
@@ -2971,8 +2798,8 @@ private fun CameraMode(
                         thermalThrottled -> Warn to "Phone is hot · tracking paused"
                         // Nothing is filmed while the stumps are being placed: READY here lost the
                         // balls bowled before Done (seen on the phone, 2026-12-24).
-                        setupAligning || adjusting -> Ink.copy(alpha = 0.45f) to "Tap Done to start"
-                        stumpsNeedCheck -> Warn to "CHECK STUMPS · tap Adjust"
+                        setupAligning -> Ink.copy(alpha = 0.45f) to "Tap Done to start"
+                        stumpsNeedCheck -> Warn to "Phone moved · tap Stumps"
                         isReady -> Good to "READY"
                         else -> Ink.copy(alpha = 0.45f) to "Detecting stumps…"
                     }
@@ -3063,7 +2890,8 @@ private fun CameraMode(
             }
 
             // ── The last ball's numbers, down the left edge ──
-            if (!showAdminPanel) {
+            // Nothing there until a ball has been filmed: an empty box is only in the way.
+            if (!showAdminPanel && !setupAligning && (lastMetrics != null || replayClip != null)) {
                 DeliveryMetricsStack(
                     metrics = lastMetrics,
                     // Dim only while the ball is still in the air; once it is called, these
@@ -3103,7 +2931,7 @@ private fun CameraMode(
              * moves the stumps in the picture, so with stumps already placed it reopens Setup to
              * put them back on the real ones.
              */
-            if (granted && !recording && !adjusting && !setupAligning && zoom.max > 1.05f) {
+            if (granted && !recording && !setupAligning && zoom.max > 1.05f) {
                 Box(
                     Modifier
                         .align(Alignment.TopEnd)
@@ -3122,55 +2950,36 @@ private fun CameraMode(
             }
 
             // ── The tools, in one bar across the bottom with the shutter in its middle ──
-            // Adjust and Setup both own the bottom of the screen while they run.
-            val placing = adjusting || setupAligning
-            val manual = wicketDiagnostics.lockSource == com.haraan.app.vision.WicketLockSource.MANUAL
+            /*
+             * TWO TOOLS (user, 2026-12-25: "some buttons the user doesn't need"). Guide, Setup,
+             * Adjust and Calibrate were four ways into one job, putting the stumps in place, and
+             * nobody at a ground could say which to use. Setup does all of it, so it is the one
+             * that stayed, named for what it is about.
+             */
             val leftTools: @Composable (Modifier) -> Unit = { slot ->
                 ToolButton(
-                    label = "Guide",
-                    active = showGuide,
-                    onClick = { showGuide = !showGuide },
-                    modifier = slot,
-                ) { tint -> PitchGlyph(Modifier.size(20.dp), tint) }
-                ToolButton(
-                    label = "Setup",
-                    active = setupAligning,
-                    onClick = { setupAligning = !setupAligning },
-                    modifier = slot,
-                ) { tint -> CalibrateGlyph(Modifier.size(20.dp), tint) }
-                // Something to put right once anything is known; tapping the feet before that.
-                // Clearing a hand-placed lock is Adjust's Reset.
-                val canAdjust = manual || wicketLock != null || bowlersEndBase != null
-                ToolButton(
-                    // Says what a tap will do, not what the state is called.
-                    label = if (canAdjust) "Adjust" else "Wicket",
-                    active = adjusting || manual,
+                    label = "Stumps",
+                    active = stumpsNeedCheck,
                     onClick = {
-                        wicketTaps = emptyList()
-                        if (canAdjust) {
-                            // The lines are what the rings are placed by.
-                            showGuide = true
-                            adjusting = true
+                        // Placing waits for the camera to stop filming. An Auto segment with no
+                        // ball in it stops here, or the tap did nothing for up to ten seconds; a
+                        // ball being filmed is never cut for it.
+                        val emptyAuto = autoSegment && calledFlight == null
+                        if (recording && !emptyAuto) {
+                            view.performHapticFeedback(Feel.REMOVE)
                         } else {
-                            wicketTapping = true
+                            if (recording) {
+                                activeRecording?.stop()
+                                activeRecording = null
+                            }
+                            view.performHapticFeedback(Feel.SELECT)
+                            setupAligning = true
                         }
                     },
                     modifier = slot,
                 ) { tint -> StumpsGlyph(Modifier.size(20.dp), tint) }
             }
             val rightTools: @Composable (Modifier) -> Unit = { slot ->
-                ToolButton(
-                    // One word, always: whether the pitch is already calibrated is said by
-                    // the ring, not by a longer label that shoves the row sideways.
-                    label = "Calibrate",
-                    active = stumpQuad != null,
-                    onClick = {
-                        stumpCalTaps = emptyList()
-                        calibrationNote = null
-                        stumpCalTapping = true
-                    },
-                    modifier = slot,
-                ) { tint -> CalibrateGlyph(Modifier.size(20.dp), tint) }
                 GalleryButton(
                     latest = galleryClips.firstOrNull(),
                     waitingCount = galleryClips.count { it.state != GalleryClip.State.SENT },
@@ -3183,14 +2992,14 @@ private fun CameraMode(
             }
 
             /*
-             * A PLACING STEP TAKES THE SCREEN. Adjust and Setup each put a panel over the
-             * bottom edge and an overlay that eats every touch, so the bar, the shutter and
+             * PLACING THE STUMPS TAKES THE SCREEN. Setup puts a panel over the
+             * bottom edge with an overlay that eats every touch, so the bar, the shutter and
              * the last ball's big length underneath are unreachable — and on a field test
              * they read straight through the panel's glass: "Reset" on top of "Guide", the
              * toast through the body text. While stumps are being placed the picture and
              * the handles are the screen.
              */
-            if (!placing) {
+            if (!setupAligning) {
                 if (landscape) {
                     Row(
                         Modifier
@@ -3215,14 +3024,14 @@ private fun CameraMode(
                      *
                      * It used to be a rail pinned to each bottom corner and the shutter
                      * dropped between them: the two rails sat 14 dp lower than the shutter's
-                     * waist, the gap from Adjust to the shutter was half the gap on the other
+                     * waist, the gap from the last tool to the shutter was half the gap on the other
                      * side, and the five labels landed on three different lines. It read like
                      * three separate things that happened to share an edge.
                      *
                      * Now the glyphs are centred on the shutter's own centre line, every tool
                      * has the same slot width, and each half of the bar divides the space
-                     * between the screen's margin and the shutter evenly — so Guide and Clips
-                     * hold the corners, the shutter is dead centre, and the labels read as
+                     * between the screen's margin and the shutter evenly — so Stumps and Clips
+                     * stand either side, the shutter is dead centre, and the labels read as
                      * one line of type.
                      */
                     Row(
@@ -3252,16 +3061,9 @@ private fun CameraMode(
             }
         }
 
-        /*
-         * FILMING, SAID BY THE EDGES OF THE SCREEN.
-         *
-         * The person holding this phone is watching the bowler, not the screen, so the start
-         * of a clip has to reach the corner of their eye: the edges flash red twice, then
-         * keep a slow breath for as long as the clip runs. The picture itself gets a thin red
-         * line too, drawn on the footage rather than the letterbox.
-         */
+        // Filming is said by the REC timer and the red stop button. A red edge round the picture
+        // was here too: it ran through the buttons and looked cut off (user, 2026-12-25).
         if (granted) {
-            RecordingEdgeGlow(recording = recording, uprightAspect = uprightAspect)
             DeliveryDetectedFlash(
                 trigger = deliveryFlash,
                 modifier = Modifier
@@ -3269,91 +3071,6 @@ private fun CameraMode(
                     .statusBarsPadding()
                     .padding(top = 64.dp),
             )
-        }
-
-        if (stumpCalTapping && granted) {
-            StumpCalibrationPrompt(
-                end = cameraEnd,
-                tapsDone = stumpCalTaps.size,
-                note = calibrationNote,
-                onEnd = { end ->
-                    cameraEnd = end
-                    stumpCalTaps = emptyList()
-                },
-                onUndo = { stumpCalTaps = stumpCalTaps.dropLast(1) },
-                onCancel = {
-                    stumpCalTapping = false
-                    stumpCalTaps = emptyList()
-                    calibrationNote = null
-                },
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .displayCutoutPadding()
-                    .padding(start = 16.dp, end = 16.dp, top = 52.dp),
-            )
-        } else if (calibrationNote != null && !recording) {
-            // The result, briefly, where the prompt was.
-            LaunchedEffect(calibrationNote) {
-                delay(2_500)
-                calibrationNote = null
-            }
-            Text(
-                calibrationNote.orEmpty(),
-                color = Ink,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(top = 64.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color.Black.copy(alpha = 0.66f))
-                    .padding(horizontal = 13.dp, vertical = 9.dp),
-            )
-        }
-
-        // And what replaces it: the one instruction that matters, and the way out. Bottom
-        // centre, clear of the picture, where a thumb already is.
-        if (wicketTapping && granted) {
-            Column(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .displayCutoutPadding()
-                    .padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    when (wicketTaps.size) {
-                        0 -> "Tap the outside of one stump, at the ground"
-                        1 -> "Now the far stump, at the ground"
-                        else -> "Optional: tap the top of a stump"
-                    },
-                    color = Ink,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color.Black.copy(alpha = 0.66f))
-                        .padding(horizontal = 13.dp, vertical = 9.dp),
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Cancel",
-                    color = Color(0xFFBDD3FF),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color.Black.copy(alpha = 0.66f))
-                        .clickableCapture(enabled = true) {
-                            wicketTapping = false
-                            wicketTaps = emptyList()
-                        }
-                        .padding(horizontal = 16.dp, vertical = 9.dp),
-                )
-            }
         }
 
         /*
@@ -3562,8 +3279,8 @@ private fun CameraMode(
          * THE AUTO LOOP. Starts the next segment whenever nothing else needs the screen: not
          * recording, no replay up, nobody tapping out a calibration.
          */
-        LaunchedEffect(autoMode, tooSlowToTrack, recording, showAr, showReplay, showVideo, liveSequence, setupAligning, stumpCalTapping, wicketTapping, adjusting, videoCapture) {
-            if (!autoMode || tooSlowToTrack || recording || showAr || showReplay || showVideo || liveSequence != null || setupAligning || stumpCalTapping || wicketTapping || adjusting) {
+        LaunchedEffect(autoMode, tooSlowToTrack, recording, showAr, showReplay, showVideo, liveSequence, setupAligning, videoCapture) {
+            if (!autoMode || tooSlowToTrack || recording || showAr || showReplay || showVideo || liveSequence != null || setupAligning) {
                 // Something took the screen, or Auto went off, between two segments: stop watching.
                 if (autoRolling && !recording) {
                     autoRolling = false
@@ -4102,7 +3819,7 @@ private fun CameraMode(
             else -> "Films on the scorer's BALL · or tap to film"
         }
         // Hidden while stumps are being placed: see the control bar above.
-        if (!adjusting && !setupAligning) ShutterControl(
+        if (!setupAligning) ShutterControl(
             modifier = Modifier
                 .align(if (landscape) Alignment.CenterEnd else Alignment.BottomCenter)
                 // The bars and the cutout move with the phone; asking for both lets the
@@ -4219,9 +3936,9 @@ private fun CameraMode(
                 onDone = { showAr = false },
             )
         }
-        LaunchedEffect(setupAligning, adjusting) {
-            loupeWanted.set(setupAligning || adjusting)
-            if (!setupAligning && !adjusting) loupeFrame.set(null)
+        LaunchedEffect(setupAligning) {
+            loupeWanted.set(setupAligning)
+            if (!setupAligning) loupeFrame.set(null)
         }
         // The lens zoomed: every range and speed reads the focal length at this zoom.
         LaunchedEffect(zoom.ratio, cameraIntrinsicsBase) {
@@ -4310,79 +4027,16 @@ private fun CameraMode(
                 onZoom = { zoom.set(it) },
             )
         }
-        if (adjusting && granted && !recording) {
-            // Where a set has never been seen, its ring starts where Setup's box would be.
-            val guide = com.haraan.app.vision.StumpAlignGuide.guide(cameraIntrinsics?.focalFw ?: 1.4, uprightAspect)
-            val k = com.haraan.app.vision.PitchGeometry.STUMP_CENTRES_SPAN_M / com.haraan.app.vision.PitchGeometry.STUMP_SET_WIDTH_M
-            MarkingsAdjust(
-                uprightAspect = uprightAspect,
-                far = wicketLock?.takeIf { it.kind == com.haraan.app.vision.WicketKind.STUMPS }?.anchor
-                    ?: com.haraan.app.vision.WicketAnchor(
-                        com.haraan.app.vision.Point2(guide.far.centreX - guide.far.width * k / 2, guide.far.baseY),
-                        com.haraan.app.vision.Point2(guide.far.centreX + guide.far.width * k / 2, guide.far.baseY),
-                        com.haraan.app.vision.Point2(guide.far.centreX, guide.far.topY),
-                    ),
-                near = bowlersEndBase ?: com.haraan.app.vision.BowlersEnd(
-                    com.haraan.app.vision.Point2(guide.near.centreX, guide.near.baseY),
-                    guide.near.width * k,
-                    guide.near.baseY - guide.near.topY,
-                ),
-                onFar = { moved ->
-                    unpinFromScene()
-                    wicketTracker.placeManually(moved, uprightAspect)
-                    wicketLock = wicketTracker.lock()
-                    wicketDiagnostics = wicketTracker.diagnostics()
-                },
-                onNear = { moved ->
-                    unpinFromScene()
-                    bowlersEndPinned = true
-                    bowlersEndHandPlaced = true
-                    bowlersEndBase = moved
-                },
-                onReset = {
-                    // Back to the detector for both sets.
-                    unpinFromScene()
-                    wicketTracker.clearManualLock()
-                    wicketLock = wicketTracker.lock()
-                    wicketDiagnostics = wicketTracker.diagnostics()
-                    bowlersEndPinned = false
-                    bowlersEndHandPlaced = false
-                    bowlersEndFilter.clear()
-                    stumpsPlaced.set(true)
-                    view.performHapticFeedback(Feel.REMOVE)
-                    adjusting = false
-                },
-                onDone = { far, near ->
-                    // Held from here — as Setup's are, and kept even if the phone is knocked
-                    // (it says so). Both sets, dragged or not: a detected lock left alone would
-                    // still be let go the next time the batter hid it.
-                    wicketTracker.placeManually(far, uprightAspect)
-                    wicketLock = wicketTracker.lock()
-                    wicketDiagnostics = wicketTracker.diagnostics()
-                    bowlersEndPinned = true
-                    bowlersEndBase = near
-                    stumpsZoom = zoom.ratio
-                    pinToScene()
-                    setupTilt = com.haraan.app.vision.DeviceTilt.steady()
-                    setupNote = null
-                    stumpsNeedCheck = false
-                    setupWatch++
-                    view.performHapticFeedback(Feel.COMMIT)
-                    adjusting = false
-                },
-                picture = { loupeFrame.get() },
-            )
-        }
         SetupMovedWatch(setupWatch, setupTilt, pictureHolds = { scenePins.get() != null && cameraMotion.followingKeyframe() }) {
             /*
              * HAND-PLACED STUMPS ARE KEPT, AND THE PERSON IS TOLD. They used to be let go here,
              * which handed the wicket back to a detector that was failing too, ball after ball
-             * (2026-11-20). A phone knocked a little is still mostly right; Adjust puts it right
+             * (2026-11-20). A phone knocked a little is still mostly right; Setup puts it right
              * in a moment, and nothing is lost meanwhile.
              */
             setupTilt = null
             stumpsNeedCheck = true
-            setupNote = "The phone moved since Setup · check the stumps with Adjust"
+            setupNote = "The phone moved · tap Stumps to check them"
             scope.launch { com.haraan.app.ui.matches.cricketThud(ctx, com.haraan.app.ui.matches.Thud.UNDO) }
         }
         val result = liveResult
@@ -5071,7 +4725,7 @@ private fun DeliveryReadout(
                 ) {
                     Box(Modifier.weight(1f)) { RowLabel("LAST BALL") }
                     Spacer(Modifier.width(6.dp))
-                    if (showLine) HandChip(hand, onToggleHand) else Text("—", color = Color.White.copy(alpha = 0.3f), fontSize = 12.sp)
+                    Text("—", color = Color.White.copy(alpha = 0.3f), fontSize = 12.sp)
                 }
                 return@Column
             }
@@ -5458,7 +5112,7 @@ private fun LineRow(
                     append("Needs ${(line?.reason ?: "the next ball").removePrefix("needs ")}.")
                 }
                 line?.pitched?.let { append(" Pitched ${it.spoken.lowercase()} (rough sideways).") }
-                    ?: append(" Calibrate the pitch to see where it pitched.")
+                    ?: append(" Place both sets of stumps to see where it pitched.")
             }
             Text(note, color = Color.White.copy(alpha = 0.62f), fontSize = 10.5.sp, lineHeight = 14.sp)
         }
@@ -5473,66 +5127,6 @@ private const val LINE_VIEW_HALF_M = 0.6
 
 /** Outer stump centres from middle: half the wicket less half a stump. */
 private const val STUMP_CENTRE_M = com.haraan.app.vision.PitchGeometry.STUMP_SET_WIDTH_M / 2.0 - 0.0175
-
-/**
- * The red edge that says "filming".
- *
- * Start: two sharp flashes, like a camera's tally light catching — the shape of it is what
- * makes it read as an EVENT and not a colour change. Then a slow breath, 0.35 to 0.65, so a
- * glance at any moment of the clip still finds it lit. Stop: a quick fade.
- *
- * Drawn as a glow soaking in from all four screen edges, which is what peripheral vision
- * picks up; a thin line alone is invisible from the corner of the eye in daylight.
- */
-@Composable
-private fun RecordingEdgeGlow(recording: Boolean, uprightAspect: Float) {
-    val glow = remember { Animatable(0f) }
-    LaunchedEffect(recording) {
-        if (!recording) {
-            glow.animateTo(0f, tween(300))
-            return@LaunchedEffect
-        }
-        repeat(2) {
-            glow.animateTo(1f, tween(70))
-            glow.animateTo(0.2f, tween(170))
-        }
-        glow.animateTo(0.65f, tween(220))
-        while (true) {
-            glow.animateTo(0.35f, tween(850, easing = FastOutSlowInEasing))
-            glow.animateTo(0.65f, tween(850, easing = FastOutSlowInEasing))
-        }
-    }
-    if (glow.value <= 0.01f) return
-    Canvas(Modifier.fillMaxSize()) {
-        val a = glow.value
-        val depth = 34.dp.toPx()
-        val w = size.width
-        val h = size.height
-        val hot = Rec.copy(alpha = 0.75f * a)
-        val none = Color.Transparent
-        drawRect(Brush.verticalGradient(listOf(hot, none), startY = 0f, endY = depth), size = androidx.compose.ui.geometry.Size(w, depth))
-        drawRect(
-            Brush.verticalGradient(listOf(none, hot), startY = h - depth, endY = h),
-            topLeft = Offset(0f, h - depth),
-            size = androidx.compose.ui.geometry.Size(w, depth),
-        )
-        drawRect(Brush.horizontalGradient(listOf(hot, none), startX = 0f, endX = depth), size = androidx.compose.ui.geometry.Size(depth, h))
-        drawRect(
-            Brush.horizontalGradient(listOf(none, hot), startX = w - depth, endX = w),
-            topLeft = Offset(w - depth, 0f),
-            size = androidx.compose.ui.geometry.Size(depth, h),
-        )
-        // And the footage's own edge, crisp.
-        val frame = frameRect(w, h, uprightAspect)
-        val line = 2.5.dp.toPx()
-        drawRect(
-            Rec.copy(alpha = (0.5f + 0.5f * a).coerceAtMost(1f)),
-            topLeft = Offset(frame.left + line / 2f, frame.top + line / 2f),
-            size = androidx.compose.ui.geometry.Size(frame.width - line, frame.height - line),
-            style = Stroke(width = line),
-        )
-    }
-}
 
 /**
  * WICKETS, on the camera phone, as soon as the ball is done.
@@ -5770,134 +5364,8 @@ private fun ChromeIconButton(
 }
 
 /**
- * One of the two tools, with its name under it.
- *
- * Labelled because an unlabelled icon on this screen is a riddle handed to a stranger at a
- * boundary. Selected is a blue tint and a blue edge, the app's selection language — a solid
- * fill would read as a second shutter.
- */
-/**
- * The stump calibration's instructions: which end, which tap is next, and the way out.
- * The end can only be changed before the first tap — every tap after it means something
- * different at the other end.
- */
-@Composable
-private fun StumpCalibrationPrompt(
-    end: com.haraan.app.vision.CameraEnd,
-    tapsDone: Int,
-    note: String?,
-    onEnd: (com.haraan.app.vision.CameraEnd) -> Unit,
-    onUndo: () -> Unit,
-    onCancel: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val view = LocalView.current
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        if (tapsDone == 0) {
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Color.Black.copy(alpha = 0.66f))
-                    .padding(3.dp),
-            ) {
-                listOf(
-                    com.haraan.app.vision.CameraEnd.BOWLER to "Behind bowler",
-                    com.haraan.app.vision.CameraEnd.STRIKER to "Behind batter",
-                ).forEach { (option, label) ->
-                    val selected = option == end
-                    Text(
-                        label,
-                        color = if (selected) Color.White else Color.White.copy(alpha = 0.65f),
-                        fontSize = 12.5.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(if (selected) Color(0xFF2563EB) else Color.Transparent)
-                            .clickableCapture(enabled = true) {
-                                view.performHapticFeedback(Feel.SELECT)
-                                onEnd(option)
-                            }
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-        }
-        Column(
-            Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color.Black.copy(alpha = 0.7f))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                "STEP ${tapsDone + 1} OF 6",
-                color = Color.White.copy(alpha = 0.55f),
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.4.sp,
-            )
-            Spacer(Modifier.height(3.dp))
-            Text(
-                com.haraan.app.vision.StumpCalibration.PROMPTS[tapsDone.coerceIn(0, 5)],
-                color = Ink,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            if (note != null) {
-                Spacer(Modifier.height(5.dp))
-                Text(note, color = Color(0xFFFCA5A5), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (tapsDone > 0) {
-                Text(
-                    "Undo",
-                    color = Color(0xFFBDD3FF),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color.Black.copy(alpha = 0.66f))
-                        .clickableCapture(enabled = true, onClick = onUndo)
-                        .padding(horizontal = 16.dp, vertical = 9.dp),
-                )
-            }
-            Text(
-                "Cancel",
-                color = Color(0xFFBDD3FF),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color.Black.copy(alpha = 0.66f))
-                    .clickableCapture(enabled = true, onClick = onCancel)
-                    .padding(horizontal = 16.dp, vertical = 9.dp),
-            )
-        }
-    }
-}
-
-/** A crosshair over a stump: "fix the camera from the stumps". */
-@Composable
-private fun CalibrateGlyph(modifier: Modifier = Modifier, tint: Color = Color.White) {
-    Canvas(modifier) {
-        val s = 1.6.dp.toPx()
-        val c = Offset(size.width / 2f, size.height / 2f)
-        drawCircle(tint, radius = size.minDimension * 0.34f, center = c, style = Stroke(s))
-        drawLine(tint, Offset(c.x, 0f), Offset(c.x, size.height * 0.28f), s, StrokeCap.Round)
-        drawLine(tint, Offset(c.x, size.height * 0.72f), Offset(c.x, size.height), s, StrokeCap.Round)
-        drawLine(tint, Offset(0f, c.y), Offset(size.width * 0.28f, c.y), s, StrokeCap.Round)
-        drawLine(tint, Offset(size.width * 0.72f, c.y), Offset(size.width, c.y), s, StrokeCap.Round)
-        drawCircle(tint, radius = 1.6.dp.toPx(), center = c)
-    }
-}
-
-/**
  * WHAT THE CAMERA IS FILMING AT, AND A CHOICE OF IT. Shows the size and rate the phone really
- * delivers (the ladder steps down from a pick it cannot keep), "Auto" ahead of it when the app
- * chose. Tap: Auto, or a size and rate to start from.
+ * delivers. Never the word "Auto": that is the button beside it. Tap: Auto, or a size.
  */
 @Composable
 private fun QualityChip(
@@ -5923,9 +5391,6 @@ private fun QualityChip(
                 .padding(horizontal = 11.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (pick == CameraQualityPick.AUTO) {
-                Text("Auto · ", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            }
             Text(running, color = Color.White.copy(alpha = if (enabled) 1f else 0.5f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
         androidx.compose.material3.DropdownMenu(
@@ -6108,6 +5573,12 @@ private const val AUTO_REPLAY_HOLD_MS = 2_500L
 /** How long a bowling session keeps the last ball drawn once its replay has played. */
 private const val PRACTICE_RESULT_HOLD_MS = 6_000L
 
+/**
+ * One of the two tools, with its name under it.
+ *
+ * Labelled because an unlabelled icon on this screen is a riddle handed to a stranger at a
+ * boundary. Lit only when it needs a tap: the phone moved and the stumps want checking.
+ */
 @Composable
 private fun ToolButton(
     label: String,
@@ -6207,26 +5678,6 @@ private fun Modifier.pressable(): Modifier {
         }
 }
 
-// ───────────────────────────────────────────────────────────── Glyphs ─────
-
-/** The aiming guide's own picture: a pitch narrowing away, with its two creases. */
-@Composable
-private fun PitchGlyph(modifier: Modifier = Modifier, tint: Color = Color.White) {
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val s = 1.6.dp.toPx()
-        val nearL = Offset(w * 0.14f, h * 0.86f)
-        val nearR = Offset(w * 0.86f, h * 0.86f)
-        val farL = Offset(w * 0.36f, h * 0.16f)
-        val farR = Offset(w * 0.64f, h * 0.16f)
-        drawLine(tint, nearL, farL, s, StrokeCap.Round)
-        drawLine(tint, nearR, farR, s, StrokeCap.Round)
-        drawLine(tint, nearL, nearR, s, StrokeCap.Round)
-        drawLine(tint, farL, farR, s, StrokeCap.Round)
-    }
-}
-
 /** Three stumps and the bails: the thing the wicket tool places. */
 @Composable
 private fun StumpsGlyph(modifier: Modifier = Modifier, tint: Color = Color.White) {
@@ -6238,20 +5689,6 @@ private fun StumpsGlyph(modifier: Modifier = Modifier, tint: Color = Color.White
             drawLine(tint, Offset(w * x, h * 0.28f), Offset(w * x, h * 0.88f), s, StrokeCap.Round)
         }
         drawLine(tint, Offset(w * 0.22f, h * 0.16f), Offset(w * 0.78f, h * 0.16f), s, StrokeCap.Round)
-    }
-}
-
-@Composable
-private fun TuningGearGlyph(modifier: Modifier = Modifier, tint: Color = Color.White) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val strokeW = 1.4.dp.toPx()
-        val r = 2.2.dp.toPx()
-        listOf(0.26f to 0.36f, 0.52f to 0.68f, 0.78f to 0.30f).forEach { (y, knob) ->
-            drawLine(tint.copy(alpha = 0.45f), Offset(w * 0.1f, h * y), Offset(w * 0.9f, h * y), strokeW, StrokeCap.Round)
-            drawCircle(tint, radius = r, center = Offset(w * knob, h * y))
-        }
     }
 }
 
@@ -6650,7 +6087,7 @@ private const val TARGET_FPS = 30
 /** Exposure is left alone until the ball tracker has held nothing for this long. */
 private const val BALL_IN_FLIGHT_HOLD_MS = 1_500L
 
-/** The magnifier's picture is refreshed about this often while Setup or Adjust is open. */
+/** The magnifier's picture is refreshed about this often while Setup is open. */
 private const val LOUPE_FRAME_MS = 60L
 
 /**
@@ -7396,7 +6833,7 @@ private fun clockLabel(epochMs: Long): String =
         .format(java.time.Instant.ofEpochMilli(epochMs).atZone(java.time.ZoneId.systemDefault()))
 
 /**
- * The two sets of stumps exactly as Setup or Adjust left them, in the picture of that moment.
+ * The two sets of stumps exactly as Setup left them, in the picture of that moment.
  * The analyser moves them by the camera's move since then; [applied] is the last move used, so
  * one measurement is applied once.
  */

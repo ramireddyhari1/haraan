@@ -385,28 +385,24 @@ internal fun StumpAlignSetup(
         ) {
             // Down here with the rest, not at the top where the camera's own chips sit.
             Text(
-                "Drag each box onto its stumps · pinch a box to size it, the picture to zoom",
+                "Drag each box onto its stumps",
                 color = Color.White,
-                fontSize = 15.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
             )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Tripod about 1.3 m high, 4 m behind the bowler's stumps, looking straight down the pitch.",
-                color = Color.White.copy(alpha = 0.85f),
-                fontSize = 13.sp,
-            )
             Spacer(Modifier.height(4.dp))
-            // Hand-placed boxes are a full lock (WicketTracker MANUAL): a tin, a bat or stones do.
+            // Short, so the panel stays off the large box. Hand-placed boxes are a full lock
+            // (WicketTracker MANUAL): a tin, a bat or stones do as well as stumps.
             Text(
-                "No stumps? Put each box where they would stand: bottom on the ground, as tall as a stump.",
-                color = Color.White.copy(alpha = 0.85f),
+                "Phone 1.3 m high, 4 m behind the bowler's stumps. Pinch a box to size it. No stumps? Put it where they would stand.",
+                color = Color.White.copy(alpha = 0.75f),
                 fontSize = 13.sp,
+                lineHeight = 18.sp,
             )
             Spacer(Modifier.height(10.dp))
-            Status("Batter's stumps — small box", farOk, farMoved)
+            Status("Small box: batter's stumps", farOk, farMoved)
             Spacer(Modifier.height(4.dp))
-            Status("Bowler's stumps — large box", nearOk, nearMoved)
+            Status("Large box: bowler's stumps", nearOk, nearMoved)
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 Text(
@@ -531,7 +527,7 @@ private fun Status(label: String, ok: Boolean, placed: Boolean) {
             when {
                 ok -> "$label · found"
                 placed -> "$label · placed by hand"
-                else -> "$label · drag it onto them"
+                else -> label
             },
             color = Color.White.copy(alpha = if (good) 0.95f else 0.7f),
             fontSize = 12.sp,
