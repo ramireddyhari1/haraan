@@ -58,6 +58,18 @@ import com.haraan.app.vision.FrameBox
 import com.haraan.app.vision.Point2
 import com.haraan.app.vision.StumpAlignGuide
 
+/** Where Setup's boxes were left, and how they came to be there. */
+internal class SetupPlaced(
+    val far: StumpAlignGuide.Box,
+    val near: StumpAlignGuide.Box,
+    /** Not touched, and the set is where it is held or seen: that reading is kept. */
+    val farFound: Boolean,
+    val nearFound: Boolean,
+    /** The batter's box was sized by hand, or opened on a set already sized. */
+    val farSized: Boolean,
+    val nearSized: Boolean,
+)
+
 /**
  * SET UP LIKE A BALL-TRACKING CAMERA: two boxes, line the stumps up in them, done.
  *
@@ -80,8 +92,16 @@ internal fun StumpAlignSetup(
     farSeen: Point2?,
     /** The bowler's stumps' base as the detector sees them now, or null. */
     nearSeen: Point2?,
-    /** Where the boxes were left: the batter's set, then the bowler's. */
-    onDone: (farFound: Boolean, nearFound: Boolean, far: StumpAlignGuide.Box, near: StumpAlignGuide.Box) -> Unit,
+    /**
+     * The sets already placed by hand or held, or null. The boxes open on them; they are NOT
+     * passed as seen: a held mark is the old place, and a box let go near it was pulled back
+     * onto it, away from the stumps the finger had just found (turf, 2026-12-25).
+     */
+    heldFar: StumpAlignGuide.Box? = null,
+    heldNear: StumpAlignGuide.Box? = null,
+    /** The zoom the held sets were placed at. */
+    heldZoom: Float = 1f,
+    onDone: (SetupPlaced) -> Unit,
     onCancel: () -> Unit,
     /** The live preview as shown, for the magnifier (PreviewView.bitmap); null shows none. */
     picture: () -> android.graphics.Bitmap? = { null },
@@ -91,8 +111,16 @@ internal fun StumpAlignSetup(
     /** Two fingers on the picture (not on a box), or a stop on the zoom pill. */
     onZoom: (Float) -> Unit = {},
 ) {
-    var far by remember(guide) { mutableStateOf(guide.far.zoomedBy(zoom.toDouble())) }
-    var near by remember(guide) { mutableStateOf(guide.near.zoomedBy(zoom.toDouble())) }
+    // As they were when Setup opened: while it is open the boxes are the person's.
+    val farAtOpen = remember { heldFar }
+    val nearAtOpen = remember { heldNear }
+    val heldAt = remember { heldZoom.coerceAtLeast(0.1f) }
+    var far by remember(guide) {
+        mutableStateOf(farAtOpen?.zoomedBy((zoom / heldAt).toDouble()) ?: guide.far.zoomedBy(zoom.toDouble()))
+    }
+    var near by remember(guide) {
+        mutableStateOf(nearAtOpen?.zoomedBy((zoom / heldAt).toDouble()) ?: guide.near.zoomedBy(zoom.toDouble()))
+    }
     /*
      * THE BOXES RIDE THE ZOOM. CameraX crops about the middle, so a set of stumps at x moves to
      * 0.5 + (x - 0.5)·k: the boxes go with them, placed or not, and stay on what they were on.
@@ -113,15 +141,18 @@ internal fun StumpAlignSetup(
     val onZoomNow by rememberUpdatedState(onZoom)
     var farMoved by remember(guide) { mutableStateOf(false) }
     var nearMoved by remember(guide) { mutableStateOf(false) }
+    var farSized by remember(guide) { mutableStateOf(farAtOpen != null) }
+    var nearSized by remember(guide) { mutableStateOf(nearAtOpen != null) }
     // What a finger holds now, for the magnifier; and the overlay's size, to place it.
     var holding by remember { mutableStateOf<Grab?>(null) }
     var overlaySize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     val view = LocalView.current
-    // The detector's readings, fresh inside the gesture loop (which outlives a recomposition).
-    val farSeenNow by rememberUpdatedState(farSeen)
-    val nearSeenNow by rememberUpdatedState(nearSeen)
-    val farOk = farSeen != null && far.contains(farSeen, FAR_PAD_ACROSS, FAR_PAD_DOWN)
-    val nearOk = nearSeen != null && near.contains(nearSeen, NEAR_PAD_ACROSS, NEAR_PAD_DOWN)
+    // A held set nobody touched, at the zoom it was placed at, is kept as it is.
+    val sameZoom = kotlin.math.abs(zoom - heldAt) < 0.01f
+    val farOk = (farAtOpen != null && !farMoved && sameZoom) ||
+        (farSeen != null && !farMoved && far.contains(farSeen, FAR_PAD_ACROSS, FAR_PAD_DOWN))
+    val nearOk = (nearAtOpen != null && !nearMoved && sameZoom) ||
+        (nearSeen != null && !nearMoved && near.contains(nearSeen, NEAR_PAD_ACROSS, NEAR_PAD_DOWN))
     Box(Modifier.fillMaxSize().onSizeChanged { overlaySize = it }) {
         Canvas(
             Modifier
@@ -209,6 +240,7 @@ internal fun StumpAlignSetup(
                                 val pan = event.calculatePan()
                                 val zoom = event.calculateZoom()
                                 put(g, held.moved(pan.x / frame.width.toDouble(), pan.y / frame.height.toDouble()).scaled(zoom.toDouble(), g.far))
+                                if (kotlin.math.abs(zoom - 1f) > 1e-3f) { if (g.far) farSized = true else nearSized = true }
                             } else if (g.corner != null) {
                                 val (from, dist0) = cornerFrom ?: (held to 1f)
                                 // Steadied on a small box: there the corner sits a few dp from the
@@ -216,6 +248,7 @@ internal fun StumpAlignSetup(
                                 val gain = maxOf(dist0, CORNER_GAIN.toPx())
                                 val k = (gain + (pressed[0].position - anchorOf(from)).getDistance() - dist0) / gain
                                 put(g, from.scaled(k.toDouble(), g.far))
+                                if (g.far) farSized = true else nearSized = true
                             } else {
                                 val pan = event.calculatePan()
                                 put(g, held.moved(pan.x / frame.width.toDouble(), pan.y / frame.height.toDouble()))
@@ -224,22 +257,10 @@ internal fun StumpAlignSetup(
                         }
 
                         /*
-                         * SNAP: let go with the detector's stumps inside the box and the box sits
-                         * on them — base on their base — with one light tick to say so.
+                         * NO SNAP. Letting go used to pull the box onto the detector's reading
+                         * if there was one inside it: a mark laid exactly on the stumps moved
+                         * off them by itself (turf, 2026-12-25). A finger's place is final.
                          */
-                        grab?.let { g ->
-                            val seen = if (g.far) farSeenNow else nearSeenNow
-                            val b = boxOf(g)
-                            val (across, d) = pads(g.far)
-                            if (seen != null && b.contains(seen, across, d)) {
-                                val dx = seen.x - b.centreX
-                                val dy = seen.y - b.baseY
-                                if (dx != 0.0 || dy != 0.0) {
-                                    put(g, b.moved(dx, dy))
-                                    view.performHapticFeedback(Feel.TICK)
-                                }
-                            }
-                        }
                         } finally {
                             holding = null
                         }
@@ -292,14 +313,14 @@ internal fun StumpAlignSetup(
                     )
                 }
             }
-            drawGuide(far, true, farOk || farMoved)
+            drawGuide(far, true, farOk || farMoved || farAtOpen != null)
             // The stumps' own size inside the small box, which is mostly room for error.
             run {
                 val tl = frame.toView(Point2(far.baseLeft.x, far.topY))
                 val br = frame.toView(Point2(far.baseRight.x, far.baseY))
                 drawRect(Color.White.copy(alpha = 0.8f), topLeft = tl, size = Size(br.x - tl.x, br.y - tl.y), style = Stroke(1.dp.toPx()))
             }
-            drawGuide(near, false, nearOk || nearMoved)
+            drawGuide(near, false, nearOk || nearMoved || nearAtOpen != null)
         }
 
         /*
@@ -410,7 +431,7 @@ internal fun StumpAlignSetup(
                         .weight(2f)
                         .clip(RoundedCornerShape(999.dp))
                         .background(Brand)
-                        .clickable { onDone(farOk, nearOk, far, near) }
+                        .clickable { onDone(SetupPlaced(far, near, farOk, nearOk, farSized, nearSized)) }
                         .padding(vertical = 12.dp),
                 )
             }

@@ -58,8 +58,11 @@ data class MatchDeviceInfo(
     val status: String,
     val deviceName: String,
     val platform: String,
+    /** Paired, but its camera can't do 1080p at 60, so no clip will ever come from it. */
+    val cannotFilm: Boolean = false,
 ) {
     val isLive: Boolean get() = status == "connected"
+    val isFilming: Boolean get() = isLive && !cannotFilm
     val isLost: Boolean get() = status == "lost"
 }
 
@@ -327,6 +330,7 @@ class MatchDeviceRepository {
                             status = o.optString("status"),
                             deviceName = o.optString("deviceName"),
                             platform = o.optString("platform"),
+                            cannotFilm = o.optBoolean("cannotFilm", false),
                         ),
                     )
                 }

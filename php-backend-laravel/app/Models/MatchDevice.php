@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
 /**
@@ -82,6 +83,28 @@ class MatchDevice extends Model
         return $this->status === self::STATUS_CONNECTED
             && $this->last_seen_at !== null
             && $this->last_seen_at->diffInSeconds(now()) <= self::STALE_AFTER_SECONDS;
+    }
+
+    /**
+     * The phone said its camera cannot do what ball tracking needs (1080p at 60), so it is
+     * paired and checking in but will never send a clip. Kept only as long as a check-in is
+     * believed: the phone says it again on every beat, and saying otherwise clears it.
+     */
+    public function noteCannotFilm(bool $cannot): void
+    {
+        $cannot
+            ? Cache::put($this->cannotFilmKey(), true, self::STALE_AFTER_SECONDS)
+            : Cache::forget($this->cannotFilmKey());
+    }
+
+    public function cannotFilm(): bool
+    {
+        return $this->isLive() && Cache::has($this->cannotFilmKey());
+    }
+
+    private function cannotFilmKey(): string
+    {
+        return 'match-device:'.$this->id.':cannot-film';
     }
 
     /** What the scorer's device list shows for this row. */

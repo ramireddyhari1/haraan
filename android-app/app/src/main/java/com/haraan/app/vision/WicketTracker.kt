@@ -479,8 +479,7 @@ class WicketTracker {
      * wicket does not move in the picture: the camera-motion chain used to carry it anyway,
      * and every bowler and batter crossing the frame fooled that estimate a little, so the
      * stumps crept off delivery after delivery (bowling session, 2026-11-20). Now a manual
-     * lock stays put, and the detector may only nudge it within [MANUAL_MAX_DRIFT_SPANS] of
-     * this — never onto a pad beside it.
+     * lock stays put, and the detector only confirms it.
      */
     private var placed: WicketAnchor? = null
 
@@ -497,6 +496,17 @@ class WicketTracker {
     var sizeGuessed = false
         private set
     private val realSize = ArrayList<WicketAnchor>()
+
+    /** Dragged there by a finger, as against held where the detector saw it ([pinCurrent]). */
+    private var placedByHand = false
+
+    /**
+     * The phone is standing still (gravity says so): a hand-placed lock takes no frame-to-frame
+     * motion at all, whatever a bowler crossing the picture makes of it. A real move still
+     * reaches it through [followManual]; see [PinFollow].
+     */
+    @Volatile
+    var phoneStill = false
     private var sizeRead = false
 
     /** True once, when the real stumps' size has just replaced the box's: hold them from here. */
@@ -619,7 +629,7 @@ class WicketTracker {
                 kotlin.math.abs(motion.dy) < MANUAL_MOTION_DEADBAND_Y &&
                 kotlin.math.abs(motion.rotationRad) < MANUAL_MOTION_DEADBAND_ROT &&
                 kotlin.math.abs(motion.scale - 1f) < MANUAL_MOTION_DEADBAND_SCALE
-            if (source != WicketLockSource.MANUAL || !noise) {
+            if (source != WicketLockSource.MANUAL || (!noise && !phoneStill)) {
                 anchor = anchor?.map { motion.apply(it, aspect) }
                 // Followed with the phone: where it was put moves with it.
                 if (source == WicketLockSource.MANUAL) placed = placed?.map { motion.apply(it, aspect) }
@@ -645,7 +655,17 @@ class WicketTracker {
     }
 
     private fun pinCurrentSize(timestampMs: Long) {
-        anchor = realSize.sortedBy { it.span(aspect) }[realSize.size / 2]
+        val read = realSize.sortedBy { it.span(aspect) }[realSize.size / 2]
+        val put = anchor
+        /*
+         * THE SIZE ONLY, NEVER THE PLACE. The whole reading used to replace what the hand had
+         * placed, so a mark set exactly on the stumps jumped a little way up a second after Done
+         * (turf, 2026-12-25). It is resized where it stands, about the middle of its feet.
+         */
+        anchor = if (!placedByHand || put == null) read else {
+            val k = read.span(aspect).toDouble() / put.span(aspect).coerceAtLeast(1e-6f)
+            put.map { p -> Point2(put.base.x + (p.x - put.base.x) * k, put.base.y + (p.y - put.base.y) * k) }
+        }
         placed = anchor
         realSize.clear()
         sizeGuessed = false
@@ -661,10 +681,10 @@ class WicketTracker {
      * A hand-placed lock is carried, never replaced.
      *
      * The person tapped the actual wicket. The detector's opinion about where it is cannot
-     * outrank that, so a sighting near the lock is allowed to NUDGE it — which is worth
-     * having, because it corrects the slow drift that accumulates in any chain of
-     * frame-to-frame transforms — and a sighting far from it is ignored outright rather
-     * than counted as dissent.
+     * outrank that: a sighting near the lock CONFIRMS it (real stumps stand there), one far
+     * from it is ignored outright, and neither moves it. It used to be nudged a little each
+     * time, to undo frame-to-frame drift; it is no longer carried that way, and the nudge was
+     * what the person saw as the mark not staying where it was put (2026-12-25).
      *
      * The one thing that can degrade a manual lock is losing track of the camera. With no
      * motion estimate for several frames the anchor is a memory of where the wicket was
@@ -681,11 +701,7 @@ class WicketTracker {
             val observed = WicketAnchor.of(nearest)
             val gate = gateFor(held, MANUAL_NUDGE_GATE_SPANS)
             val error = distance(observed.base, held.base)
-            val nudged = held.blend(observed, MANUAL_NUDGE_WEIGHT)
-            val home = placed
-            val withinReach = home == null || distance(nudged.base, home.base) <= home.span(aspect) * MANUAL_MAX_DRIFT_SPANS
-            if (error <= gate && spanAgrees(held, observed, kind) && withinReach) {
-                anchor = nudged
+            if (error <= gate && spanAgrees(held, observed, kind)) {
                 pushResidual(residuals, error)
                 scoreEma = scoreEma + (nearest.score - scoreEma) * SCORE_SMOOTHING
                 noteRoll(nearest)
@@ -1274,6 +1290,7 @@ class WicketTracker {
         anchor = WicketAnchor(l, r, top)
         holdAsManual(kind)
         placed = anchor
+        placedByHand = true
         sizeGuessed = sizeFromBox && kind == WicketKind.STUMPS
     }
 
@@ -1287,6 +1304,7 @@ class WicketTracker {
         anchor = to
         holdAsManual(WicketKind.STUMPS)
         placed = anchor
+        placedByHand = true
     }
 
     /**
@@ -1360,6 +1378,7 @@ class WicketTracker {
         manualConfirms = MANUAL_REAL_AFTER
         note = "set up: held where the detector saw it"
         placed = anchor
+        placedByHand = false
         return true
     }
 
@@ -1794,7 +1813,6 @@ class WicketTracker {
         // The first sighting after a coast is often the occluder's edge, not the stumps.
         const val REACQUIRE_BLEND = 0.3f
         const val CONFIRMED_BLEND = 0.18f
-        const val MANUAL_NUDGE_WEIGHT = 0.02f
 
         /** Per-frame motion under these is estimate noise for a hand-placed wicket (~3.5 px at 720x1280). */
         const val MANUAL_MOTION_DEADBAND_X = 0.005f
@@ -1813,9 +1831,6 @@ class WicketTracker {
         const val SIZE_SAME_SPAN = 0.12f
         const val SIZE_SIGHTINGS = 6
         const val SIZE_TRUSTED_FRAMES = 20
-
-        /** How far the detector may nudge a hand-placed wicket from where it was put, in spans. */
-        const val MANUAL_MAX_DRIFT_SPANS = 0.15f
 
         /** How fast the detector's score is followed. */
         const val SCORE_SMOOTHING = 0.25f

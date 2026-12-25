@@ -626,8 +626,8 @@ class PitchGround private constructor(
             camera: CameraIntrinsics,
             widthPx: Int,
             heightPx: Int,
-            // Held through a moment's shake: see DeviceTilt.held.
-            tilt: DeviceTilt.Reading? = DeviceTilt.held(),
+            // One reading while the phone stands still: see DeviceTilt.forGround.
+            tilt: DeviceTilt.Reading? = DeviceTilt.forGround(),
             /** The bowler's-end stumps, when they are in view. */
             bowlersEnd: BowlersEnd? = null,
         ): PitchGround? {

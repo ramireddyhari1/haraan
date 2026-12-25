@@ -525,6 +525,9 @@ class WicketTrackerTest {
         assertFalse("said once", tracker.takeSizeRead())
         assertEquals(WicketLockSource.MANUAL, lock.source)
         assertEquals(0.023f, lock.anchor.span(aspect), 1e-4f)
+        // Its size, never its place: what the hand set does not jump after Done.
+        assertEquals(0.50, lock.anchor.base.x, 1e-9)
+        assertEquals(0.70, lock.anchor.base.y, 1e-9)
         // Read once, held from there.
         assertEquals(0.023f, tracker.feed(stumps(x = 0.502f, baseY = 0.705f, span = 0.030f), frames = 20, startMs = 1_000L)!!.anchor.span(aspect), 0.0031f)
     }
@@ -574,15 +577,29 @@ class WicketTrackerTest {
         assertEquals(1, tracker.diagnostics().gateRejections)
     }
 
+    /** Turf, 2026-12-25: the mark slid off where the finger had put it. */
     @Test
-    fun `a hand-placed lock is nudged by a detection close to it but not moved onto it`() {
+    fun `a detection close to a hand-placed lock confirms it and does not move it`() {
         val tracker = WicketTracker()
         tracker.lockManually(Point2(0.45, 0.7), Point2(0.55, 0.7), frameAspect = aspect)
-        repeat(3) { i -> tracker.onFrame(stumps(x = 0.52f), steady(), aspect, i * 33L) }
+        val placed = tracker.lock()!!.anchor
+        repeat(300) { i -> tracker.onFrame(stumps(x = 0.505f), steady(), aspect, i * 33L) }
 
-        val x = tracker.lock()!!.base.x
-        assertTrue("it should have moved towards the detection", x > 0.5)
-        assertTrue("but nowhere near all the way", x < 0.51)
+        val lock = tracker.lock()!!
+        assertEquals(placed, lock.anchor)
+        assertFalse("real stumps stand there", lock.virtual)
+    }
+
+    @Test
+    fun `a still phone's hand-placed lock takes no motion however large`() {
+        val tracker = WicketTracker()
+        tracker.lockManually(Point2(0.45, 0.7), Point2(0.55, 0.7), frameAspect = aspect)
+        val placed = tracker.lock()!!.anchor
+        tracker.phoneStill = true
+        // The bowler walks across close to the lens.
+        val fooled = FrameMotion(0.02f, -0.01f, 1f, 0f, inliers = 30, total = 32)
+        repeat(30) { i -> tracker.onFrame(null, fooled, aspect, i * 33L) }
+        assertEquals(placed, tracker.lock()!!.anchor)
     }
 
     /*
@@ -643,19 +660,6 @@ class WicketTrackerTest {
         var last: WicketLock? = null
         repeat(5) { i -> last = tracker.onFrame(null, pan, aspect, i * 33L) }
         assertTrue("stayed at ${last!!.anchor.base.x} for a 0.1 pan", last!!.anchor.base.x - placed.x > 0.08)
-    }
-
-    @Test
-    fun `the detector may only nudge a hand-placed lock a little way`() {
-        val tracker = WicketTracker()
-        tracker.lockManually(Point2(0.45, 0.7), Point2(0.55, 0.7), frameAspect = aspect)
-        val placed = tracker.lock()!!
-        val span = placed.anchor.span(aspect)
-        // A pad-like "wicket" just beside the stumps, seen every frame for ten seconds.
-        var last: WicketLock? = null
-        repeat(300) { i -> last = tracker.onFrame(stumps(x = 0.535f, span = 0.08f), steady(), aspect, i * 33L) }
-        val drift = kotlin.math.abs(last!!.anchor.base.x - placed.anchor.base.x)
-        assertTrue("drifted $drift, more than ${WicketTracker.MANUAL_MAX_DRIFT_SPANS} spans of $span", drift <= span * WicketTracker.MANUAL_MAX_DRIFT_SPANS + 1e-3)
     }
 
     /**

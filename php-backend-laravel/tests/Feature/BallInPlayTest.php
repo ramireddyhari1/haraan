@@ -147,6 +147,39 @@ final class BallInPlayTest extends TestCase
         self::assertSame('highest', $quality());
     }
 
+    public function test_the_scorer_is_told_when_a_paired_phone_cannot_film(): void
+    {
+        [$m, , $creator] = $this->liveMatch();
+        $session = \App\Models\MatchDevice::freshSessionToken();
+        \App\Models\MatchDevice::create([
+            'match_id' => $m->id, 'role' => \App\Models\MatchDevice::ROLE_LBW,
+            'pair_token' => \App\Models\MatchDevice::freshToken(), 'token_expires_at' => now(),
+            'status' => \App\Models\MatchDevice::STATUS_CONNECTED, 'created_by' => $creator->id,
+            'session_token' => $session,
+        ]);
+        $token = JwtService::issueForUser($creator, (string) (config('app.jwt_secret') ?: env('JWT_SECRET', 'change_me')));
+        $beat = fn (array $more = []) => $this->postJson('/api/match-devices/heartbeat', ['sessionToken' => $session] + $more)->assertOk();
+        $listed = fn () => $this->withHeaders(['Authorization' => 'Bearer '.$token])
+            ->getJson("/api/matches/{$m->id}/devices")->assertOk()->json('data.0');
+
+        $beat();
+        self::assertFalse($listed()['cannotFilm'], 'an older app says nothing, and is taken to film');
+
+        $beat(['cannotFilm' => true]);
+        self::assertTrue($listed()['cannotFilm']);
+        self::assertSame('connected', $listed()['status'], 'still paired, so older scorer apps read it as before');
+
+        // It passed on "check again".
+        $beat(['cannotFilm' => false]);
+        self::assertFalse($listed()['cannotFilm']);
+
+        // Gone quiet: lost, not blocked.
+        $beat(['cannotFilm' => true]);
+        $this->travel(5)->minutes();
+        self::assertFalse($listed()['cannotFilm']);
+        self::assertSame('lost', $listed()['status']);
+    }
+
     public function test_a_paired_camera_is_cued_per_ball_and_told_about_dead_balls(): void
     {
         [$m, $act, $creator] = $this->liveMatch();

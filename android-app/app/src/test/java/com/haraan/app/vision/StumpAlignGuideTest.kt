@@ -42,6 +42,20 @@ class StumpAlignGuideTest {
     }
 
     @Test
+    fun aHeldSetOpensSetupWhereItWasPut() {
+        // Box to lock (edges to centres) and back is the same box, or each opening would shift it.
+        val box = StumpAlignGuide.guide(1.4, portrait).near
+        val t = WicketTracker()
+        t.lockManually(box.baseLeft, box.baseRight, Point2(box.centreX, box.topY), frameAspect = portrait)
+        val held = t.lock()!!.anchor
+        val back = StumpAlignGuide.boxOf(held.baseLeft, held.baseRight, held.top!!.y)
+        assertEquals(box.baseLeft.x, back.baseLeft.x, 1e-9)
+        assertEquals(box.baseRight.x, back.baseRight.x, 1e-9)
+        assertEquals(box.baseY, back.baseY, 1e-9)
+        assertEquals(box.topY, back.topY, 1e-9)
+    }
+
+    @Test
     fun theBoxForgivesANearMissButNotTheWrongPlace() {
         val g = StumpAlignGuide.guide(1.4, portrait)
         val near = Point2(g.far.centreX + 0.02, g.far.baseY + 0.01)

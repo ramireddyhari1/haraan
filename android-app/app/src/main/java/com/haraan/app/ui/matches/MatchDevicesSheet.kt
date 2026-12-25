@@ -548,7 +548,7 @@ private fun DeviceRow(device: MatchDeviceInfo, onRevoke: () -> Unit) {
         // Live and lost are different states and are drawn differently: a phone that
         // has stopped checking in is not filming, and a green dot would say it is.
         Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
-            if (device.isLive) {
+            if (device.isFilming) {
                 Box(
                     Modifier
                         .size(16.dp)
@@ -557,7 +557,7 @@ private fun DeviceRow(device: MatchDeviceInfo, onRevoke: () -> Unit) {
                         .background(Live.copy(alpha = 0.5f))
                 )
             }
-            Box(Modifier.size(8.dp).clip(CircleShape).background(if (device.isLive) Live else Ink.copy(alpha = 0.3f)))
+            Box(Modifier.size(8.dp).clip(CircleShape).background(if (device.isFilming) Live else Ink.copy(alpha = 0.3f)))
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
@@ -572,13 +572,22 @@ private fun DeviceRow(device: MatchDeviceInfo, onRevoke: () -> Unit) {
             Text(
                 device.roleLabel + when {
                     device.isLost -> " · reconnecting"
-                    device.isLive -> " · filming"
+                    device.isFilming -> " · filming"
                     else -> ""
                 },
                 color = Ink2,
                 fontSize = 11.5.sp,
                 maxLines = 1,
             )
+            if (device.isLive && device.cannotFilm) {
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    "Not filming. Its camera can't do 1080p at 60 fps. Remove it and add another phone.",
+                    color = Danger,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                )
+            }
         }
         Text(
             "Remove",

@@ -25,7 +25,7 @@ data class CameraSession(
     val matchId: String,
     val matchTitle: String,
     val venue: String,
-    /** 1080p60, 1080p30, 720p60 or highest, from /control. Known before the first frame is bound. */
+    /** 1080p60 or highest, from /control. Known before the first frame is bound. */
     val videoQuality: String = DEFAULT_VIDEO_QUALITY,
     /** Hours to keep sent clips in the gallery, from /control. Null from an older server. */
     val clipKeepHours: Int? = null,
@@ -83,8 +83,9 @@ const val DEFAULT_VIDEO_QUALITY = "1080p60"
 /** The best this phone can film: its fastest rate, then its biggest size at that rate. */
 const val VIDEO_QUALITY_HIGHEST = "highest"
 
+/** 1080p60 is the least offered: a 720p60 or 1080p30 still saved in /control reads as 1080p60. */
 internal fun videoQualityOf(raw: String?): String =
-    raw?.takeIf { it in setOf("1080p60", "1080p30", "720p60", VIDEO_QUALITY_HIGHEST) } ?: DEFAULT_VIDEO_QUALITY
+    raw?.takeIf { it in setOf(DEFAULT_VIDEO_QUALITY, VIDEO_QUALITY_HIGHEST) } ?: DEFAULT_VIDEO_QUALITY
 
 /** What the camera learns each time it checks in. */
 data class CameraHeartbeat(
@@ -219,13 +220,14 @@ open class CameraDeviceRepository {
 
     /**
      * Check in. Null means this device is no longer paired — the caller should stop
-     * filming and say so, rather than keep recording for nobody.
+     * filming and say so, rather than keep recording for nobody. [cannotFilm] tells the scorer
+     * this phone's camera is not good enough, so nobody waits for its clips.
      */
-    suspend fun heartbeat(sessionToken: String): CameraHeartbeat? = withContext(Dispatchers.IO) {
+    suspend fun heartbeat(sessionToken: String, cannotFilm: Boolean = false): CameraHeartbeat? = withContext(Dispatchers.IO) {
         val response = request(
             "/api/match-devices/heartbeat",
             "POST",
-            JSONObject().put("sessionToken", sessionToken),
+            JSONObject().put("sessionToken", sessionToken).put("cannotFilm", cannotFilm),
             // Short on purpose. This runs every twenty seconds, so a heartbeat still
             // waiting when the next one is due has already failed at its job — and a
             // caller that tolerates a miss recovers faster than one that waits.

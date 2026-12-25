@@ -891,6 +891,8 @@ private fun ScorerLoaded(
     // A paired camera phone is checking in. Only then does REVIEW appear: without a camera
     // there is no clip to review, and a button that always says so is clutter.
     var cameraLive by remember { mutableStateOf(false) }
+    // A paired phone whose camera isn't good enough: no clip will come, so it is said here.
+    var cameraCannotFilm by remember { mutableStateOf(false) }
     var showReview by remember { mutableStateOf(false) }
     var pickBatsman by remember { mutableStateOf(false) }
     // Wicket flow: first pick HOW the batter was out, then who comes in.
@@ -1214,8 +1216,11 @@ private fun ScorerLoaded(
         while (true) {
             val token = TokenStore.getSignedInToken(ctx)
             if (token != null) {
-                cameraLive = runCatching { deviceRepo.devices(token, matchId).any { it.isLive } }
-                    .getOrDefault(cameraLive)
+                runCatching { deviceRepo.devices(token, matchId) }.onSuccess { devices ->
+                    cameraLive = devices.any { it.isFilming }
+                    // With another camera filming, the clips come from that one: nothing to fix.
+                    cameraCannotFilm = !cameraLive && devices.any { it.isLive && it.cannotFilm }
+                }
             }
             kotlinx.coroutines.delay(20_000)
         }
@@ -1618,6 +1623,8 @@ private fun ScorerLoaded(
 
         // Offline: how much is saved on the phone. Nothing when everything is on the server.
         SyncLine(matchId = matchId)
+
+        if (cameraCannotFilm && !matchOver) CameraCannotFilmLine { showDevices = true }
 
         // Hero score.
         //
@@ -4801,6 +4808,28 @@ private fun writeSnapshot(file: java.io.File, s: ScorerSnapshot) {
         val tmp = java.io.File(file.parentFile, file.name + ".tmp")
         tmp.writeText(o.toString())
         if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+    }
+}
+
+/** A paired phone that will never send a clip, and the way to fix it. Opens the cameras. */
+@Composable
+private fun CameraCannotFilmLine(onOpen: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen)
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFFB45309)))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            "Camera phone not supported. No clips will come.",
+            color = ScInk, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, lineHeight = 17.sp,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text("Change phone", color = Color(0xFF2563EB), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
     }
 }
 

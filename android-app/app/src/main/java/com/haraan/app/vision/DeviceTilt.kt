@@ -53,10 +53,11 @@ object DeviceTilt {
         wobble = if (wobble == Double.MAX_VALUE) dev else wobble + (dev - wobble) * SMOOTH
         lastMs = nowMs
         samples++
+        settleGround(nowMs)
     }
 
     /** Forget everything — the screen closed, the next reading starts fresh. */
-    fun clear() = synchronized(lock) { samples = 0; wobble = Double.MAX_VALUE; lastSteady = null }
+    fun clear() = synchronized(lock) { samples = 0; wobble = Double.MAX_VALUE; lastSteady = null; ground = null; restartSettling() }
 
     /** The attitude, or null unless the phone has been still and upright long enough to trust. */
     fun steady(nowMs: Long = System.currentTimeMillis()): Reading? = synchronized(lock) {
@@ -98,6 +99,56 @@ object DeviceTilt {
         }
     }
 
+    /*
+     * THE GROUND'S OWN TILT, FIXED WHILE THE PHONE STANDS STILL.
+     *
+     * [held] follows the sensor, and the sensor is never quite still: on a tripod it wandered by
+     * a tenth or two of a degree, and by three when Record was tapped. The ground is solved from
+     * it, and the bowler's end is close to the lens, so the drawn pitch grew and shrank by up to
+     * 12 % with nobody touching the stand (turf, 2026-12-25). So the ground uses ONE reading,
+     * averaged over a second of stillness, until the phone has really been turned.
+     */
+    private var ground: Reading? = null
+    private var settleFromMs = 0L
+    private var sumPitch = 0.0
+    private var sumRoll = 0.0
+    private var settled = 0
+
+    private fun restartSettling() {
+        settleFromMs = 0L; sumPitch = 0.0; sumRoll = 0.0; settled = 0
+    }
+
+    private fun settleGround(nowMs: Long) {
+        val now = if (samples >= MIN_SAMPLES && wobble <= MAX_WOBBLE) reading(sx, sy, sz) else null
+        val g = ground
+        if (now == null || (g != null && offDeg(now, g) <= GROUND_TURNED_DEG)) return restartSettling()
+        // Still moving: an average across the move is nowhere the phone ever pointed.
+        if (settled > 0 && offDeg(now, Reading(sumPitch / settled, sumRoll / settled)) > GROUND_TURNED_DEG / 2) restartSettling()
+        if (settled == 0) settleFromMs = nowMs
+        sumPitch += now.pitchRad
+        sumRoll += now.rollRad
+        settled++
+        if (nowMs - settleFromMs >= GROUND_SETTLE_MS) {
+            ground = Reading(sumPitch / settled, sumRoll / settled)
+            restartSettling()
+        }
+    }
+
+    /** The stumps were just placed: read the tilt afresh, the finger off the screen. */
+    fun remeasureGround() = synchronized(lock) { ground = null; restartSettling() }
+
+    /** The attitude to solve the ground with; see [ground]. A phone in a hand reads as [held]. */
+    fun forGround(nowMs: Long = System.currentTimeMillis()): Reading? {
+        val h = held(nowMs)
+        return synchronized(lock) {
+            val g = ground
+            if (g != null && nowMs - lastMs <= STALE_MS && (h == null || offDeg(h, g) <= HOLD_DEG)) g else h
+        }
+    }
+
+    private fun offDeg(a: Reading, b: Reading) =
+        Math.toDegrees(maxOf(abs(a.pitchRad - b.pitchRad), abs(a.rollRad - b.rollRad)))
+
     /** The smoothed attitude right now, steady or not, and the shake (m/s²): debug readout only. */
     fun debugNow(): Pair<Reading?, Double>? = synchronized(lock) {
         if (samples == 0) null else reading(sx, sy, sz) to wobble
@@ -125,4 +176,7 @@ object DeviceTilt {
     /** m/s² of shake under which the smoothed reading is still used when not steady: a hand, not a walk. */
     private const val LOOSE_WOBBLE = 0.6
     private const val HOLD_DEG = 1.5
+    /** Turned further than this, and staying there, the ground's tilt is read again. */
+    private const val GROUND_TURNED_DEG = 0.4
+    private const val GROUND_SETTLE_MS = 1_000L
 }

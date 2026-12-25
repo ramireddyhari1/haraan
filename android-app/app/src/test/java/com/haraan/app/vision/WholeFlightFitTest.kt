@@ -121,4 +121,47 @@ class WholeFlightFitTest {
         val vs = DoubleArray(5) { 1.0 + 2.0 * ts[it] - 3.0 * ts[it] * ts[it] }
         assertEquals(1.0 + 2.0 * 0.06 - 3.0 * 0.0036, WholeFlightFit.predict(ts, vs, 0.06), 1e-9)
     }
+
+    // ---- off the pitch (turf ball 2, 2026-12-25) ------------------------------------------
+
+    /** Down the picture to a bounce at 500 ms, a frame or two lost there, then [after]. */
+    private fun bouncing(after: (Double) -> Pair<Double, Double>?): Pair<List<WholeFlightFit.FrameCands>, List<BallSighting>> {
+        val fr = (0 until 45).map { i ->
+            val t = i * 1000.0 / 60
+            val p = when {
+                t <= 470 -> (0.55 - 0.00002 * t) to (0.35 + 0.0005 * t)
+                t < 510 -> null
+                else -> after(t)
+            }
+            WholeFlightFit.FrameCands(1000L + t.toLong(), listOfNotNull(p?.let { WholeFlightFit.Cand(it.first, it.second, 5) }))
+        }
+        return fr to fr.filter { it.ms < 1480 && it.cands.isNotEmpty() }.map { sighting(it, it.cands[0]) }
+    }
+
+    private fun farLock() = WicketTracker().apply {
+        lockManually(baseLeft = Point2(0.58, 0.545), baseRight = Point2(0.60, 0.545), frameAspect = aspect)
+    }.lock()!!
+
+    @Test
+    fun `the climb off the pitch is kept with the flight`() {
+        val (fr, called) = bouncing { t -> (0.55 - 0.00002 * t) to (0.60 - 0.00028 * (t - 500)) }
+        val off = WholeFlightFit.offThePitch(called, fr, farLock(), aspect)
+        assertTrue("only ${off.size}", off.size >= 8)
+        assertTrue(off.zipWithNext().all { (a, b) -> b.y < a.y })
+        assertTrue(off.first().timestampMs > called.last().timestampMs)
+    }
+
+    @Test
+    fun `what is not a ball coming up is left out`() {
+        // A batter's feet beside it, something still going down, something leaping up.
+        for (after in listOf<(Double) -> Pair<Double, Double>?>(
+            { t -> (0.62 + 0.0001 * (t - 500)) to 0.59 - 0.0002 * (t - 500) },
+            { t -> 0.54 to 0.60 + 0.0003 * (t - 500) },
+            { t -> 0.54 to 0.58 - 0.002 * (t - 500) },
+            { null },
+        )) {
+            val (fr, called) = bouncing(after)
+            assertEquals(emptyList<BallSighting>(), WholeFlightFit.offThePitch(called, fr, farLock(), aspect))
+        }
+    }
 }

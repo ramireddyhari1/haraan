@@ -824,6 +824,18 @@ private fun CameraMode(
     var recordingFps by remember { mutableStateOf<Int?>(null) }
     /** The size the camera actually bound ("4K", "1080p", "720p"), for the quality chip. */
     var recordingSize by remember { mutableStateOf<String?>(null) }
+    /**
+     * THIS PHONE CANNOT DO 1080p60, the least this camera works from (CameraLadder): nothing
+     * is filmed or tracked, and the screen says so. A video in place of the lens has
+     * its own rate.
+     */
+    val tooSlowToTrack by remember(videoFeed) {
+        androidx.compose.runtime.derivedStateOf { videoFeed == null && !CameraLadder.tracks(recordingFps) }
+    }
+    /** The rate the camera was last timed at, for the page that says it is not enough. */
+    var measuredFps by remember { mutableStateOf<Int?>(null) }
+    /** Bumped by "check again": the camera is started afresh. */
+    var bindAttempt by remember { mutableStateOf(0) }
     /** Picked on this screen and kept on this phone; Auto follows /control. See CameraQualityPick. */
     var qualityPick by remember { mutableStateOf(CameraQualityPick.load(ctx)) }
     /** Keep each clip as recorded, nothing drawn on it. Off until picked; see RawClipSaver. */
@@ -1127,6 +1139,7 @@ private fun CameraMode(
         if (far == null && near == null) { unpinFromScene(); return }
         scenePins.set(ScenePins(far, near))
         cameraMotion.pinKeyframe()
+        com.haraan.app.vision.DeviceTilt.remeasureGround()
         stumpsPlaced.set(true)
     }
 
@@ -1273,6 +1286,8 @@ private fun CameraMode(
     var liveResult by remember { mutableStateOf<LiveReplay?>(null) }
     // Fulltrack-style setup: line both sets of stumps up in boxes. Opens by itself on the
     // behind-the-bowler camera, where the stumps are the whole calibration.
+    // The zoom the held stumps were placed at, for Setup to open its boxes on them.
+    var stumpsZoom by remember { mutableStateOf(1f) }
     var setupAligning by remember { mutableStateOf(session.role == com.haraan.app.data.MatchDeviceRole.LBW_REVIEW) }
     // The phone's tilt when Setup was done, for telling a knocked tripod from a batter in the way.
     var setupTilt by remember { mutableStateOf<com.haraan.app.vision.DeviceTilt.Reading?>(null) }
@@ -1615,6 +1630,8 @@ private fun CameraMode(
                      * lock that stopped being carried the moment the ball was bowled would
                      * be stale at exactly the moment its scale is used.
                      */
+                    // Placed stumps on a phone that stands still take no motion from the picture: see PinFollow.
+                    wicketTracker.phoneStill = scenePins.get() != null && com.haraan.app.vision.DeviceTilt.steady() != null
                     val cameraMove = cameraMotion.onFrame(
                         luma = bytes,
                         width = image.width,
@@ -1879,12 +1896,21 @@ private fun CameraMode(
                     val sinceKey = cameraMotion.sinceKeyframe
                     if (pins != null && sinceKey != null && sinceKey !== pins.applied) {
                         pins.applied = sinceKey
-                        pins.far?.let { far ->
-                            wicketTracker.followManual(far.map { sinceKey.apply(it, uprightAspect) })
-                            wicketLock = wicketTracker.lock()
-                        }
-                        pins.near?.let { near ->
-                            if (bowlersEndPinned) bowlersEndBase = near.copy(base = sinceKey.apply(near.base, uprightAspect))
+                        val tiltNow = com.haraan.app.vision.DeviceTilt.steady()
+                        val move = pins.follow.offer(
+                            sinceKey, phoneStill = tiltNow != null,
+                            tiltDy = pins.tiltDy(tiltNow, cameraIntrinsics?.focalFw, uprightAspect),
+                            aspect = uprightAspect, nowMs = android.os.SystemClock.elapsedRealtime(),
+                        )
+                        if (move != null) {
+                            android.util.Log.i(ANALYSIS_TAG, "stumps moved with the phone: %.4f, %.4f x%.3f".format(move.dx, move.dy, move.scale))
+                            pins.far?.let { far ->
+                                wicketTracker.followManual(far.map { move.apply(it, uprightAspect) })
+                                wicketLock = wicketTracker.lock()
+                            }
+                            pins.near?.let { near ->
+                                if (bowlersEndPinned) bowlersEndBase = near.copy(base = move.apply(near.base, uprightAspect))
+                            }
                         }
                     }
                 }
@@ -2053,7 +2079,8 @@ private fun CameraMode(
         }
         var missed = 0
         while (true) {
-            val beat = repo.heartbeat(session.sessionToken)
+            val said = tooSlowToTrack
+            val beat = repo.heartbeat(session.sessionToken, cannotFilm = said)
             if (beat == null) {
                 missed++
                 // Said in the hand on the way down, once. Losing the scorer is the one
@@ -2087,7 +2114,10 @@ private fun CameraMode(
                 trackingAccess = next
                 clockMs = System.currentTimeMillis()
             }
-            delay(20_000)
+            // The next beat, or at once when this phone is found unable to film, or able after all.
+            kotlinx.coroutines.withTimeoutOrNull(20_000) {
+                androidx.compose.runtime.snapshotFlow { tooSlowToTrack }.first { it != said }
+            }
         }
     }
 
@@ -2131,9 +2161,11 @@ private fun CameraMode(
             // rebinds the same view instead of needing a new screen.
             // A pick on this screen wins over /control's setting; Auto leaves it to /control.
             val boundQuality = if (qualityPick == CameraQualityPick.AUTO) videoQuality else qualityPick.key
-            LaunchedEffect(previewView, boundQuality) {
+            LaunchedEffect(previewView, boundQuality, bindAttempt) {
                 val target = previewView ?: return@LaunchedEffect
                 recordingSize = null
+                recordingFps = null
+                measuredFps = null
                 bindCamera(
                     ctx,
                     target,
@@ -2143,6 +2175,7 @@ private fun CameraMode(
                     boundQuality,
                     shutter,
                     zoom,
+                    onTimed = { measuredFps = it },
                 ) { capture, analysis, fps, size ->
                     videoCapture = capture
                     analysisUseCase = analysis
@@ -2804,7 +2837,7 @@ private fun CameraMode(
             // Derived, so the chrome recomposes when READY flips — not on every frame's lock.
             val isReady by remember {
                 androidx.compose.runtime.derivedStateOf {
-                    stumpsReady(wicketLock, steadyDrawLock)
+                    !tooSlowToTrack && stumpsReady(wicketLock, steadyDrawLock)
                 }
             }
 
@@ -2934,6 +2967,7 @@ private fun CameraMode(
                 } else {
                     // Two words for the player. Everything else is in the developer readout.
                     val (dot, words) = when {
+                        tooSlowToTrack -> Warn to "Needs 1080p 60"
                         thermalThrottled -> Warn to "Phone is hot · tracking paused"
                         // Nothing is filmed while the stumps are being placed: READY here lost the
                         // balls bowled before Done (seen on the phone, 2026-12-24).
@@ -3528,8 +3562,8 @@ private fun CameraMode(
          * THE AUTO LOOP. Starts the next segment whenever nothing else needs the screen: not
          * recording, no replay up, nobody tapping out a calibration.
          */
-        LaunchedEffect(autoMode, recording, showAr, showReplay, showVideo, liveSequence, setupAligning, stumpCalTapping, wicketTapping, adjusting, videoCapture) {
-            if (!autoMode || recording || showAr || showReplay || showVideo || liveSequence != null || setupAligning || stumpCalTapping || wicketTapping || adjusting) {
+        LaunchedEffect(autoMode, tooSlowToTrack, recording, showAr, showReplay, showVideo, liveSequence, setupAligning, stumpCalTapping, wicketTapping, adjusting, videoCapture) {
+            if (!autoMode || tooSlowToTrack || recording || showAr || showReplay || showVideo || liveSequence != null || setupAligning || stumpCalTapping || wicketTapping || adjusting) {
                 // Something took the screen, or Auto went off, between two segments: stop watching.
                 if (autoRolling && !recording) {
                     autoRolling = false
@@ -3559,6 +3593,8 @@ private fun CameraMode(
         val armDelivery: (Int?) -> Unit = fun(ballSeq: Int?) {
             val capture = videoCapture ?: return
             if (recording) return
+            // A phone below 1080p60 films nothing, whoever asks: the scorer's BALL or the button.
+            if (tooSlowToTrack) return
             // Outside the owner's plan or booked slot the camera is paused: no clip, no tracking.
             if (!trackingAllowed) {
                 if (ballSeq == null) view.performHapticFeedback(Feel.REMOVE)
@@ -3670,7 +3706,7 @@ private fun CameraMode(
                             gapCall = null
                         }
                     }
-                    trackingLive = autoRolling
+                    trackingLive = autoRolling && !tooSlowToTrack
                     clipBallSeq = null
                     autoSegment = false
                     // Stopped before the camera wrote any video: nothing to keep or send.
@@ -4049,6 +4085,7 @@ private fun CameraMode(
             // Said plainly, and said with what still works. A phone that has gone quiet
             // about the ball while the operator can see it is filming invites the guess
             // that the whole thing has broken.
+            tooSlowToTrack -> "Not filming · this camera needs 1080p at 60"
             thermalThrottled -> "Still filming · tracking paused to cool down"
             // A bowling session has no scorer: "films on the scorer's BALL" was wrong there.
             practiceId != null && !autoMode -> "Stopped · tap to film, or turn Auto on"
@@ -4191,32 +4228,54 @@ private fun CameraMode(
             val base = cameraIntrinsicsBase ?: return@LaunchedEffect
             if (base !== VideoCameraFeed.INTRINSICS) cameraIntrinsics = zoomed(base, zoom.ratio)
         }
-        if (setupAligning && granted && !recording) {
+        if (tooSlowToTrack && granted) {
+            TooSlowToTrack(fps = measuredFps ?: recordingFps ?: 30, onRetry = { bindAttempt++ }, onLeave = onExit)
+        }
+        if (setupAligning && granted && !recording && !tooSlowToTrack) {
             // At 1×: the setup scales its boxes by the zoom itself, so a pinch keeps them on the stumps.
             val guide = com.haraan.app.vision.StumpAlignGuide.guide(cameraIntrinsicsBase?.focalFw ?: 1.4, uprightAspect)
-            val far = wicketLock?.takeIf {
+            val lockNow = wicketLock?.takeIf {
                 it.kind == com.haraan.app.vision.WicketKind.STUMPS && it.state != com.haraan.app.vision.WicketTrackState.LOST
-            }?.anchor?.base
+            }
+            // A held set is where it was PUT, not where it is seen: see [StumpAlignSetup]'s heldFar.
+            val farHeld = lockNow?.takeIf { it.source == com.haraan.app.vision.WicketLockSource.MANUAL }?.anchor
+            val nearHeld = bowlersEndBase?.takeIf { bowlersEndPinned }
             StumpAlignSetup(
                 guide = guide,
                 uprightAspect = uprightAspect,
-                farSeen = far,
-                nearSeen = bowlersEndBase?.base,
-                onDone = { farFound, nearFound, farBox, nearBox ->
+                farSeen = if (farHeld == null) lockNow?.anchor?.base else null,
+                nearSeen = if (nearHeld == null) bowlersEndBase?.base else null,
+                heldFar = farHeld?.let { a ->
+                    a.top?.let { com.haraan.app.vision.StumpAlignGuide.boxOf(a.baseLeft, a.baseRight, it.y) }
+                },
+                heldNear = nearHeld?.let { n ->
+                    n.riseFh?.let { rise ->
+                        com.haraan.app.vision.StumpAlignGuide.boxOf(
+                            com.haraan.app.vision.Point2(n.base.x - n.spanFw / 2, n.base.y),
+                            com.haraan.app.vision.Point2(n.base.x + n.spanFw / 2, n.base.y),
+                            n.base.y - rise,
+                        )
+                    }
+                },
+                heldZoom = stumpsZoom,
+                onDone = { put ->
+                    val farBox = put.far
+                    val nearBox = put.near
                     /*
                      * Both sets known at once: the detector's reading where it has one inside
                      * the box, the box itself where it has not — the person put them there.
                      * Either way the batter's stumps are HELD from here, as Fulltrack's
                      * calibration is: a batter standing in front of them no longer loses them.
                      */
-                    if (!farFound || !wicketTracker.pinCurrent()) {
+                    if (!put.farFound || !wicketTracker.pinCurrent()) {
                         wicketTracker.lockManually(
                             baseLeft = farBox.baseLeft,
                             baseRight = farBox.baseRight,
                             top = com.haraan.app.vision.Point2(farBox.centreX, farBox.topY),
                             kind = com.haraan.app.vision.WicketKind.STUMPS,
                             frameAspect = uprightAspect,
-                            sizeFromBox = true,
+                            // Sized by hand, the size is the person's too.
+                            sizeFromBox = !put.farSized,
                         )
                     }
                     wicketLock = wicketTracker.lock()
@@ -4225,18 +4284,21 @@ private fun CameraMode(
                     setupNote = null
                     stumpsNeedCheck = false
                     setupWatch++
-                    if (!nearFound) {
+                    // Real stumps seen in a box that was dragged, not sized: their size, the hand's place.
+                    val nearRead = bowlersEndBase?.takeIf { !bowlersEndPinned && !put.nearSized && nearBox.contains(it.base, nearBox.width, 0.5) }
+                    if (!put.nearFound) {
                         val k = com.haraan.app.vision.PitchGeometry.STUMP_CENTRES_SPAN_M / com.haraan.app.vision.PitchGeometry.STUMP_SET_WIDTH_M
                         bowlersEndBase = com.haraan.app.vision.BowlersEnd(
                             com.haraan.app.vision.Point2(nearBox.centreX, nearBox.baseY),
-                            nearBox.width * k,
-                            nearBox.baseY - nearBox.topY,
+                            nearRead?.spanFw ?: (nearBox.width * k),
+                            nearRead?.riseFh ?: (nearBox.baseY - nearBox.topY),
                         )
                     }
                     // HELD EITHER WAY: the detector's reading inside the box, or the box. Left to
                     // follow the detector, the bowler's set wandered with every ball (2026-11-20).
+                    bowlersEndHandPlaced = if (put.nearFound) bowlersEndPinned && bowlersEndHandPlaced else nearRead == null
                     bowlersEndPinned = bowlersEndBase != null
-                    bowlersEndHandPlaced = !nearFound
+                    stumpsZoom = zoom.ratio
                     pinToScene()
                     view.performHapticFeedback(Feel.COMMIT)
                     setupAligning = false
@@ -4299,6 +4361,7 @@ private fun CameraMode(
                     wicketDiagnostics = wicketTracker.diagnostics()
                     bowlersEndPinned = true
                     bowlersEndBase = near
+                    stumpsZoom = zoom.ratio
                     pinToScene()
                     setupTilt = com.haraan.app.vision.DeviceTilt.steady()
                     setupNote = null
@@ -4482,6 +4545,103 @@ private fun CameraAccessNeeded(
         }
     }
 }
+
+/**
+ * The whole screen, on a phone that did not reach 1080p60: see [CameraLadder]. A page and not a
+ * card over the camera, because there is no camera here to go back to. [fps] is what the camera
+ * was timed at.
+ */
+@Composable
+private fun TooSlowToTrack(fps: Int, onRetry: () -> Unit, onLeave: () -> Unit) {
+    // White clock and battery over the photo, a dark handle on the white below it.
+    val view = LocalView.current
+    androidx.compose.runtime.DisposableEffect(view) {
+        val bars = (view.context as? android.app.Activity)?.window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
+        val status = bars?.isAppearanceLightStatusBars
+        val nav = bars?.isAppearanceLightNavigationBars
+        bars?.isAppearanceLightStatusBars = false
+        bars?.isAppearanceLightNavigationBars = true
+        onDispose {
+            if (status != null) bars.isAppearanceLightStatusBars = status
+            if (nav != null) bars.isAppearanceLightNavigationBars = nav
+        }
+    }
+    val words: @Composable (Modifier) -> Unit = { m ->
+        Column(m.padding(horizontal = 24.dp)) {
+            Text(
+                "Ball tracking isn't supported on this phone",
+                color = PageInk,
+                fontSize = 24.sp,
+                lineHeight = 31.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Its camera doesn't meet the requirement.",
+                color = PageMuted,
+                fontSize = 15.sp,
+            )
+            Spacer(Modifier.height(18.dp))
+            RequirementRow("Needed", "1080p video at 60 fps", PageInk)
+            androidx.compose.material3.HorizontalDivider(color = Color(0xFFE2E8F0))
+            RequirementRow("This phone", "$fps fps", Rec)
+            Spacer(Modifier.height(22.dp))
+            PrimaryButton("Go back", enabled = true, onClick = onLeave)
+            Box(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onRetry).padding(vertical = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("Too dark? Add light and check again", color = PageMuted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        // Takes the taps meant for the controls behind it: none of them can do anything here.
+        Modifier.fillMaxSize().background(Color.White).pointerInput(Unit) { detectTapGestures { } },
+    ) {
+        if (maxWidth > maxHeight) {
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                TrackedBallPhoto(Modifier.weight(1f).fillMaxHeight(), fade = { Brush.horizontalGradient(*it) })
+                words(Modifier.weight(1f).verticalScroll(rememberScrollState()).statusBarsPadding().displayCutoutPadding().navigationBarsPadding())
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                TrackedBallPhoto(Modifier.fillMaxWidth().weight(1f), fade = { Brush.verticalGradient(*it) })
+                words(Modifier.fillMaxWidth().navigationBarsPadding())
+            }
+        }
+    }
+}
+
+/**
+ * A REAL BALL, not a drawing of one: the second ball of the turf test of 2026-12-25, put into one
+ * picture at every place the tracker saw it. Drawn phones and pitches read as clip art. It runs
+ * into the white of the page on the side the words are.
+ */
+@Composable
+private fun TrackedBallPhoto(modifier: Modifier, fade: (Array<Pair<Float, Color>>) -> Brush) {
+    Box(modifier) {
+        androidx.compose.foundation.Image(
+            androidx.compose.ui.res.painterResource(com.haraan.app.R.drawable.ball_tracking_turf),
+            contentDescription = "A ball tracked down the pitch to the stumps",
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Box(Modifier.fillMaxSize().background(fade(arrayOf(0.62f to Color.White.copy(alpha = 0f), 0.86f to Color.White.copy(alpha = 0.8f), 1f to Color.White))))
+    }
+}
+
+@Composable
+private fun RequirementRow(what: String, value: String, tint: Color) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(what, color = PageMuted, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Text(value, color = tint, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Words on a white page. */
+private val PageInk = Color(0xFF0F172A)
+private val PageMuted = Color(0xFF475569)
 
 /**
  * THE TRIPOD WAS KNOCKED. After Setup the stumps are held even when nobody can see them, so the
@@ -6474,6 +6634,14 @@ private fun <T> lockFrameRate(builder: androidx.camera.core.ExtendableBuilder<T>
     androidx.camera.camera2.interop.Camera2Interop.Extender(builder).setCaptureRequestOption(
         android.hardware.camera2.CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
         android.util.Range(fps, fps),
+    ).setCaptureRequestOption(
+        /*
+         * NO ELECTRONIC STABILISATION. It crops and shifts the preview and the video but not the
+         * analysis frames, so the marks sat beside the stumps they were measured on, and a
+         * phone on a tripod has nothing to steady (720p60 on the turf, 2026-12-25).
+         */
+        android.hardware.camera2.CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
+        android.hardware.camera2.CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF,
     )
 }
 
@@ -6489,14 +6657,12 @@ private const val LOUPE_FRAME_MS = 60L
  * The quality picked on the live camera screen, kept on this phone. AUTO films the best this
  * phone really delivers — 60 first, at the biggest size (see the ladder in bindCamera) — from
  * /control's setting; the others start there and step down only if the phone cannot do them.
+ * Nothing under 1080p60 is offered: see [CameraLadder]. A pick from before that reads as Auto.
  */
 internal enum class CameraQualityPick(val key: String, val label: String, val blurb: String) {
     AUTO("auto", "Auto", "Best this phone films — 60 fps first"),
     P4K_60("pick:4k60", "4K · 60", "Sharpest, biggest files"),
-    P1080_60("pick:1080p60", "1080p · 60", "Best for ball tracking"),
-    P720_60("pick:720p60", "720p · 60", "Smaller files, still 60"),
-    P1080_30("pick:1080p30", "1080p · 30", "For phones that run hot"),
-    P4K_30("pick:4k30", "4K · 30", "Sharp, fewer frames");
+    P1080_60("pick:1080p60", "1080p · 60", "Best for ball tracking");
 
     companion object {
         private const val PREFS = "camera_quality"
@@ -6577,8 +6743,8 @@ internal class FrameRateMeter {
 /** A short first frame-rate reading is timed again this long after: past ShutterControl's metering. */
 private const val RETIME_AFTER_MS = 2_500L
 
-/** "Highest" never asks above this: what a session with preview, analysis and video can run. */
-private const val HIGHEST_MAX_FPS = 60
+/** Under this share of the asked rate the camera is stuck, not merely unable: started again once. */
+private const val STUCK_SHARE = 0.4
 
 /** "Highest" records at most this many bits a second, so a 9.5 s clip stays under 50 MB. */
 private const val HIGHEST_BITRATE = 32_000_000
@@ -6876,7 +7042,7 @@ internal fun groundSummary(
     uprightWidthPx: Int,
     uprightAspect: Float,
 ): String {
-    val tilt = com.haraan.app.vision.DeviceTilt.steady()
+    val tilt = com.haraan.app.vision.DeviceTilt.forGround()
     val tiltText = tilt?.let {
         "down %.1f° roll %+.1f°".format(Math.toDegrees(it.pitchRad), Math.toDegrees(it.rollRad))
     } ?: "phone moving"
@@ -6954,6 +7120,7 @@ private fun bindCamera(
     videoQuality: String,
     shutter: ShutterControl,
     zoom: CameraZoom,
+    onTimed: (Int) -> Unit,
     onReady: (VideoCapture<Recorder>, ImageAnalysis, Int, String) -> Unit,
 ) {
     val future = ProcessCameraProvider.getInstance(context)
@@ -7114,11 +7281,11 @@ private fun bindCamera(
          *
          * Frame rate before pixels: at 30 fps a delivery moves a metre between frames and the
          * bounce and the arrival at the stumps fall between them; 4K adds nothing the tracker
-         * reads (it analyses 720p) but the clip. So the ladder is 4K60, 1080p60, 720p60, and only
-         * then 1080p30 — each step bound, then TIMED (FrameRateMeter): a phone's list of rates is
+         * reads (it analyses 720p) but the clip. So the ladder is 4K60, 1080p60, and only
+         * then 1080p30, a picture behind the notice and never filmed (CameraLadder) — each step bound, then TIMED (FrameRateMeter): a phone's list of rates is
          * not the truth on every handset. A Motorola Edge 70 Pro lists nothing above 30 and films
          * 60 on every stream when asked (probe, 2026-11-20). A step that binds but delivers less
-         * hands over to the next one down. "1080p30" in /control still means 30.
+         * hands over to the next one down.
          *
          * (History: a Realme RMX3933 left to "no preference" ran a fixed 20 fps in bright sun,
          * so the last rung is a FIXED 30 by name, and only after it whatever the camera picks.)
@@ -7129,19 +7296,13 @@ private fun bindCamera(
             runCatching { Recorder.getVideoCapabilities(it).getSupportedQualities(androidx.camera.core.DynamicRange.SDR).toSet() }.getOrNull()
         }.orEmpty()
         fun offers(q: Quality) = offered.isEmpty() || q in offered
-        val sixty = listOf(Quality.UHD, Quality.FHD, Quality.HD).filter(::offers).map { Rung(it, HIGHEST_MAX_FPS) }
+        fun qualityOf(size: CameraLadder.Size) = if (size == CameraLadder.Size.UHD) Quality.UHD else Quality.FHD
         // A size picked on the camera screen (CameraQualityPick) starts the ladder there and
         // only steps DOWN from it; the rest come from /control.
-        val ladder: List<Rung> = when (videoQuality) {
-            "1080p30", CameraQualityPick.P1080_30.key -> listOf(Rung(Quality.FHD, 30))
-            "720p60", CameraQualityPick.P720_60.key -> listOf(Rung(Quality.HD, HIGHEST_MAX_FPS), Rung(Quality.HD, 30))
-            CameraQualityPick.P1080_60.key -> sixty.filter { it.quality != Quality.UHD } + Rung(Quality.FHD, 30)
-            CameraQualityPick.P4K_30.key -> listOf(Rung(Quality.UHD, 30), Rung(Quality.FHD, 30))
-            else -> sixty + Rung(Quality.FHD, 30)
-        }
+        val ladder = CameraLadder.steps(videoQuality) { offers(qualityOf(it)) }.map { Rung(qualityOf(it.size), it.fps) }
         android.util.Log.i(ANALYSIS_TAG, "camera ladder ($videoQuality): ${ladder.joinToString { "${sizeName(it.quality)}${it.fps}" }}, sizes offered $offered")
 
-        fun climb(from: Int) {
+        fun climb(from: Int, again: Boolean = false) {
             for (i in from until ladder.size) {
                 val rung = ladder[i]
                 val meter = if (rung.fps > 30) FrameRateMeter() else null
@@ -7170,11 +7331,22 @@ private fun bindCamera(
                 meter?.onMeasured = { measured ->
                     ContextCompat.getMainExecutor(context).execute {
                         android.util.Log.i(ANALYSIS_TAG, "frame rate measured: %.1f fps for %s%d".format(measured, sizeName(rung.quality), rung.fps))
+                        onTimed(Math.round(measured).toInt())
                         if (measured < rung.fps * FrameRateMeter.KEEP_SHARE) {
                             if (!retimed) {
                                 retimed = true
                                 android.util.Log.i(ANALYSIS_TAG, "camera re-timing ${sizeName(rung.quality)}${rung.fps} once the shutter is set")
                                 android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ meter?.restart() }, RETIME_AFTER_MS)
+                            } else if (!again && (measured < rung.fps * STUCK_SHARE || !CameraLadder.tracks(ladder.getOrNull(i + 1)?.fps))) {
+                                /*
+                                 * STUCK, NOT SLOW. A phone that cannot do 60 gives about 30. At 15 the
+                                 * session came up wrong: the same 1080p60 read 15 twice as the screen
+                                 * opened and 60 when it was picked again a minute later, and the
+                                 * session had meanwhile dropped to 720p (turf, 2026-12-25).
+                                 * And the last 60 always gets this second start: under it there is no tracking.
+                                 */
+                                android.util.Log.i(ANALYSIS_TAG, "camera restarting ${sizeName(rung.quality)}${rung.fps}: read %.0f fps".format(measured))
+                                climb(i, again = true)
                             } else {
                                 android.util.Log.i(ANALYSIS_TAG, "camera stepping down: ${sizeName(rung.quality)}${rung.fps} was not delivered")
                                 climb(i + 1)
@@ -7233,6 +7405,16 @@ private class ScenePins(
     val near: com.haraan.app.vision.BowlersEnd?,
 ) {
     @Volatile var applied: com.haraan.app.vision.FrameMotion? = null
+    val follow = com.haraan.app.vision.PinFollow(listOfNotNull(far?.base, near?.base))
+    /** The phone's tilt when they were placed: the first steady reading after. */
+    private var placedTilt: com.haraan.app.vision.DeviceTilt.Reading? = null
+
+    /** How far the phone's turn since then moves the picture down, frame heights; null when unknown. */
+    fun tiltDy(now: com.haraan.app.vision.DeviceTilt.Reading?, focalFw: Double?, aspect: Float): Double? {
+        now ?: return null
+        val was = placedTilt ?: now.also { placedTilt = it }
+        return -(focalFw ?: return null) * aspect * kotlin.math.tan(now.pitchRad - was.pitchRad)
+    }
 }
 
 /** The lens at [ratio]× zoom: the crop is [ratio] times narrower, so the focal length in frame widths is that much longer. */

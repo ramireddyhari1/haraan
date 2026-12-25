@@ -254,6 +254,7 @@ final class MatchDeviceController extends Controller
         }
 
         $device->update(['last_seen_at' => now()]);
+        $device->noteCannotFilm($request->boolean('cannotFilm'));
         $match = LiveMatch::find($device->match_id);
 
         return response()->json(['data' => [
@@ -684,6 +685,8 @@ final class MatchDeviceController extends Controller
             'role' => $device->role,
             'roleLabel' => MatchDevice::friendlyRole($device->role),
             'status' => $device->presentStatus(),
+            // Paired, but its camera is not good enough: the scorer is told, or waits for clips that never come.
+            'cannotFilm' => $device->cannotFilm(),
             'deviceName' => (string) ($device->device_name ?? ''),
             'platform' => (string) ($device->device_platform ?? ''),
             'connectedAt' => $device->connected_at?->toIso8601String(),

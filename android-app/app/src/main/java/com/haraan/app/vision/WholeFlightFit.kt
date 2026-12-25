@@ -198,7 +198,66 @@ object WholeFlightFit {
             .filter { deliveryLike(it, wicket, aspect) }
             .maxWithOrNull(compareBy<List<BallSighting>> { it.size }.thenBy { -roughness(it, a) })
         val replace = best != null && (!calledOk || best.size > calledTrack.size) && best != calledTrack
-        return Pick(if (replace) best!! else calledTrack, seeds, paths.size, replace)
+        val chosen = if (replace) best!! else calledTrack
+        val off = offThePitch(chosen, frames, wicket, aspect)
+        return Pick(if (off.isEmpty()) chosen else chosen + off, seeds, paths.size, replace || off.isNotEmpty())
+    }
+
+    /**
+     * THE BALL SEEN COMING UP OFF THE PITCH, after [track] lost it at the bounce.
+     *
+     * A path is grown along a smooth curve and a bounce is a corner, so the track ended at the
+     * pitch however clearly the ball was seen climbing after it. The fit then had to guess when
+     * it pitched, and slid the bounce later and the ball slower (turf ball 2, 2026-12-25: 92
+     * km/h for 103). The climb is what tells it, so it is looked for on its own: candidates
+     * soon after, on the line the ball was already taking across the picture, going steadily UP
+     * it, no faster than it came down. Nothing less than [OFF_MIN_POINTS] of them counts, and
+     * nothing at the batter's stumps, where what moves next is pads and bat.
+     */
+    internal fun offThePitch(track: List<BallSighting>, frames: List<FrameCands>, wicket: WicketLock, aspect: Float): List<BallSighting> {
+        val a = if (aspect > 0f) aspect.toDouble() else 1.0
+        if (track.size < OFF_FROM_POINTS) return emptyList()
+        val tail = track.takeLast(OFF_FROM_POINTS)
+        val last = track.last()
+        val span = (last.timestampMs - tail.first().timestampMs) / 1000.0
+        if (span <= 0) return emptyList()
+        val vx = (last.x - tail.first().x) / span
+        val down = (last.y - tail.first().y) / a / span
+        // It has to be coming down the picture: behind the bowler, a ball on its way to the pitch.
+        if (down < OFF_MIN_FALL_FW_S) return emptyList()
+        val reach = max(wicket.span * FlightEnd.AT_WICKET_SPANS, FlightEnd.MIN_AT_WICKET_FW)
+        if (hypot(last.x - wicket.base.x, (last.y - wicket.base.y) / a) <= reach) return emptyList()
+        val next = frames.filter { it.ms > last.timestampMs && it.ms <= last.timestampMs + OFF_LOOK_MS }
+        var best: List<Pair<Long, Cand>> = emptyList()
+        for ((i, f) in next.withIndex()) {
+            if (f.ms - last.timestampMs > MAX_GAP_MS) break
+            for (c in f.cands) {
+                val since = (f.ms - last.timestampMs) / 1000.0
+                if (abs(c.x - (last.x + vx * since)) > OFF_ACROSS_FW) continue
+                // Lost for a moment round the bounce: no lower than it could have fallen, no higher than it could have climbed.
+                if (abs(c.y - last.y) / a > down * since + GATE_MIN_FW) continue
+                val chain = arrayListOf(f.ms to c)
+                var gap = 0
+                for (g in next.drop(i + 1)) {
+                    val (pm, p) = chain.last()
+                    val dt = (g.ms - pm) / 1000.0
+                    val t = (g.ms - last.timestampMs) / 1000.0
+                    val climb = if (chain.size >= 2) {
+                        val (m0, c0) = chain[max(0, chain.size - LOCAL_POINTS)]
+                        (c0.y - p.y) / a / ((pm - m0) / 1000.0)
+                    } else null
+                    val n = g.cands.filter { q ->
+                        val up = (p.y - q.y) / a
+                        abs(q.x - (last.x + vx * t)) <= OFF_ACROSS_FW && up > 0 && up <= down * dt * OFF_MAX_CLIMB + OFF_JITTER_FW &&
+                            (climb == null || abs(up - climb * dt) <= OFF_JITTER_FW * 2)
+                    }.minByOrNull { q -> abs((p.y - q.y) / a - (climb ?: (down * PRE_CLIMB)) * dt) }
+                    if (n != null) { chain += g.ms to n; gap = 0 } else if (++gap >= OFF_MAX_MISSED) break
+                }
+                if (chain.size > best.size) best = chain
+            }
+        }
+        if (best.size < OFF_MIN_POINTS || (best.first().second.y - best.last().second.y) < OFF_MIN_RISE_FH) return emptyList()
+        return best.map { (ms, c) -> BallSighting(ms, c.x.toFloat(), c.y.toFloat(), ADDED_CONFIDENCE, c.areaPx) }
     }
 
     /** A delivery: enough points, short enough, heading for the batter's stumps. */
@@ -282,6 +341,18 @@ object WholeFlightFit {
     private const val MIN_SPEED_FW_S = 0.05
     private const val MAX_SPEED_FW_S = 6.0
     private const val MAX_SEEDS = 600
+    /** The ball off the pitch: see [offThePitch]. */
+    private const val OFF_FROM_POINTS = 8
+    private const val OFF_MIN_POINTS = 5
+    private const val OFF_LOOK_MS = 300L
+    private const val OFF_MAX_MISSED = 3
+    /** How far off the line it was taking across the picture, frame widths: a turn off the pitch, not a batter. */
+    private const val OFF_ACROSS_FW = 0.02
+    private const val OFF_JITTER_FW = 0.004
+    private const val OFF_MAX_CLIMB = 1.2
+    private const val PRE_CLIMB = 0.6
+    private const val OFF_MIN_FALL_FW_S = 0.1
+    private const val OFF_MIN_RISE_FH = 0.012
     /** A tracker point and a candidate this close are the same thing. */
     private const val SAME_POINT_FW = 0.002
     private const val ADDED_CONFIDENCE = 0.5f

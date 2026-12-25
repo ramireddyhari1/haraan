@@ -44,6 +44,21 @@ object StumpAlignGuide {
     data class Guide(val far: Box, val near: Box)
 
     /**
+     * The box of a set already placed, from its outer stumps' CENTRES (what a lock holds; a box
+     * is drawn to the edges). Setup opens on it, so what was placed is where it was put.
+     */
+    fun boxOf(left: Point2, right: Point2, topY: Double): Box {
+        val k = PitchGeometry.STUMP_SET_WIDTH_M / PitchGeometry.STUMP_CENTRES_SPAN_M
+        val mx = (left.x + right.x) / 2.0
+        val my = (left.y + right.y) / 2.0
+        return Box(
+            Point2(mx + (left.x - mx) * k, my + (left.y - my) * k),
+            Point2(mx + (right.x - mx) * k, my + (right.y - my) * k),
+            topY,
+        )
+    }
+
+    /**
      * The two sets for a lens of [focalFw] (focal length in frame widths) and a frame
      * [aspect] (width over height), with the phone [heightM] up and [behindM] behind the
      * bowler's stumps, looking straight down the pitch.

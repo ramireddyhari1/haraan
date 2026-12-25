@@ -42,7 +42,7 @@ class CameraDeviceActivity : ComponentActivity() {
             null
         }
 
-        // Debug builds: `?quality=highest` (or 1080p30 …) for the field-test session.
+        // Debug builds: `?quality=highest` (or 1080p60) for the field-test session.
         val testQuality = if (com.haraan.app.BuildConfig.DEBUG) intent?.data?.getQueryParameter("quality") else null
 
         // A Hero bowling session, started from the Sessions screen inside the app. An extra,
