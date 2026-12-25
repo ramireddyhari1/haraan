@@ -59,7 +59,16 @@ object WholeFlightFit {
      * @param called the track the tracker called — kept when no better path is found.
      * @param wicket the batter's stumps the ball has to head for.
      */
-    fun pick(frames: List<FrameCands>, called: List<BallSighting>, wicket: WicketLock, aspect: Float): Pick {
+    fun pick(
+        frames: List<FrameCands>,
+        called: List<BallSighting>,
+        wicket: WicketLock,
+        aspect: Float,
+        /** What a path has to be, over and above heading for the stumps: see [find]. */
+        accept: (List<BallSighting>) -> Boolean = { true },
+        /** A path made ready to be judged: [find] cuts off what is not the ball's. */
+        shape: (List<BallSighting>) -> List<BallSighting> = { it },
+    ): Pick {
         if (frames.size < 3) return Pick(called, 0, 0, false)
         val a = if (aspect > 0f) aspect.toDouble() else 1.0
         val n = frames.size
@@ -194,8 +203,8 @@ object WholeFlightFit {
         val calledTrack = called
         val calledOk = deliveryLike(calledTrack, wicket, aspect)
         val best = paths.asSequence()
-            .map { toSightings(it) }
-            .filter { deliveryLike(it, wicket, aspect) }
+            .map { shape(toSightings(it)) }
+            .filter { deliveryLike(it, wicket, aspect) && accept(it) }
             .maxWithOrNull(compareBy<List<BallSighting>> { it.size }.thenBy { -roughness(it, a) })
         val replace = best != null && (!calledOk || best.size > calledTrack.size) && best != calledTrack
         val chosen = if (replace) best!! else calledTrack
@@ -260,6 +269,77 @@ object WholeFlightFit {
         return best.map { (ms, c) -> BallSighting(ms, c.x.toFloat(), c.y.toFloat(), ADDED_CONFIDENCE, c.areaPx) }
     }
 
+    /**
+     * A BALL NOBODY CALLED, looked for in everything seen lately.
+     *
+     * The tracker follows one thing at a time, and a bowler's arm comes before every ball: it
+     * confirmed on the arm, held on, and the ball went past in full view, a clear blob in almost
+     * every frame (night nets 2026-12-03: one ball of six from a quick bowler). [pick] could have
+     * joined it up, but was only asked once something had been called.
+     *
+     * With no track to vouch for it the path has to look like a ball by itself ([ballLike]).
+     * Null when nothing does.
+     */
+    fun find(frames: List<FrameCands>, wicket: WicketLock, aspect: Float, nowMs: Long, known: (List<BallSighting>) -> Boolean): List<BallSighting>? =
+        pick(
+            frames, emptyList(), wicket, aspect,
+            accept = { ballLike(it, wicket, aspect) && nowMs - it.last().timestampMs >= FIND_QUIET_MS && !known(it) },
+            // Grown on past the batter it runs into his bat and pads: judged by its way down alone, then.
+            shape = { t -> if (t.size < FIND_MIN_POINTS || ballLike(t, wicket, aspect)) t else wayDown(t) },
+        ).track.takeIf { it.isNotEmpty() }
+
+    /**
+     * [t] without the bowler's arm in front of it. The hand and the ball it lets go meet in the
+     * picture, so the arm coming over was joined on as the ball's first points and took a third off
+     * the speed (fast bowler, 2026-12-26). Where it ends the path jumps, and from there it falls evenly.
+     */
+    internal fun withoutArm(t: List<BallSighting>, aspect: Float): List<BallSighting> {
+        val a = if (aspect > 0f) aspect.toDouble() else 1.0
+        /** Whether the point before [i] is nowhere near where the four after it say the ball then was. */
+        fun jumps(i: Int): Boolean {
+            val ms = (t[i + 3].timestampMs - t[i].timestampMs).coerceAtLeast(1L).toDouble()
+            val back = (t[i].timestampMs - t[i - 1].timestampMs) / ms
+            val dx = (t[i + 3].x - t[i].x) * back
+            val dy = (t[i + 3].y - t[i].y) / a * back
+            val ax = (t[i].x - t[i - 1].x).toDouble()
+            val ay = (t[i].y - t[i - 1].y) / a
+            // Nearer the camera the same ball covers more of the picture, but along the same line.
+            val along = ((ax * dx + ay * dy) / (dx * dx + dy * dy).coerceAtLeast(1e-9)).coerceIn(ARM_LINE_LEAST, ARM_LINE_MOST)
+            val off = hypot(ax - along * dx, ay - along * dy)
+            return off >= ARM_JUMP_FW && off >= hypot(dx, dy) * ARM_JUMP
+        }
+        val from = (1..minOf(t.size / 2, t.size - ARM_THEN_POINTS)).lastOrNull { i ->
+            (i + 1 until i + ARM_THEN_POINTS).all { t[it].y >= t[it - 1].y - FIND_JITTER_FH } && jumps(i) &&
+                AutoCall.jerk(t.subList(i, i + ARM_THEN_POINTS)) <= AutoCall.UNEVEN
+        } ?: return t
+        return t.subList(from, t.size).toList()
+    }
+
+    /** From the highest point of [t] to the lowest one after it. */
+    private fun wayDown(t: List<BallSighting>): List<BallSighting> {
+        val low = t.indices.maxByOrNull { t[it].y } ?: return t
+        val top = (0..low).minByOrNull { t[it].y } ?: 0
+        return t.subList(top, low + 1).toList()
+    }
+
+    /** Thrown from above the stumps, falling all the way, on a smooth line, seen most of the time and not growing. */
+    internal fun ballLike(t: List<BallSighting>, wicket: WicketLock, aspect: Float): Boolean {
+        val a = if (aspect > 0f) aspect.toDouble() else 1.0
+        if (t.size < FIND_MIN_POINTS) return false
+        val ms = t.last().timestampMs - t.first().timestampMs
+        if (ms < FIND_MIN_MS || ms / (t.size - 1).toDouble() > FIND_MAX_STEP_MS) return false
+        val top = t.indices.minByOrNull { t[it].y }!!
+        val fall = (t.last().y - t[top].y) / a
+        val across = abs(t.last().x - t[top].x)
+        if (fall < FIND_MIN_FALL_FW || fall < across * FIND_MIN_SLOPE || top > t.size / 2) return false
+        if (t.first().y >= wicket.base.y - FIND_ABOVE_STUMPS_FH) return false
+        if ((top + 1 until t.size).count { t[it].y < t[it - 1].y - FIND_JITTER_FH } > t.size / 6) return false
+        // Going away it gets smaller; a ball thrown back, or a head coming nearer, does not. Under
+        // floodlights a ball can bloom and not shrink: then it has to move very evenly indeed.
+        if ((AutoCall.shrink(t) ?: AutoCall.SHRINKS) < AutoCall.SHRINKS && AutoCall.jerk(t) > FIND_BLOOM_JERK) return false
+        return roughness(t, a) <= FIND_MAX_ROUGH_FW
+    }
+
     /** A delivery: enough points, short enough, heading for the batter's stumps. */
     private fun deliveryLike(t: List<BallSighting>, wicket: WicketLock, aspect: Float): Boolean {
         if (t.size < FlightEnd.MIN_FLIGHT_POINTS) return false
@@ -268,7 +348,7 @@ object WholeFlightFit {
     }
 
     /** Mean distance of each inner point from the midpoint of its neighbours — lower is smoother. */
-    private fun roughness(t: List<BallSighting>, a: Double): Double {
+    internal fun roughness(t: List<BallSighting>, a: Double): Double {
         if (t.size < 3) return 0.0
         var s = 0.0
         for (i in 1 until t.size - 1) {
@@ -341,6 +421,24 @@ object WholeFlightFit {
     private const val MIN_SPEED_FW_S = 0.05
     private const val MAX_SPEED_FW_S = 6.0
     private const val MAX_SEEDS = 600
+    /** A ball nobody called: see [find]. */
+    const val FIND_WINDOW_MS = 1_900L
+    private const val FIND_QUIET_MS = 200L
+    private const val FIND_MIN_POINTS = 8
+    private const val FIND_MIN_MS = 170L
+    /** Seen at least this often on average: two frames in three at 30 a second. */
+    private const val FIND_MAX_STEP_MS = 50.0
+    private const val FIND_MIN_FALL_FW = 0.07
+    private const val FIND_MIN_SLOPE = 0.35
+    private const val FIND_ABOVE_STUMPS_FH = 0.05
+    private const val FIND_JITTER_FH = 0.002
+    private const val FIND_BLOOM_JERK = 0.2
+    private const val ARM_THEN_POINTS = 8
+    private const val ARM_JUMP = 0.8
+    private const val ARM_JUMP_FW = 0.03
+    private const val ARM_LINE_LEAST = 1.0
+    private const val ARM_LINE_MOST = 2.5
+    private const val FIND_MAX_ROUGH_FW = 0.0035
     /** The ball off the pitch: see [offThePitch]. */
     private const val OFF_FROM_POINTS = 8
     private const val OFF_MIN_POINTS = 5

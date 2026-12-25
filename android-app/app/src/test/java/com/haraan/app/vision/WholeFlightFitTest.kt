@@ -164,4 +164,54 @@ class WholeFlightFitTest {
             assertEquals(emptyList<BallSighting>(), WholeFlightFit.offThePitch(called, fr, farLock(), aspect))
         }
     }
+
+    // ---- a ball nobody called (night clips, 2026-12-26) -----------------------------------
+
+    /** The hand above the stumps, down to the pitch in 300 ms at 60 fps, then [quietMs] of nothing; an arm beside it. */
+    private fun uncalled(quietMs: Long = 400, area: (Int) -> Int = { 40 - it * 2 }): List<WholeFlightFit.FrameCands> =
+        (0..(18 + (quietMs / 17).toInt())).map { i ->
+            val c = ArrayList<WholeFlightFit.Cand>()
+            if (i <= 18) c += WholeFlightFit.Cand(0.56 + i * 0.001, 0.40 + i * 0.006 + i * i * 0.0001, area(i).coerceAtLeast(3))
+            if (i < 12) c += WholeFlightFit.Cand(0.30 + i * 0.004, 0.60 - i * 0.012, 60)
+            WholeFlightFit.FrameCands(1000L + i * 17, c)
+        }
+
+    private fun look(fr: List<WholeFlightFit.FrameCands>, known: (List<BallSighting>) -> Boolean = { false }) =
+        WholeFlightFit.find(fr, farLock(), aspect, fr.last().ms, known)
+
+    @Test
+    fun `a ball the tracker never followed is found, and the arm beside it is not`() {
+        val t = look(uncalled())!!
+        assertTrue("only ${t.size}", t.size >= 15)
+        assertTrue(t.all { it.x > 0.5f })
+    }
+
+    @Test
+    fun `it is not found while still in the air, nor a second time`() {
+        assertEquals(null, look(uncalled(quietMs = 60)))
+        assertEquals(null, look(uncalled()) { true })
+    }
+
+    @Test
+    fun `something jerky that does not get smaller is not a ball`() {
+        val t = look(uncalled())!!
+        assertTrue(WholeFlightFit.ballLike(t, farLock(), aspect))
+        val head = t.mapIndexed { i, p -> p.copy(y = p.y + (if (i % 2 == 0) 0.0009f else -0.0009f), areaPx = 20) }
+        assertFalse(WholeFlightFit.ballLike(head, farLock(), aspect))
+        assertFalse("too short", WholeFlightFit.ballLike(t.take(6), farLock(), aspect))
+        assertFalse("going up", WholeFlightFit.ballLike(t.mapIndexed { i, p -> p.copy(y = t[t.lastIndex - i].y) }, farLock(), aspect))
+    }
+
+    /** As the phone read it: the arm's six points, then the ball. */
+    @Test
+    fun `the arm in front of the ball is cut off, and a ball alone is left whole`() {
+        val arm = listOf(0.305f to 0.402f, 0.320f to 0.402f, 0.341f to 0.415f, 0.373f to 0.427f, 0.429f to 0.488f, 0.439f to 0.390f)
+        val ball = listOf(0.404f, 0.416f, 0.431f, 0.440f, 0.449f, 0.460f, 0.466f, 0.472f, 0.491f, 0.498f, 0.503f, 0.507f, 0.513f).map { 0.522f to it }
+        val all = (arm + ball).mapIndexed { i, (x, y) -> BallSighting(i * 17L, x, y, 1f, 20) }
+        assertEquals(all.drop(arm.size), WholeFlightFit.withoutArm(all, aspect))
+        assertEquals(all.drop(arm.size), WholeFlightFit.withoutArm(all.drop(arm.size), aspect))
+        // A few frames lost on the way is not a jump: the pace is the same.
+        val gap = all.drop(arm.size).filterIndexed { i, _ -> i !in 2..4 }
+        assertEquals(gap, WholeFlightFit.withoutArm(gap, aspect))
+    }
 }

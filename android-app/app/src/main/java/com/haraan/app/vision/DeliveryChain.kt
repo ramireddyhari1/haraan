@@ -89,7 +89,7 @@ class DeliveryChain(
     fun rearm() = ballStep.reset()
 
     /** The last ball done with and the camera still running, as Auto does between two balls. */
-    fun nextBall() = ballStep.nextBall()
+    fun nextBall(refused: Boolean = false) = ballStep.nextBall(refused)
 
     /** Debug trace: the stumps lock in a line — where, what kind, and why. */
     internal fun stumpsLine(): String {

@@ -1285,6 +1285,8 @@ private fun CameraMode(
     }
     /** A train or the like behind the ground, remembered from one call to the next. */
     val passingBehind = remember { com.haraan.app.vision.AutoCall.Passing() }
+    /** Tracks Auto judged not to be balls: never shown, whoever asks. */
+    val refusedTracks = remember { com.haraan.app.vision.AutoCall.Refused() }
     val refineSettled = remember { java.util.concurrent.ConcurrentHashMap.newKeySet<Int>() }
     /** A clip's start on the camera clock as measured from its ball (ClipClock), by generation. */
     val clipStartFixed = remember { java.util.concurrent.ConcurrentHashMap<Int, Double>() }
@@ -1294,6 +1296,8 @@ private fun CameraMode(
     var playedBallMs by remember { androidx.compose.runtime.mutableLongStateOf(-1L) }
     /** The ball whose short sweep is playing (PathSweep), or null. */
     var sweeping by remember { mutableStateOf<LiveReplay?>(null) }
+    /** The ball whose path was swept to the end: its card need not draw the path again. */
+    var sweptBallMs by remember { mutableStateOf(-1L) }
 
     /*
      * AFTER A BALL, IN ORDER: the path on the real picture, then the 3D replay, and the clip
@@ -1441,6 +1445,9 @@ private fun CameraMode(
         var idleAnalysisFrame = 0
         var nearLookFrame = 0
         var lastLiveFrameMs = Long.MIN_VALUE / 2
+        var lastReplayFrameMs = Long.MIN_VALUE / 2
+        var lastMotionMs = Long.MIN_VALUE / 2
+        var lastMove = com.haraan.app.vision.FrameMotion(0f, 0f, 1f, 0f, 0, 0)
         var lastLoupeMs = 0L
 
         ImageAnalysis.Analyzer { image ->
@@ -1472,14 +1479,20 @@ private fun CameraMode(
                     if (pendingClipStart.compareAndSet(true, false)) {
                         clipStartSensorMs = image.imageInfo.timestamp / 1_000_000.0
                     }
-                    // About thirty looked at a second whatever the camera runs at: a 60 fps
-                    // session is for the CLIP, which is tracked again at full rate once saved.
+                    /*
+                     * EVERY FRAME WHILE A BALL MAY COME, about thirty a second otherwise. On the
+                     * practice videos the live tracker lost half of a fast bowler's balls from
+                     * every second frame and one in six from all of them (2026-12-26). A warm
+                     * phone goes back to every second one; a busy one is handed fewer anyway.
+                     */
                     val stampMs = image.imageInfo.timestamp / 1_000_000L
-                    if (stampMs - lastLiveFrameMs in 0 until LIVE_MIN_FRAME_MS) return@Analyzer
+                    val closest = if (trackingLive && !thermalWarm) LIVE_BALL_MIN_FRAME_MS else LIVE_MIN_FRAME_MS
+                    if (stampMs - lastLiveFrameMs in 0 until closest) return@Analyzer
                     lastLiveFrameMs = stampMs
                     // While a ball is being filmed, a small upright copy of each frame looked
                     // at, for the replay straight after it.
-                    if (trackingLive) {
+                    if (trackingLive && stampMs - lastReplayFrameMs !in 0 until LIVE_MIN_FRAME_MS) {
+                        lastReplayFrameMs = stampMs
                         // A video frame comes upright already; the ring recycles what it is given.
                         val filmed = image as? VideoFeedFrame
                         runCatching { filmed?.picture?.copy(android.graphics.Bitmap.Config.ARGB_8888, false) ?: image.toBitmap() }.getOrNull()
@@ -1654,13 +1667,20 @@ private fun CameraMode(
                      */
                     // Placed stumps on a phone that stands still take no motion from the picture: see PinFollow.
                     wicketTracker.phoneStill = scenePins.get() != null && com.haraan.app.vision.DeviceTilt.steady() != null
-                    val cameraMove = cameraMotion.onFrame(
-                        luma = bytes,
-                        width = image.width,
-                        height = image.height,
-                        rowStride = plane.rowStride,
-                        rotationDegrees = image.imageInfo.rotationDegrees,
-                    )
+                    // About thirty times a second, as the stumps below: only the ball is worth every
+                    // frame, and the two together cost it a third of them (2026-12-26).
+                    val ballOnly = trackingNow && stampMs - lastMotionMs in 0 until LIVE_MIN_FRAME_MS
+                    if (!ballOnly) {
+                        lastMotionMs = stampMs
+                        lastMove = cameraMotion.onFrame(
+                            luma = bytes,
+                            width = image.width,
+                            height = image.height,
+                            rowStride = plane.rowStride,
+                            rotationDegrees = image.imageInfo.rotationDegrees,
+                        )
+                    }
+                    val cameraMove = lastMove
 
                     /*
                      * READY MEANS THE NEXT BALL. After Setup the steadied stumps still
@@ -1686,7 +1706,7 @@ private fun CameraMode(
                          * found, which would drop a perfectly good lock eight frames into
                          * every single ball.
                          */
-                        wicketLock = wicketTracker.carry(cameraMove, uprightAspect)
+                        if (!ballOnly) wicketLock = wicketTracker.carry(cameraMove, uprightAspect)
 
                         /*
                          * A CALL IS NOT THE END OF LOOKING.
@@ -1711,12 +1731,12 @@ private fun CameraMode(
                          * or two, and a whole-frame search does not belong beside a ball
                          * tracker.
                          */
-                        idleAnalysisFrame++
+                        if (!ballOnly) idleAnalysisFrame++
                         val ballQuiet = latestBall?.let { frameMs - it.timestampMs > 1_500 } ?: true
                         // Filming began before the stumps had settled: any clip looks until they have,
                         // and twice as often, or its ball has nothing to be measured against.
                         val unsettled = steadyWicket.value() == null || wicketTracker.sizeGuessed
-                        if ((autoSegment || unsettled) && ballQuiet && idleAnalysisFrame % (if (unsettled) 2 else 4) == 0 && stumpDetector.available) {
+                        if (!ballOnly && (autoSegment || unsettled) && ballQuiet && idleAnalysisFrame % (if (unsettled) 2 else 4) == 0 && stumpDetector.available) {
                             val sightings = stumpDetector.detectCandidates(
                                 y = bytes,
                                 width = image.width,
@@ -2384,13 +2404,18 @@ private fun CameraMode(
             }
         }
 
-        // WHAT THE DETECTOR IS SEEING, live.
+        // ONE RESULT, NOT TWO. While Auto films on, the path and its card say everything; the side
+        // panel, the wickets banner and the big length said it again on top of them (2026-12-26).
+        // Those are for when filming stops, and somebody is at the phone to use their buttons.
+        val cardOnly = autoMode && (recording || autoRolling)
+
+        // WHAT THE DETECTOR IS SEEING, live: for the developer readout only.
         //
-        // This existed only in the debug field-test mode, which is the wrong place for it:
-        // the operator is the one who can correct the aim, and without this they cannot
-        // tell the tracker is following a fielder's shirt until somebody reviews the clip
-        // long afterwards. Observed points only — nothing here is interpolated.
-        if (granted && (ballTrail.isNotEmpty() || latestBall != null)) {
+        // Dots used to chase the ball on everybody's screen. When one went to an arm or a leaf
+        // the whole app looked fake (user, 2026-12-26). The tracking runs unseen; the bowler sees
+        // the finished path and speed, once the ball has been accepted ([PathSweep]).
+        // Observed points only — nothing here is interpolated.
+        if (granted && showAdminPanel && (ballTrail.isNotEmpty() || latestBall != null)) {
             Canvas(Modifier.fillMaxSize()) {
                 val frame = frameRect(size.width, size.height, uprightAspect)
                 // One copy for the whole drawing: the camera thread puts a new, shorter trail in its
@@ -2604,7 +2629,7 @@ private fun CameraMode(
          * of. If it sits where the ball landed, the calibration is good; if it sits in the
          * covers, it is not — which is worth more to the operator than the number is.
          */
-        lastBounce?.let { bounce ->
+        lastBounce?.takeIf { !cardOnly }?.let { bounce ->
             if (granted) {
                 Canvas(Modifier.fillMaxSize()) {
                     val frame = frameRect(size.width, size.height, uprightAspect)
@@ -2969,7 +2994,7 @@ private fun CameraMode(
 
             // ── The last ball's numbers, down the left edge ──
             // Nothing there until a ball has been filmed: an empty box is only in the way.
-            if (!showAdminPanel && !setupAligning && (lastMetrics != null || replayClip != null)) {
+            if (!showAdminPanel && !setupAligning && !cardOnly && (lastMetrics != null || replayClip != null)) {
                 DeliveryMetricsStack(
                     metrics = lastMetrics,
                     // Dim only while the ball is still in the air; once it is called, these
@@ -2998,7 +3023,8 @@ private fun CameraMode(
                         .align(Alignment.TopStart)
                         .statusBarsPadding()
                         .displayCutoutPadding()
-                        .padding(start = 14.dp, top = if (landscape) 62.dp else 108.dp),
+                        // Under the result's own card while that is up.
+                        .padding(start = 14.dp, top = if (liveResult != null) 218.dp else if (landscape) 62.dp else 108.dp),
                 )
             }
 
@@ -3200,6 +3226,10 @@ private fun CameraMode(
             metrics to path
         }
         val showFlight: (List<com.haraan.app.vision.BallSighting>, Boolean) -> Unit = showFlight@{ flight, replay ->
+            if (flight in refusedTracks) {
+                android.util.Log.i(ANALYSIS_TAG, "not shown: judged not a ball")
+                return@showFlight
+            }
             /*
              * NO PITCH CORNERS? THE STUMPS ARE ENOUGH FOR A 3D FLIGHT.
              *
@@ -3307,7 +3337,8 @@ private fun CameraMode(
                     return@LaunchedEffect
                 }
                 if (!real) {
-                    ballStep.nextBall()
+                    refusedTracks.add(flight)
+                    ballStep.nextBall(refused = true)
                     ballTrail = emptyList()
                     latestBall = null
                     trackedPoints = 0
@@ -3327,6 +3358,11 @@ private fun CameraMode(
                 }
                 autoHeld = flight to fit
                 autoHeldAtMs = android.os.SystemClock.uptimeMillis()
+                // A real new ball: the last one's path and speed make way for it.
+                if (liveResult?.ballMs != flight.first().timestampMs) {
+                    liveResult = null
+                    sweeping = null
+                }
                 deliveryFlash++
                 view.performHapticFeedback(Feel.TICK)
             }
@@ -3358,6 +3394,16 @@ private fun CameraMode(
                 ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     ballStep.whole(flight, steadyWicket.value() ?: wicketLock ?: steadyWicket.early(), uprightAspect)
                 }
+            // Read whole, it was the train after all: the few points it was judged on had bent.
+            if (autoHeld?.first === flight && best !== flight && com.haraan.app.vision.AutoCall.slidesAcross(best)) {
+                android.util.Log.i(ANALYSIS_TAG, "auto: ${com.haraan.app.vision.AutoCall.describe(best, null)}: read whole, not a ball")
+                passingBehind.isMoreOfIt(best)
+                refusedTracks.add(flight)
+                analysingSince = null
+                autoHeld = null
+                calledFlight = null
+                return@LaunchedEffect
+            }
             // Off the screen's thread: it froze the picture, and held the next segment back with it.
             measuredAhead = best to kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { measureFlight(best) }
             analysingSince = null
@@ -3522,7 +3568,7 @@ private fun CameraMode(
                     }
                     val rawSession = if (keepRawClips) practiceId?.let { BowlingSessionStore.get(ctx, it) } else null
                     // An Auto segment nothing was bowled in: gone, without a buzz.
-                    if (stillAuto && calledFlight == null) {
+                    if (stillAuto && calledFlight.let { it == null || it in refusedTracks }) {
                         // Debug builds keep the last few, so a ball the tracker missed can be
                         // traced afterwards: a net test (2026-12-09) left only the one ball it
                         // called, and the misses could not be looked at.
@@ -3548,7 +3594,10 @@ private fun CameraMode(
                      * tracker lost early, or a hot phone that paused tracking.
                      */
                     // Not while the ball is being read: the reading shows it when it is done.
-                    if (lastMetrics == null && analysingSince == null) {
+                    // Nor while Auto is still judging it: the judging shows it, or lets it go.
+                    val judging = stillAuto && calledFlight != null && autoHeld?.first !== calledFlight
+                    if (judging) android.util.Log.i(ANALYSIS_TAG, "segment closed while a ball is being judged")
+                    if (lastMetrics == null && analysingSince == null && !judging) {
                         // A track still open at the end is shown only if it came at the stumps.
                         val open = vision.track().takeIf { t ->
                             val l = wicketLock ?: steadyWicket.value() ?: steadyWicket.early()
@@ -3844,7 +3893,7 @@ private fun CameraMode(
          * The two words that do appear describe the TRACK — its gaps and its wobble — and
          * never whether the thing being tracked is the ball, which nothing here knows.
          */
-        val trackWord = when (trackQuality) {
+        val trackWord = if (!showAdminPanel) "" else when (trackQuality) {
             TrackQuality.RELIABLE -> " · steady"
             TrackQuality.PARTIAL -> " · patchy"
             TrackQuality.UNCERTAIN -> ""
@@ -3861,7 +3910,7 @@ private fun CameraMode(
          * measured in metres UP the pitch, and only when a pitch was calibrated, so it gets
          * its own place and appears only when it exists.
          */
-        val readout: DeliveryReadout? = lastBounce?.takeIf { !recording || calledFlight != null }?.let { bounce ->
+        val readout: DeliveryReadout? = lastBounce?.takeIf { !cardOnly && (!recording || calledFlight != null) && it.lengthM >= 0.0 }?.let { bounce ->
             DeliveryReadout(
                 figure = "%.1f".format(bounce.lengthM),
                 unit = "m",
@@ -3869,13 +3918,12 @@ private fun CameraMode(
             )
         }
         val status = when {
-            // The point count is the only honest signal of whether vision is doing
-            // anything, and it belongs where the person filming can see it.
+            // How many frames saw the ball is for the developer readout, like the dots.
             // "tap to stop": the stop square alone did not say the button stops filming.
             recording && autoSegment && calledFlight == null -> "Auto · watching for a delivery · tap to stop"
             recording && calledFlight != null && practiceId != null -> "Ball done · tap to stop"
             recording && calledFlight != null -> "Ball done · clip still recording for the scorer"
-            recording && trackedPoints > 0 -> "Ball seen in $trackedPoints frames$trackWord"
+            showAdminPanel && recording && trackedPoints > 0 -> "Ball seen in $trackedPoints frames$trackWord"
             recording -> "Filming this ball · tap to stop"
             uploadError != null -> uploadError!!
             setupNote != null -> setupNote!!
@@ -3903,7 +3951,7 @@ private fun CameraMode(
             isUploading -> "Sending to the scorer…"
             pendingCount > 0 && clipsSent > 0 -> "$clipsSent sent · $pendingCount queued"
             pendingCount > 0 -> "$pendingCount queued · waiting to send"
-            trackedPoints > 0 -> "$clipsSent sent · ball seen in $trackedPoints frames$trackWord"
+            showAdminPanel && trackedPoints > 0 -> "$clipsSent sent · ball seen in $trackedPoints frames$trackWord"
             clipsSent > 0 -> "$clipsSent sent · films on the scorer's BALL"
             trackingAccess?.via == "booking" && trackingAccess?.untilMs != null && clipsSent == 0 ->
                 "Camera on till ${clockLabel(trackingAccess!!.untilMs!!)} · films on BALL"
@@ -3932,7 +3980,8 @@ private fun CameraMode(
             // The camera's own answer, the moment the ball is done — the same one the
             // scorer's REVIEW opens with. Behind the bowler's arm only.
             wickets = lastMetrics?.lbw?.takeIf {
-                (!recording || calledFlight != null) &&
+                !cardOnly &&
+                    (!recording || calledFlight != null) &&
                     session.role == com.haraan.app.data.MatchDeviceRole.LBW_REVIEW
             },
             onArm = {
@@ -3985,13 +4034,19 @@ private fun CameraMode(
                  * sweeping over the stopped picture (PathSweep). The full replay — footage, then
                  * the stadium, eight to ten seconds — is on the Replay button.
                  */
-                if (!r.path.isEmpty) sweeping = r
+                // Not with the next clip filming already: the card draws the path itself, at once.
+                if (!r.path.isEmpty && !recording) sweeping = r
                 android.util.Log.i(ANALYSIS_TAG, "after-ball sweep starts: ball ${r.ballMs}, ${r.frames.size} frames, 3D ${r.flight != null}")
             }
         }
-        // The last ball's result stays until the next ball is seen in flight.
-        LaunchedEffect(trackedPoints, recording, calledFlight) {
-            if (recording && trackedPoints > 0 && calledFlight == null) {
+        // The last ball's result stays until the next ball is seen in flight, and always long enough
+        // to read: the bowler's own hand, five points of it, took the speed away after one second.
+        // A next ball that is judged real clears it at once, where it is judged.
+        val nextBallSeen = recording && trackedPoints >= SUPERSEDE_MIN_POINTS && calledFlight == null
+        val resultSince = remember(liveResult?.ballMs) { android.os.SystemClock.uptimeMillis() }
+        LaunchedEffect(nextBallSeen) {
+            if (nextBallSeen && liveResult != null) {
+                delay((RESULT_READ_MS - (android.os.SystemClock.uptimeMillis() - resultSince)).coerceAtLeast(0L))
                 liveResult = null
                 sweeping = null
             }
@@ -4138,15 +4193,20 @@ private fun CameraMode(
         }
         val result = liveResult
         val sweepNow = sweeping
-        if (sweepNow != null) {
-            // Waits for the clip to finish writing (it can run a moment past the call); the
-            // card comes after the sweep, never before it.
-            if (liveSequence == null && !recording) {
+        // The next clip took the screen before or during the sweep. The sweep used to wait for it to
+        // end with the card waiting behind, so most balls in Auto showed no result (2026-12-26).
+        LaunchedEffect(recording) { if (recording) sweeping = null }
+        if (sweepNow != null && !recording) {
+            // The card comes after the sweep, never before it.
+            if (liveSequence == null) {
                 PathSweep(
                     path = sweepNow.path,
                     frames = sweepNow.frames,
                     uprightAspect = uprightAspect,
-                    onDone = { if (sweeping === sweepNow) sweeping = null },
+                    onDone = {
+                        sweptBallMs = sweepNow.ballMs
+                        if (sweeping === sweepNow) sweeping = null
+                    },
                 )
             }
         } else if (result != null && liveSequence == null) {
@@ -4157,7 +4217,7 @@ private fun CameraMode(
                 onReplay = { liveSequence = result }.takeIf { result.frames.size >= 2 || result.flight != null },
                 flight = result.flight,
                 // The sweep already drew it and knocked at the bounce: the card lands now.
-                alreadyDrawn = result.ballMs == playedBallMs && !result.path.isEmpty,
+                alreadyDrawn = result.ballMs == sweptBallMs && !result.path.isEmpty,
             )
         }
         liveSequence?.let { seq ->
@@ -6295,12 +6355,12 @@ private const val LOUPE_FRAME_MS = 60L
 
 /**
  * The quality picked on the live camera screen, kept on this phone. AUTO films the best this
- * phone really delivers — 60 first, at the biggest size (see the ladder in bindCamera) — from
+ * phone really delivers — the most frames, at 1080p (see the ladder in bindCamera) — from
  * /control's setting; the others start there and step down only if the phone cannot do them.
  * Nothing under 1080p60 is offered: see [CameraLadder]. A pick from before that reads as Auto.
  */
 internal enum class CameraQualityPick(val key: String, val label: String, val blurb: String) {
-    AUTO("auto", "Auto", "Best this phone films — 60 fps first"),
+    AUTO("auto", "Auto", "Most frames this phone films, at 1080p"),
     P4K_60("pick:4k60", "4K · 60", "Sharpest, biggest files"),
     P1080_60("pick:1080p60", "1080p · 60", "Best for ball tracking");
 
@@ -6391,6 +6451,9 @@ private const val HIGHEST_BITRATE = 32_000_000
 
 /** The live analyser skips frames closer together than this: ~30 a second at 60 fps. */
 private const val LIVE_MIN_FRAME_MS = 20L
+
+/** The same while the ball is tracked: every frame at 60 fps, every second one at 120. */
+private const val LIVE_BALL_MIN_FRAME_MS = 12L
 
 /**
  * THE STUMPS AND THE GROUND ARE DRAWN FROM THE STEADIED LOCK, NOT THIS FRAME'S.
@@ -6852,7 +6915,7 @@ private fun bindCamera(
          * At 30 fps a 130 km/h delivery moves about 1.2 m between frames, so the bounce and
          * the pad are often between two of them. 60 halves that gap for the tracker and for
          * frame-by-frame review; 4K would not, and would quadruple every upload. So the
-         * resolution stays at 1080p (720p on the smaller setting) and the rate goes up.
+         * resolution stays at 1080p and the rate goes up.
          *
          * A phone that cannot film 60 fps alongside preview and analysis drops to its default
          * rather than refusing to film — and reports the rate it actually got, so REC never
@@ -6887,8 +6950,8 @@ private fun bindCamera(
          * EVERY STREAM AT THE ONE RATE. The session has one exposure frame-rate range, and
          * the preview and analysis used to pin it to 30 whatever the recording asked for —
          * so a "60 fps" clip was filmed at 30. Now all three are pinned to the rate being
-         * tried. The analyser still LOOKS at about 30 a second (see LIVE_MIN_FRAME_MS); the
-         * extra frames are in the clip, where the ball is tracked again at full rate once
+         * tried. The analyser looks at up to 60 a second while a ball may come and about 30
+         * otherwise (see LIVE_BALL_MIN_FRAME_MS); any more are in the clip, where the ball is tracked again at full rate once
          * it is saved (ClipFlightAnalyzer) — the far half of the flight, where it pitches,
          * is only ever seen at the higher rate.
          */
@@ -6917,11 +6980,11 @@ private fun bindCamera(
             b?.second?.cameraInfo?.supportedFrameRateRanges?.any { it.lower <= fps && it.upper >= fps } == true
 
         /*
-         * 60 FIRST, AT THE BIGGEST SIZE THE PHONE REALLY DELIVERS IT — THEN 30.
+         * THE MOST FRAMES THE PHONE REALLY DELIVERS, AT 1080p — THEN 30.
          *
          * Frame rate before pixels: at 30 fps a delivery moves a metre between frames and the
          * bounce and the arrival at the stumps fall between them; 4K adds nothing the tracker
-         * reads (it analyses 720p) but the clip. So the ladder is 4K60, 1080p60, and only
+         * reads (it analyses 720p) but the clip. So the ladder is 1080p120 where listed, 1080p60 (4K60 first if picked by hand), and only
          * then 1080p30, a picture behind the notice and never filmed (CameraLadder) — each step bound, then TIMED (FrameRateMeter): a phone's list of rates is
          * not the truth on every handset. A Motorola Edge 70 Pro lists nothing above 30 and films
          * 60 on every stream when asked (probe, 2026-11-20). A step that binds but delivers less
@@ -6935,11 +6998,12 @@ private fun bindCamera(
         val offered = info?.let {
             runCatching { Recorder.getVideoCapabilities(it).getSupportedQualities(androidx.camera.core.DynamicRange.SDR).toSet() }.getOrNull()
         }.orEmpty()
+        val listsFastest = info?.supportedFrameRateRanges?.any { it.upper >= CameraLadder.FASTEST_FPS } == true
         fun offers(q: Quality) = offered.isEmpty() || q in offered
         fun qualityOf(size: CameraLadder.Size) = if (size == CameraLadder.Size.UHD) Quality.UHD else Quality.FHD
         // A size picked on the camera screen (CameraQualityPick) starts the ladder there and
         // only steps DOWN from it; the rest come from /control.
-        val ladder = CameraLadder.steps(videoQuality) { offers(qualityOf(it)) }.map { Rung(qualityOf(it.size), it.fps) }
+        val ladder = CameraLadder.steps(videoQuality, listsFastest) { offers(qualityOf(it)) }.map { Rung(qualityOf(it.size), it.fps) }
         android.util.Log.i(ANALYSIS_TAG, "camera ladder ($videoQuality): ${ladder.joinToString { "${sizeName(it.quality)}${it.fps}" }}, sizes offered $offered")
 
         fun climb(from: Int, again: Boolean = false) {
@@ -7083,6 +7147,9 @@ private fun keepMissedSegment(context: Context, file: java.io.File) {
 }
 
 private const val MISSED_KEEP = 15
+
+/** A result is up at least this long, its path being drawn included, unless a new ball is bowled. */
+private const val RESULT_READ_MS = 5_000L
 
 /** Two readings starting this close are of one ball; two balls are seconds apart. */
 private const val SAME_BALL_SEEN_MS = 700L

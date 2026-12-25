@@ -20,8 +20,17 @@ object AutoCall {
     fun isDelivery(track: List<BallSighting>, flight: Flight3d?, judged: Boolean): Boolean = when {
         !judged -> true
         slidesAcross(track, if (flight == null) FLAT_SHARE_UNFITTED else FLAT_SHARE) -> false
+        // Only ever went up the picture: the bowler's arm on its way over.
+        !comesDown(track) -> false
         // A long clean track the fit refused is still most likely the ball (a full toss, a hit): shown as seen.
-        flight == null -> track.size >= UNFITTED_MIN_POINTS
+        // But it goes away from the phone, so it gets smaller: a ball thrown back to the bowler does not.
+        flight == null -> track.size >= UNFITTED_MIN_POINTS && (shrink(track) ?: SHRINKS) >= SHRINKS && jerk(track) <= JERKY
+        // "Pitched" at the bowler's own feet, on a jerky line or without getting smaller: his arm, or a head going by.
+        flight.bounceY > SHORTEST_PITCH_M && (jerk(track) > UNEVEN || (shrink(track) ?: SHRINKS) < SHRINKS) -> false
+        // All over the place, however long: bits of batter and net joined up.
+        jerk(track) > JERKY -> false
+        // A scrap that does not move evenly; less is forgiven one that does not get smaller either.
+        track.size <= SCRAP_POINTS && jerk(track) > (if ((shrink(track) ?: SHRINKS) < SHRINKS) UNEVEN else SCRAP_JERKY) -> false
         // First seen already at the batter: his own arm or bat, not something bowled to him.
         flight.at(flight.firstSeenMs).y < FIRST_SEEN_MIN_M -> false
         else -> {
@@ -29,6 +38,34 @@ object AutoCall {
             val z = flight.at(flight.firstSeenMs).z
             z in RELEASE_MIN_M..RELEASE_MAX_M || flight.at(flight.firstSeenMs).y < Flight3d.releaseY - LATE_SEEN_M
         }
+    }
+
+    /** Filmed from behind the bowler a ball falls from the hand to the pitch: some part of [track] has to. */
+    private fun comesDown(track: List<BallSighting>): Boolean {
+        var top = Float.MAX_VALUE
+        return track.any { top = minOf(top, it.y); it.y - top >= COMES_DOWN_FH }
+    }
+
+    /** How many times bigger [track] was in its first third than in its last; null when its size was not measured. */
+    internal fun shrink(track: List<BallSighting>): Double? {
+        if (track.size < 4 || track.any { it.areaPx <= 0 }) return null
+        val k = maxOf(2, track.size / 3)
+        return track.take(k).sumOf { it.areaPx } / track.takeLast(k).sumOf { it.areaPx }.toDouble()
+    }
+
+    /**
+     * How unevenly [track] moves on its way in, as a share of its own step: a ball 0.02 to 0.46,
+     * an arm, a head or specks joined up 0.32 to 0.9. Its first half only: the bat sends it anywhere.
+     */
+    internal fun jerk(track: List<BallSighting>): Double {
+        val t = track.take(((track.size + 1) / 2).coerceAtLeast(5))
+        if (t.size < 3) return 0.0
+        fun d(x: Double, y: Double) = kotlin.math.hypot(x, y * FRAME_H_OVER_W)
+        val step = (1 until t.size).sumOf { d((t[it].x - t[it - 1].x).toDouble(), (t[it].y - t[it - 1].y).toDouble()) } / (t.size - 1)
+        val off = (1 until t.size - 1).sumOf { i ->
+            d(t[i].x - (t[i - 1].x + t[i + 1].x) / 2.0, t[i].y - (t[i - 1].y + t[i + 1].y) / 2.0)
+        } / (t.size - 2)
+        return if (step <= 0.0) 0.0 else off / step
     }
 
     /**
@@ -56,6 +93,27 @@ object AutoCall {
             }
         }
         return height.takeIf { best > 0 && best >= track.size * share }
+    }
+
+    /**
+     * WHAT WAS JUDGED NOT A BALL, so that nothing shows it after all. A segment that ran out in the
+     * very moment a piece of the train was refused showed its path and 51 km/h all the same (2026-12-26).
+     */
+    class Refused {
+        private val seen = ArrayDeque<Pair<Long, Int>>()
+
+        @Synchronized
+        fun add(track: List<BallSighting>) {
+            seen.addLast((track.firstOrNull() ?: return).timestampMs to track.size)
+            while (seen.size > REFUSED_KEPT) seen.removeFirst()
+        }
+
+        /** The same track, or a shorter piece of it. One seen for longer since is judged afresh. */
+        @Synchronized
+        operator fun contains(track: List<BallSighting>): Boolean {
+            val first = track.firstOrNull() ?: return false
+            return seen.any { it.first == first.timestampMs && track.size <= it.second }
+        }
     }
 
     /**
@@ -114,6 +172,20 @@ object AutoCall {
 
     /** With no fit, fewer points than this are a scrap: the false ones had 5 to 11. */
     const val UNFITTED_MIN_POINTS = 12
+    /*
+     * From every clean video there is (2026-12-26: 7 night-net, 2 turf, 1 day-net; 37 balls, 15 false
+     * results, at 30 and 60 frames a second). Balls shrank 1.46 times or more, save under floodlights
+     * so bright they bloomed; what was thrown back grew.
+     */
+    internal const val SHRINKS = 1.45
+    private const val JERKY = 0.5
+    internal const val UNEVEN = 0.3
+    private const val SCRAP_JERKY = 0.4
+    private const val SCRAP_POINTS = 12
+    /** Further from the batter's stumps than this a ball pitches only out of a hand that lost it. */
+    private const val SHORTEST_PITCH_M = 11.5
+    private const val FRAME_H_OVER_W = 16.0 / 9.0
+    private const val COMES_DOWN_FH = 0.02f
     private const val FLAT_HEIGHT = 0.018f
     private const val FLAT_TRAVEL = 0.07f
     private const val FLAT_SHARE = 0.6f
@@ -122,6 +194,7 @@ object AutoCall {
     private const val FLAT_SHARE_PASSING = 0.35f
     /** How long after one piece the next may still be the same train. */
     private const val PASSING_MS = 6_000L
+    private const val REFUSED_KEPT = 8
     private const val SAME_LINE = 0.015f
     private const val FIRST_SEEN_MIN_M = 4.0
     private const val RELEASE_MIN_M = 0.4

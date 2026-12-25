@@ -129,7 +129,7 @@ internal fun LiveResultOverlay(
                 Modifier
                     .align(Alignment.TopStart)
                     .statusBarsPadding()
-                    .padding(start = 14.dp, top = 64.dp)
+                    .padding(start = 14.dp, top = 106.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color(0xD9101418))
                     .padding(horizontal = 12.dp, vertical = 9.dp),

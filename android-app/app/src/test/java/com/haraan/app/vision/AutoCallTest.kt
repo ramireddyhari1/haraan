@@ -18,7 +18,7 @@ class AutoCallTest {
     @Test
     fun aScrapThatFitsNoBallIsNotOne() {
         assertFalse(AutoCall.isDelivery(track(9), null, judged = true))
-        assertTrue("a long clean track is shown as seen", AutoCall.isDelivery(track(15), null, judged = true))
+        assertTrue("a long clean track is shown as seen", AutoCall.isDelivery(track(15).mapIndexed { i, p -> p.copy(areaPx = 45 - i * 2) }, null, judged = true))
         assertTrue("nothing to judge it by", AutoCall.isDelivery(track(6), null, judged = false))
     }
 
@@ -70,5 +70,38 @@ class AutoCallTest {
         assertFalse(passing.isMoreOfIt(ball))
         assertFalse("long gone", passing.isMoreOfIt(joined(20_000, 0.445f, falling = 5, flat = 4)))
         assertFalse("somewhere else in the picture", AutoCall.Passing().also { it.isMoreOfIt(joined(0, 0.30f, 0, 8)) }.isMoreOfIt(joined(900, 0.445f, 5, 4)))
+    }
+
+    @Test
+    fun whatWasRefusedStaysRefusedUnlessMoreOfItIsSeen() {
+        val refused = AutoCall.Refused()
+        val train = joined(1_000, 0.445f, falling = 2, flat = 7)
+        assertFalse(train in refused)
+        refused.add(train)
+        assertTrue(train in refused)
+        assertTrue("a piece of it", train.dropLast(2) in refused)
+        assertFalse("seen for longer: judged afresh", joined(1_000, 0.445f, falling = 2, flat = 12) in refused)
+        assertFalse("another ball", track(9, fromMs = 5_000) in refused)
+        assertFalse(emptyList<BallSighting>() in refused)
+    }
+
+    /** Falling to the stumps evenly; [area] says how big it was at each point, [wobble] how jerkily it went. */
+    private fun falling(points: Int, wobble: Float = 0f, area: (Int) -> Int) = (0 until points).map {
+        BallSighting(it * 17L, 0.45f + (if (it % 2 == 0) wobble else -wobble), 0.40f + it * 0.008f, 1f, area(it))
+    }
+
+    @Test
+    fun aBallGetsSmallerOnItsWay() {
+        assertTrue("away from the phone", AutoCall.isDelivery(falling(14) { 40 - it * 2 }, null, judged = true))
+        assertFalse("thrown back to the bowler", AutoCall.isDelivery(falling(14) { 12 + it * 2 }, null, judged = true))
+        assertFalse("specks joined up", AutoCall.isDelivery(falling(14, wobble = 0.01f) { 40 - it * 2 }, null, judged = true))
+    }
+
+    /** The bowler's arm coming over was shown as a 138 km/h ball (night clip, 2026-12-26). */
+    @Test
+    fun anArmOnItsWayUpIsNotABall() {
+        val up = falling(9) { 23 }.map { it.copy(y = 0.9f - it.y) }
+        assertFalse(AutoCall.isDelivery(up, flight(), judged = true))
+        assertTrue(AutoCall.isDelivery(falling(9) { 23 }, flight(), judged = true))
     }
 }

@@ -48,6 +48,56 @@ class BallStep(
     var called: List<BallSighting>? = null
         private set
 
+    /** The last few flights called, whatever became of them: [lookBack] must not find them again. */
+    private class Lately(val track: List<BallSighting>, var refused: Boolean = false)
+
+    private val lately = ArrayDeque<Lately>()
+    private var lookedBackMs = Long.MIN_VALUE / 2
+
+    /** Whether the tracker, catching up, is calling the very flight that was called a moment ago. */
+    private fun calledAlready(flight: List<BallSighting>): Boolean = lately.any { l ->
+        val at = l.track.associateBy { it.timestampMs }
+        flight.count { p -> at[p.timestampMs]?.let { abs(it.x - p.x) < SAME_FW && abs(it.y - p.y) < SAME_FW } == true } >= flight.size * SAME_FLIGHT_SHARE
+    }
+
+    /** Flights [lookBack] came up with, for the log. */
+    var foundLate = 0
+        private set
+
+    private fun remember(flight: List<BallSighting>) {
+        lately.addLast(Lately(flight))
+        while (lately.size > LATELY_KEPT) lately.removeFirst()
+    }
+
+    /**
+     * Whether [path] is one of [lately], or a good piece of it. The rest of a real ball is still that
+     * ball, however little of it was called; a scrap that only began on the ball, or too little of
+     * it to be believed ([nextBall]'s refused), is not.
+     */
+    private fun known(path: List<BallSighting>, lock: WicketLock, aspect: Float): Boolean = lately.any { l ->
+        val was = l.track
+        val at = was.associateBy { it.timestampMs }
+        val shared = path.count { p -> at[p.timestampMs]?.let { abs(it.x - p.x) < SAME_FW && abs(it.y - p.y) < SAME_FW } == true }
+        // Followed on past the batter and refused for that: its clean first part has not been judged yet.
+        val cleanPiece = l.refused && path.size <= was.size * CLEAN_PIECE_SHARE
+        shared * 2 >= path.size && !cleanPiece || shared >= KNOWN_POINTS && !l.refused && (WholeFlightFit.ballLike(was, lock, aspect) || AutoCall.jerk(was) <= AutoCall.UNEVEN)
+    }
+
+    /** A few times a second: is there a ball in what was seen that the tracker never followed? */
+    private fun lookBack(nowMs: Long, lock: WicketLock, aspect: Float): List<BallSighting>? {
+        if (!WholeFlightFit.enabled || corridor == null || nowMs - lookedBackMs < LOOK_BACK_EVERY_MS || inFlight(nowMs)) return null
+        lookedBackMs = nowMs
+        val held = called
+        val seen = candidates.window(maxOf(nowMs - WholeFlightFit.FIND_WINDOW_MS, held?.lastOrNull()?.timestampMs?.plus(1) ?: 0L), nowMs)
+        val found = runCatching { WholeFlightFit.find(seen, lock, aspect, nowMs) { known(it, lock, aspect) } }.getOrNull() ?: return null
+        if (held != null && found.size < held.size) return null
+        foundLate++
+        remember(found)
+        seenAround = candidates.window(found.first().timestampMs - FlightLead.MAX_LEAD_MS, nowMs)
+        if (keepLooking) called = found
+        return found
+    }
+
     /** What one frame came to. [called] is set only on the frame a flight is called or replaced. */
     class Result(
         val sighting: BallSighting?,
@@ -66,14 +116,18 @@ class BallStep(
         if (!WholeFlightFit.enabled || lock == null || flight.size < 2) return flight
         val from = flight.first().timestampMs - WholeFlightFit.LEAD_MS
         val seen = synchronized(this) { candidates.window(from, flight.last().timestampMs + WHOLE_AFTER_MS) }
-        val all = runCatching { WholeFlightFit.pick(seen, flight, lock, aspect) }.getOrNull()?.track ?: return flight
+        val all = runCatching { WholeFlightFit.pick(seen, flight, lock, aspect) }.getOrNull()?.track?.let { WholeFlightFit.withoutArm(it, aspect) } ?: return flight
         // The same ball: it holds the time already called.
         return all.takeIf { it.size > flight.size && it.first().timestampMs <= flight.last().timestampMs && it.last().timestampMs >= flight.first().timestampMs } ?: flight
     }
 
-    /** As [reset], when the camera has not stopped: see [OpenCvBallTracker.nextBall]. */
+    /**
+     * As [reset], when the camera has not stopped: see [OpenCvBallTracker.nextBall]. [refused] when
+     * what was called last was judged not to be a ball: more of it may yet be.
+     */
     @Synchronized
-    fun nextBall() {
+    fun nextBall(refused: Boolean = false) {
+        if (refused) lately.lastOrNull()?.refused = true
         tracker.nextBall()
         called = null
     }
@@ -164,7 +218,7 @@ class BallStep(
         }
         val flight = replaced ?: tracker.track()
         if (replaced == null && FlightEnd.check(flight, timestampMs, aspect, lock) == null) {
-            return Result(sighting, null, false)
+            return Result(sighting, lookBack(timestampMs, lock, aspect)?.let(sizer::sized), false)
         }
 
         // Done, but never came at the stumps: someone walking about, not a delivery. A called
@@ -187,7 +241,7 @@ class BallStep(
         val chosen = if (WholeFlightFit.enabled && mayCall && flight.isNotEmpty()) {
             runCatching {
                 WholeFlightFit.pick(candidates.window(flight.first().timestampMs - WholeFlightFit.LEAD_MS, timestampMs), flight, lock, aspect)
-            }.getOrNull()?.also { lastPick = it }?.track ?: flight
+            }.getOrNull()?.also { lastPick = it }?.track?.let { WholeFlightFit.withoutArm(it, aspect) } ?: flight
         } else {
             flight
         }
@@ -197,7 +251,12 @@ class BallStep(
                 flight.first().timestampMs > held.last().timestampMs &&
                 chosen.size >= maxOf(held.size, SUPERSEDE_MIN_POINTS) -> chosen
             else -> null
-        } ?: return Result(sighting, null, false)
+        } ?: return Result(sighting, lookBack(timestampMs, lock, aspect)?.let(sizer::sized), false)
+        if (held == null && keepLooking && calledAlready(newly)) {
+            tracker.nextBall()
+            return Result(sighting, null, false)
+        }
+        remember(newly)
 
         seenAround = candidates.window(newly.first().timestampMs - FlightLead.MAX_LEAD_MS, timestampMs)
         if (keepLooking) {
@@ -219,6 +278,12 @@ class BallStep(
         private const val IN_FLIGHT_POINTS = 4
         private const val IN_FLIGHT_MS = 300L
         private const val WHOLE_AFTER_MS = 900L
+        private const val LOOK_BACK_EVERY_MS = 200L
+        private const val LATELY_KEPT = 6
+        private const val KNOWN_POINTS = 3
+        private const val CLEAN_PIECE_SHARE = 0.7
+        private const val SAME_FLIGHT_SHARE = 0.8
+        private const val SAME_FW = 0.008f
 
         const val CORRIDOR_REFRESH_MS = 1_000L
 

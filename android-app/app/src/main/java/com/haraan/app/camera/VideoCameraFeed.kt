@@ -53,7 +53,7 @@ import kotlin.math.roundToInt
  *
  * Times are the video's own (its presentation times on a clock that keeps going forward as
  * the clip loops), so speeds are measured as filmed even when the phone decodes slower than
- * real time. About thirty frames a second are given, as the live analyser looks at: a
+ * real time. Up to sixty frames a second are given, as the live analyser looks at: a
  * 120 fps iPhone clip is read through its bottom temporal layer.
  */
 internal class VideoCameraFeed(
@@ -164,7 +164,7 @@ internal class VideoCameraFeed(
 
     companion object {
         private const val TAG = "HaraanVideoFeed"
-        private const val LIVE_FPS = 30.0
+        private const val LIVE_FPS = 60.0
         private const val LAYERED_ABOVE_FPS = 100.0
         private const val LOOP_GAP_MS = 1_500L
         private const val PICTURE_W = 360
