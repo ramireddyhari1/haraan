@@ -143,6 +143,13 @@ import androidx.compose.material.icons.outlined.Apartment
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.ui.semantics.selected
+import androidx.compose.material.icons.outlined.TheaterComedy
+import androidx.compose.material.icons.outlined.Brush
+import androidx.compose.material.icons.outlined.Nightlife
+import androidx.compose.material.icons.outlined.Festival
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Scoreboard
 import androidx.compose.material.icons.rounded.Home
@@ -304,7 +311,6 @@ import com.haraan.app.ui.theme.HaraanTypography
 import com.haraan.app.ui.components.HaraanSearchBar
 import com.haraan.app.ui.components.HaraanSegmentedControl
 import com.haraan.app.ui.components.HaraanEventCard
-import com.haraan.app.ui.components.HaraanCategoryCard
 import com.haraan.app.ui.components.HaraanButton
 import com.haraan.app.ui.components.HaraanCard
 import com.haraan.app.ui.components.HaraanImage
@@ -1431,12 +1437,7 @@ private fun EventsTabScreen(
 
   val filteredEvents = eventsData.filter {
     val matchesSearch = searchQuery.isEmpty() || it.title.contains(searchQuery, ignoreCase = true) || it.venue.contains(searchQuery, ignoreCase = true)
-    val matchesCategory = when (selectedCategory) {
-      "Concerts" -> it.category == "Concerts"
-      "Standup" -> it.category == "Comedy"
-      else -> true
-    }
-    matchesSearch && matchesCategory
+    matchesSearch
   }.let { list ->
     // Location-wise ordering — every event stays visible, nothing is filtered out.
     //  1. With a location fix (GPS or a Google-geocoded chosen city), sort by real
@@ -1487,16 +1488,19 @@ private fun EventsTabScreen(
     fun showsIn(rail: String, e: EventItem) = e.placements.isEmpty() || rail in e.placements
     val forYouEvents = filteredEvents.filter { showsIn("for_you", it) }.ifEmpty { filteredEvents }
     val trendingEvents = filteredEvents.filter { showsIn("trending", it) }.ifEmpty { filteredEvents }
+    // The category filters this list only. The rails above keep every event, so a tap never
+    // moves the page under the finger or takes the filter row itself away.
+    val categories = eventCategories(filteredEvents)
+    val activeCategory = categories.firstOrNull { it.equals(selectedCategory, ignoreCase = true) } ?: "All"
     val nearbyEvents = filteredEvents.filter { showsIn("nearby", it) }.ifEmpty { filteredEvents }
+      .let { list -> if (activeCategory == "All") list else filteredEvents.filter { eventCategoryName(it.category) == activeCategory } }
 
-    // Nothing to list → one illustrated card instead of four headings over empty rails
-    // (and a Categories row whose counts are hardcoded).
+    // Nothing to list → one illustrated card instead of four headings over empty rails.
     if (filteredEvents.isEmpty()) {
       if (eventsLoaded) {
         item {
           EventsNoShows(
-            filterLabel = selectedCategory.takeIf { it != "All" && eventsData.isNotEmpty() }
-              ?.lowercase()?.removeSuffix("s"),
+            filterLabel = null,
             searchQuery = searchQuery,
             onClearFilter = { selectedCategory = "All" }
           )
@@ -1530,46 +1534,20 @@ private fun EventsTabScreen(
       TrendingRowSection(events = trendingEvents, onEventClick = onEventClick)
     }
 
-    // 4. Categories Section (Concerts, Standup, All)
-    item {
-      SectionHeader(
-        title = "Categories"
-      )
-    }
-
-    item {
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-      ) {
-        HaraanCategoryCard(
-          title = "Concerts",
-          statText = "245 Events",
-          painter = painterResource(id = com.haraan.app.R.drawable.ic_live_music),
-          selected = selectedCategory == "Concerts",
-          onClick = { selectedCategory = "Concerts" },
-          activeColor = sectionTheme.primary,
-          modifier = Modifier.weight(1f)
+    // 4. Categories: only the ones today's events really have, most events first. With a
+    // single category there is nothing to choose between, so the row stays away.
+    if (categories.size > 1) {
+      item {
+        SectionHeader(
+          title = "Categories"
         )
-        HaraanCategoryCard(
-          title = "Standup",
-          statText = "54 Shows",
-          painter = painterResource(id = com.haraan.app.R.drawable.ic_standup_comedy),
-          selected = selectedCategory == "Standup",
-          onClick = { selectedCategory = "Standup" },
-          activeColor = sectionTheme.primary,
-          modifier = Modifier.weight(1f)
-        )
-        HaraanCategoryCard(
-          title = "All",
-          statText = "310 Total",
-          painter = painterResource(id = com.haraan.app.R.drawable.ic_select_all),
-          selected = selectedCategory == "All",
-          onClick = { selectedCategory = "All" },
-          activeColor = sectionTheme.primary,
-          modifier = Modifier.weight(1f)
+      }
+      item {
+        EventCategoryRow(
+          categories = categories,
+          selected = activeCategory,
+          accent = sectionTheme.primary,
+          onSelected = { selectedCategory = it },
         )
       }
     }
@@ -1637,54 +1615,73 @@ private fun EventsTabScreen(
       }
     }
 
-    // 6. Continue Exploring Section
-    item {
-      SectionHeader(
-        title = "Continue Exploring"
-      )
-    }
-
-    item {
-      LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxWidth()
-      ) {
-        item {
-          ContinueExploringCard(
-            title = "Saved Events",
-            subtitle = "3 items saved",
-            icon = Icons.Default.Bookmark,
-            backgroundColor = sectionTheme.tint,
-            iconColor = sectionTheme.primary,
-            onClick = { /* action */ }
-          )
-        }
-        item {
-          ContinueExploringCard(
-            title = "Recently Viewed",
-            subtitle = "Karthik Live In Hyd...",
-            icon = Icons.Default.Movie,
-            backgroundColor = Color(0xFFF0FDF4),
-            iconColor = HaraanColors.GameHubGreen,
-            onClick = { /* action */ }
-          )
-        }
-        item {
-          ContinueExploringCard(
-            title = "Top Venues",
-            subtitle = "Search near you",
-            icon = Icons.Default.LocationOn,
-            backgroundColor = Color(0xFFFFF7ED),
-            iconColor = Color(0xFFF97316),
-            onClick = { /* action */ }
-          )
-        }
-      }
-    }
-
     item {
       Spacer(modifier = Modifier.height(16.dp))
+    }
+  }
+}
+
+/** "MUSIC" and "music" are one category, shown as "Music". Blank when the event has none. */
+private fun eventCategoryName(raw: String): String =
+  raw.trim().lowercase().replaceFirstChar { it.uppercase() }
+
+/** "All", then each category these events have, the fullest first. */
+private fun eventCategories(events: List<EventItem>): List<String> {
+  val names = events.map { eventCategoryName(it.category) }.filter { it.isNotBlank() && it != "All" }
+  if (names.isEmpty()) return emptyList()
+  return listOf("All") + names.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+}
+
+private fun eventCategoryIcon(name: String): ImageVector = when {
+  name == "All" -> Icons.Outlined.Apps
+  name.startsWith("Music") || name.startsWith("Concert") -> Icons.Outlined.MusicNote
+  name.startsWith("Comedy") || name.startsWith("Stand") -> Icons.Outlined.Mic
+  name.startsWith("Festival") -> Icons.Outlined.Festival
+  name.startsWith("Sport") || name.startsWith("Cricket") -> Icons.Outlined.EmojiEvents
+  name.startsWith("Night") -> Icons.Outlined.Nightlife
+  name.startsWith("Workshop") -> Icons.Outlined.Brush
+  name.startsWith("Theat") -> Icons.Outlined.TheaterComedy
+  else -> Icons.Outlined.ConfirmationNumber
+}
+
+/** The category filter: one scrolling row of pills, the same as the website's Events page. */
+@Composable
+private fun EventCategoryRow(
+  categories: List<String>,
+  selected: String,
+  accent: Color,
+  onSelected: (String) -> Unit,
+) {
+  LazyRow(
+    contentPadding = PaddingValues(horizontal = 16.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    items(categories.size, key = { categories[it] }) { i ->
+      val name = categories[i]
+      val on = name == selected
+      val fill by animateColorAsState(if (on) accent else Color.White, tween(160), label = "eventCategoryFill")
+      val ink by animateColorAsState(if (on) Color.White else HaraanColors.TextPrimary, tween(160), label = "eventCategoryInk")
+      Row(
+        modifier = Modifier
+          .height(44.dp)
+          .clip(CircleShape)
+          .background(fill)
+          .border(1.dp, if (on) Color.Transparent else HaraanColors.BorderLight, CircleShape)
+          .pressable { onSelected(name) }
+          .semantics { this.selected = on }
+          .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Icon(
+          eventCategoryIcon(name),
+          contentDescription = null,
+          tint = if (on) Color.White else accent,
+          modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(7.dp))
+        Text(name, color = ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+      }
     }
   }
 }
@@ -14857,64 +14854,6 @@ private fun InfiniteLoopBookPager(
     }
   }
 }
-
-@Composable
-private fun ContinueExploringCard(
-  title: String,
-  subtitle: String,
-  icon: androidx.compose.ui.graphics.vector.ImageVector,
-  backgroundColor: Color,
-  iconColor: Color,
-  onClick: () -> Unit
-) {
-  Card(
-    modifier = Modifier
-      .width(180.dp)
-      .height(72.dp)
-      .clickable { onClick() },
-    shape = RoundedCornerShape(HaraanRadius.Medium),
-    colors = CardDefaults.cardColors(containerColor = HaraanColors.Surface),
-    border = BorderStroke(1.dp, HaraanColors.BorderLight),
-    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-  ) {
-    Row(
-      modifier = Modifier
-        .fillMaxSize()
-        .padding(HaraanSpacing.Small),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-      Box(
-        modifier = Modifier
-          .size(40.dp)
-          .background(backgroundColor, RoundedCornerShape(HaraanRadius.Small)),
-        contentAlignment = Alignment.Center
-      ) {
-        Icon(
-          imageVector = icon,
-          contentDescription = title,
-          tint = iconColor,
-          modifier = Modifier.size(20.dp)
-        )
-      }
-      Column {
-        Text(
-          text = title,
-          style = HaraanTypography.TitleMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
-          color = HaraanColors.TextPrimary
-        )
-        Text(
-          text = subtitle,
-          style = HaraanTypography.BodyMedium.copy(fontSize = 11.sp),
-          color = HaraanColors.TextSecondary,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis
-        )
-      }
-    }
-  }
-}
-
 
 @Composable
 private fun LeaderboardHomeWidget(district: String?) {
