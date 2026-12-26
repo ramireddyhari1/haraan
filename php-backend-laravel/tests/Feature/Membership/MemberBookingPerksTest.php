@@ -14,7 +14,9 @@ use App\Models\VenueCourt;
 use App\Models\VenueSlot;
 use App\Services\BookingService;
 use App\Services\Membership\MemberSubscriptions;
+use App\Support\BusinessClock;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Tests\TestCase;
 
@@ -199,6 +201,13 @@ class MemberBookingPerksTest extends TestCase
 
     // ── Priority venue booking ────────────────────────────────────────────────
 
+    /** A priced court needs a gateway order; the test answers for Razorpay instead of calling it. */
+    private function fakeRazorpay(): void
+    {
+        config(['services.razorpay.key' => 'rzp_test_key', 'services.razorpay.secret' => 'test_secret']);
+        Http::fake(['api.razorpay.com/*' => Http::response(['id' => 'order_test_1', 'amount' => 140000, 'currency' => 'INR'])]);
+    }
+
     /** @return array{0: Venue, 1: VenueCourt, 2: VenueSlot} */
     private function venue(?int $windowDays): array
     {
@@ -219,24 +228,25 @@ class MemberBookingPerksTest extends TestCase
     {
         [$venue] = $this->venue(null);
 
-        $this->getJson("/api/venues/{$venue->id}/availability?date=".now()->addDays(60)->toDateString())
+        $this->getJson("/api/venues/{$venue->id}/availability?date=".BusinessClock::todayDate()->addDays(60)->toDateString())
             ->assertOk()
             ->assertJsonPath('data.booking_window.days', 60)
             ->assertJsonPath('data.booking_window.priority_days', 0);
-        $this->getJson("/api/venues/{$venue->id}/availability?date=".now()->addDays(61)->toDateString())
+        $this->getJson("/api/venues/{$venue->id}/availability?date=".BusinessClock::todayDate()->addDays(61)->toDateString())
             ->assertStatus(422)
             ->assertJsonPath('code', 'outside_booking_window');
     }
 
     public function test_member_sees_and_books_their_priority_days_past_the_window(): void
     {
+        $this->fakeRazorpay();
         [$venue, $court, $slot] = $this->venue(7);
-        $day = now()->addDays(9)->toDateString();
+        $day = BusinessClock::todayDate()->addDays(9)->toDateString();
 
         $regular = $this->member();
         $this->asMember($regular)->getJson("/api/venues/{$venue->id}/availability?date={$day}")
             ->assertStatus(422)
-            ->assertJsonPath('booking_window.last_date', now()->addDays(7)->toDateString());
+            ->assertJsonPath('booking_window.last_date', BusinessClock::todayDate()->addDays(7)->toDateString());
         $this->asMember($regular)->postJson('/api/bookings/venue', [
             'venueId' => $venue->id, 'slotId' => $slot->id, 'courtId' => $court->id, 'date' => $day,
         ])->assertStatus(409);
@@ -246,7 +256,7 @@ class MemberBookingPerksTest extends TestCase
         $this->asMember($hero)->getJson("/api/venues/{$venue->id}/availability?date={$day}")
             ->assertOk()
             ->assertJsonPath('data.booking_window.priority_days', 3)
-            ->assertJsonPath('data.booking_window.last_date', now()->addDays(10)->toDateString());
+            ->assertJsonPath('data.booking_window.last_date', BusinessClock::todayDate()->addDays(10)->toDateString());
         $this->asMember($hero)->postJson('/api/bookings/venue', [
             'venueId' => $venue->id, 'slotId' => $slot->id, 'courtId' => $court->id, 'date' => $day,
         ])->assertSuccessful();
@@ -259,7 +269,7 @@ class MemberBookingPerksTest extends TestCase
         $owner = User::find($venue->partner_id);
 
         $booking = app(BookingService::class)->createOfflineVenueBooking(
-            $owner, $venue->id, $slot->id, now()->addDays(40)->toDateString(), 'Kiran Varma', '9876543210', $court->id,
+            $owner, $venue->id, $slot->id, BusinessClock::todayDate()->addDays(40)->toDateString(), 'Kiran Varma', '9876543210', $court->id,
         );
 
         $this->assertSame('offline', $booking->channel);
@@ -267,13 +277,14 @@ class MemberBookingPerksTest extends TestCase
 
     public function test_regular_customer_booking_inside_the_window_is_unchanged(): void
     {
+        $this->fakeRazorpay();
         [$venue, $court, $slot] = $this->venue(7);
 
         $this->asMember($this->member())->postJson('/api/bookings/venue', [
-            'venueId' => $venue->id, 'slotId' => $slot->id, 'courtId' => $court->id, 'date' => now()->addDays(7)->toDateString(),
+            'venueId' => $venue->id, 'slotId' => $slot->id, 'courtId' => $court->id, 'date' => BusinessClock::todayDate()->addDays(7)->toDateString(),
         ])->assertSuccessful();
 
         $this->expectException(ConflictHttpException::class);
-        app(BookingService::class)->createVenueBooking($this->member(), $venue->id, $slot->id, now()->addDays(8)->toDateString(), $court->id);
+        app(BookingService::class)->createVenueBooking($this->member(), $venue->id, $slot->id, BusinessClock::todayDate()->addDays(8)->toDateString(), $court->id);
     }
 }
