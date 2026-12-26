@@ -26,7 +26,7 @@ class VenueCandidate extends Model
 
     protected $fillable = [
         'place_id', 'name', 'address', 'area', 'city', 'state', 'latitude', 'longitude',
-        'phone', 'website', 'maps_url', 'primary_type', 'google_types', 'sports', 'found_by',
+        'phone', 'website', 'maps_url', 'primary_type', 'google_types', 'photo_count', 'sports', 'found_by',
         'crosscheck_status', 'crosscheck_source', 'crosscheck_name', 'crosscheck_url', 'crosschecked_at',
         'status', 'venue_id', 'reviewed_by', 'reviewed_at',
     ];
@@ -35,6 +35,7 @@ class VenueCandidate extends Model
         'google_types' => 'array',
         'sports' => 'array',
         'found_by' => 'array',
+        'photo_count' => 'integer',
         'latitude' => 'float',
         'longitude' => 'float',
         'crosschecked_at' => 'datetime',
@@ -49,6 +50,13 @@ class VenueCandidate extends Model
     public function isOpenForReview(): bool
     {
         return $this->status === self::STATUS_NEW;
+    }
+
+    /** Has enough photos for a page worth showing. Rows found before photos were counted pass. */
+    public function hasEnoughPhotos(): bool
+    {
+        return $this->photo_count === null
+            || $this->photo_count >= \App\Services\VenueDiscovery\DiscoverySettings::minPhotos();
     }
 
     /**

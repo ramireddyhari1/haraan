@@ -16,6 +16,7 @@ use Throwable;
  *   php artisan venues:discover --city=Vijayawada
  *   php artisan venues:discover --all
  *   php artisan venues:discover --city=Guntur --check-only
+ *   php artisan venues:discover --city=Hyderabad --list-ready --dry-run
  */
 class DiscoverVenues extends Command
 {
@@ -24,6 +25,10 @@ class DiscoverVenues extends Command
         {--all : Every city in the discovery settings}
         {--check-only : Skip Google; only re-run the Playo check}
         {--no-check : Skip the Playo check}
+        {--confirm : Prove the Playo matches by their map pins, and read their sports}
+        {--list-ready : List the found venues that are also on Playo and have photos, a phone, a pin and a sport}
+        {--skip=* : With --list-ready, candidate ids to leave in the review queue}
+        {--dry-run : With --list-ready, only show them}
         {--fill-hours : Only fill opening hours from Google for listed venues that have none}';
 
     protected $description = 'Find sports venues on Google, cross-check them with Playo, and queue them for review';
@@ -46,6 +51,29 @@ class DiscoverVenues extends Command
             $this->error('Name a city with --city=… or pass --all.');
 
             return self::FAILURE;
+        }
+
+        if ($this->option('confirm')) {
+            foreach ($cities as $city) {
+                $c = $discovery->confirmMatches($city);
+                $this->info("{$city}: {$c['confirmed']} confirmed by map pin, {$c['dropped']} were a different place, {$c['unread']} could not be read.");
+            }
+
+            return self::SUCCESS;
+        }
+
+        if ($this->option('list-ready')) {
+            foreach ($cities as $city) {
+                $ready = $discovery->readyToList($city)->whereNotIn('id', array_map('intval', (array) $this->option('skip')));
+                foreach ($ready as $candidate) {
+                    $this->option('dry-run')
+                        ? $this->line("{$candidate->id}\t{$candidate->name}\t{$candidate->area}\t" . implode(', ', (array) $candidate->sports) . "\t{$candidate->photo_count}\t{$candidate->crosscheck_name}")
+                        : $candidate->approve();
+                }
+                $this->info("{$city}: {$ready->count()} " . ($this->option('dry-run') ? 'ready to list.' : 'listed.'));
+            }
+
+            return self::SUCCESS;
         }
 
         $failed = false;

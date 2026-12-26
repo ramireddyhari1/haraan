@@ -477,18 +477,25 @@ final class CityVenueGuide
         ];
     }
 
-    /** The state hub's slug ("andhra-pradesh"), or null when discovery has no state set. */
-    public static function stateSlug(): ?string
+    /** The state hubs: slug => name ("andhra-pradesh" => "Andhra Pradesh"). @return array<string, string> */
+    public static function stateHubs(): array
     {
-        $state = DiscoverySettings::state();
+        $hubs = [];
+        foreach (array_keys(DiscoverySettings::states()) as $state) {
+            if (trim((string) $state) !== '') {
+                $hubs[Str::slug((string) $state)] = (string) $state;
+            }
+        }
 
-        return $state === '' ? null : Str::slug($state);
+        return $hubs;
     }
 
-    /** Is this city one of the state's cities (so its pages link up to the state hub)? */
-    public static function inState(string $city): bool
+    /** The hub a city's pages link up to, or null for a city outside every configured state. @return ?array{name:string, url:string} */
+    public static function stateLink(string $city): ?array
     {
-        return collect(DiscoverySettings::cities())->contains(fn (string $c) => strcasecmp($c, $city) === 0);
+        $state = DiscoverySettings::configuredStateOf($city);
+
+        return $state === null ? null : ['name' => $state, 'url' => url('/venues/' . Str::slug($state))];
     }
 
     // ── helpers ────────────────────────────────────────────────────────────────────

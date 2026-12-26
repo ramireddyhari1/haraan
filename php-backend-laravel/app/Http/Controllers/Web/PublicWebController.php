@@ -1169,9 +1169,9 @@ final class PublicWebController extends Controller
     public function cityVenues(string $city, ?string $sport = null): View
     {
         $cityRaw = trim(urldecode($city));
-        // /venues/andhra-pradesh is the state hub, not a city.
-        if ($sport === null && CityVenueGuide::stateSlug() === strtolower($cityRaw)) {
-            return app(StateVenuesController::class)->show();
+        // /venues/andhra-pradesh is a state hub, not a city.
+        if ($sport === null && ($stateName = CityVenueGuide::stateHubs()[strtolower($cityRaw)] ?? null) !== null) {
+            return app(StateVenuesController::class)->show($stateName);
         }
         $cityName = CityResolver::detect($cityRaw) ?: ucfirst($cityRaw);
         $citySlug = strtolower(preg_replace('/[^a-zA-Z0-9]+/', '-', $cityName) ?: 'kadapa');
@@ -1254,9 +1254,9 @@ final class PublicWebController extends Controller
             ['name' => 'Haraan', 'url' => url('/')],
             ['name' => 'Pulse Venues', 'url' => route('site.gamehub')],
         ];
-        $stateSlug = CityVenueGuide::stateSlug();
-        if ($stateSlug !== null && CityVenueGuide::inState($cityName)) {
-            $breadcrumbs[] = ['name' => \App\Services\VenueDiscovery\DiscoverySettings::state(), 'url' => url('/venues/' . $stateSlug)];
+        $stateLink = CityVenueGuide::stateLink($cityName);
+        if ($stateLink !== null) {
+            $breadcrumbs[] = $stateLink;
         }
         $breadcrumbs[] = ['name' => $cityName, 'url' => url('/venues/' . $citySlug)];
         if ($sportLabel) {
@@ -1295,9 +1295,7 @@ final class PublicWebController extends Controller
                     'count' => count($p['venues']),
                 ]])
                 ->all(),
-            'stateLink' => $stateSlug !== null && CityVenueGuide::inState($cityName)
-                ? ['name' => \App\Services\VenueDiscovery\DiscoverySettings::state(), 'url' => url('/venues/' . $stateSlug)]
-                : null,
+            'stateLink' => $stateLink,
             // The browser title (the layout adds "| Haraan"); the H1 stays plain.
             'title' => preg_replace('/\s*\|\s*Haraan$/', '', $copy['title']),
             'seo' => [

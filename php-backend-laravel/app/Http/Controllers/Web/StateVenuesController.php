@@ -11,23 +11,31 @@ use App\Support\CityVenueGuide;
 use App\Support\SeoUrl;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 
 /**
  * /venues/andhra-pradesh — the state hub: every city with venues on Haraan, how many,
  * which sports, each linking to its city and sport pages. The page search engines and
  * people land on for "sports venues in Andhra Pradesh", and the one link that ties the
- * city pages together. The state is the one set in /control → Discovery settings.
+ * city pages together. The states are the ones set in /control → Discovery settings.
  */
 final class StateVenuesController extends Controller
 {
-    public function show(): View
+    /** Has this state enough venues for its page to be offered to search engines? */
+    public static function indexable(string $stateSlug): bool
     {
-        $state = DiscoverySettings::state();
-        $stateSlug = (string) CityVenueGuide::stateSlug();
+        $state = CityVenueGuide::stateHubs()[$stateSlug] ?? null;
 
-        $cities = Cache::remember('cityguide:state:' . $stateSlug, now()->addMinutes(10), function () use ($state): array {
+        return $state !== null
+            && array_sum(array_map(fn ($c) => $c['stats']['total'], self::cities($state))) >= CityVenueGuide::MIN_TO_INDEX;
+    }
+
+    /** @return list<array{name:string, slug:string, stats:array<string,mixed>}> */
+    private static function cities(string $state): array
+    {
+        return Cache::remember('cityguide:state:' . Str::slug($state), now()->addMinutes(10), function () use ($state): array {
             // The discovery cities, plus any other town in the state with a bookable venue.
-            $names = collect(DiscoverySettings::cities());
+            $names = collect(DiscoverySettings::states()[$state] ?? []);
             $names = $names->merge(
                 Venue::published()->where('address', 'like', '%' . $state . '%')->pluck('city')->filter()
             )->map(fn ($c) => trim((string) $c))->filter()->unique(fn ($c) => mb_strtolower($c));
@@ -44,6 +52,12 @@ final class StateVenuesController extends Controller
 
             return $rows;
         });
+    }
+
+    public function show(string $state): View
+    {
+        $stateSlug = Str::slug($state);
+        $cities = self::cities($state);
 
         $total = array_sum(array_map(fn ($c) => $c['stats']['total'], $cities));
         $bookable = array_sum(array_map(fn ($c) => $c['stats']['bookable'], $cities));

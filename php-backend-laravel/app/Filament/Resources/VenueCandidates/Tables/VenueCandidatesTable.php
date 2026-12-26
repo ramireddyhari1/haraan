@@ -60,6 +60,13 @@ class VenueCandidatesTable
                     ->description(fn (VenueCandidate $record): ?string => $record->crosscheck_name)
                     ->sortable(),
 
+                TextColumn::make('photo_count')
+                    ->label('Photos')
+                    ->formatStateUsing(fn (int $state): string => $state >= 10 ? '10+' : (string) $state)
+                    ->color(fn (VenueCandidate $record): string => $record->hasEnoughPhotos() ? 'gray' : 'danger')
+                    ->placeholder('Not counted')
+                    ->sortable(),
+
                 TextColumn::make('phone')
                     ->label('Phone')
                     ->placeholder('None on Google')
@@ -124,6 +131,8 @@ class VenueCandidatesTable
                     ->label('List it')
                     ->icon('heroicon-o-check')
                     ->visible(fn (VenueCandidate $record): bool => in_array($record->status, [VenueCandidate::STATUS_NEW, VenueCandidate::STATUS_REJECTED], true))
+                    ->disabled(fn (VenueCandidate $record): bool => ! $record->hasEnoughPhotos())
+                    ->tooltip(fn (VenueCandidate $record): ?string => $record->hasEnoughPhotos() ? null : 'Not enough photos on Google to list')
                     ->requiresConfirmation()
                     ->modalHeading(fn (VenueCandidate $record): string => 'List ' . $record->name . '?')
                     ->modalDescription('It gets a page on the website marked “Not on Haraan yet”, with booking off. Players can ask to book and the owner can claim it. You can edit or hide it later under Venues.')
@@ -181,11 +190,11 @@ class VenueCandidatesTable
                         ->label('List selected')
                         ->icon('heroicon-o-check')
                         ->requiresConfirmation()
-                        ->modalDescription('Each one gets a website page with booking off. Rows already listed or already on Haraan are left as they are.')
+                        ->modalDescription('Each one gets a website page with booking off. Rows already listed or already on Haraan, and rows without enough photos, are left as they are.')
                         ->action(function (Collection $records): void {
                             $done = 0;
                             foreach ($records as $record) {
-                                if (in_array($record->status, [VenueCandidate::STATUS_NEW, VenueCandidate::STATUS_REJECTED], true)) {
+                                if (in_array($record->status, [VenueCandidate::STATUS_NEW, VenueCandidate::STATUS_REJECTED], true) && $record->hasEnoughPhotos()) {
                                     $record->approve(auth()->id());
                                     $done++;
                                 }

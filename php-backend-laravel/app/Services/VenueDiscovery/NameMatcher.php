@@ -20,7 +20,7 @@ final class NameMatcher
         'badminton', 'pickleball', 'tennis', 'basketball', 'volleyball', 'court', 'courts', 'academy',
         'club', 'ground', 'grounds', 'indoor', 'outdoor', 'stadium', 'play', 'zone', 'center', 'centre',
         'complex', 'nets', 'net', 'cafe', 'hub', 'park', 'games', 'game',
-        'pickle', 'ball', 'shuttle', 'basket', 'volley', 'foot', 'paddle',
+        'pickle', 'ball', 'shuttle', 'basket', 'volley', 'foot', 'paddle', 'sportz', 'sportzz',
     ];
 
     /** Metres within which two pins can be the same building. */
@@ -72,6 +72,29 @@ final class NameMatcher
 
         // A single shared word ("sky") is thin — ask the rest of the name to agree too.
         return $sharedOwn >= 2 || $overlap >= 0.6;
+    }
+
+    /**
+     * How surely two names that passed {@see same()} are one venue, 0 to 1. `same()` accepts
+     * one shared word, which is enough to look twice but not to publish: in a city with a
+     * thousand courts "Big Bash Rooftop" and "The Big Box" share one. This wants the
+     * identifying words to agree both ways, or one way when the area agrees too.
+     *
+     * @param  list<string>  $placeWords
+     */
+    public static function confidence(string $a, string $b, bool $sameArea, array $placeWords = []): float
+    {
+        $da = self::distinctive($a, $placeWords);
+        $db = self::distinctive($b, $placeWords);
+        if ($da === [] || $db === []) {
+            // "Badminton Hall" and "Badminton Arena" in one area are not evidence of anything.
+            return self::tokens($a) === self::tokens($b) && $sameArea ? 0.6 : 0.0;
+        }
+        $shared = self::shared($da, $db);
+        $bothWays = $shared / max(1, count($da) + count($db) - $shared);
+        $oneWay = $shared / min(count($da), count($db));
+
+        return min(1.0, $sameArea && $oneWay >= 0.75 ? max($bothWays, 0.6) + 0.2 : $bothWays);
     }
 
     /**

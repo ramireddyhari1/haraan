@@ -44,8 +44,8 @@ final class NearVenuesController extends Controller
             ['name' => 'Haraan', 'url' => url('/')],
             ['name' => 'Pulse Venues', 'url' => route('site.gamehub')],
         ];
-        if (($stateSlug = CityVenueGuide::stateSlug()) !== null && CityVenueGuide::inState($cityName)) {
-            $crumbs[] = ['name' => DiscoverySettings::state(), 'url' => url('/venues/' . $stateSlug)];
+        if (($stateLink = CityVenueGuide::stateLink($cityName)) !== null) {
+            $crumbs[] = $stateLink;
         }
         $crumbs[] = ['name' => $cityName, 'url' => url('/venues/' . $citySlug)];
         $crumbs[] = ['name' => 'Near ' . $page['name']];

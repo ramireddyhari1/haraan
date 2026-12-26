@@ -330,8 +330,8 @@ class ListedVenueController extends Controller
             }
         }
         $links[] = ['label' => 'All sports venues in ' . $city, 'url' => url('/venues/' . $citySlug)];
-        if (($state = \App\Support\CityVenueGuide::stateSlug()) !== null && \App\Support\CityVenueGuide::inState($city)) {
-            $links[] = ['label' => 'Sports venues across ' . DiscoverySettings::state(), 'url' => url('/venues/' . $state)];
+        if (($state = \App\Support\CityVenueGuide::stateLink($city)) !== null) {
+            $links[] = ['label' => 'Sports venues across ' . $state['name'], 'url' => $state['url']];
         }
 
         return $links;

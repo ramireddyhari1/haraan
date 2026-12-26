@@ -116,8 +116,12 @@ class SitemapController extends Controller
             unset($listedPerCity);
         }
 
-        // The state hub (/venues/andhra-pradesh) — every city with venues, linked.
-        if (($stateSlug = \App\Support\CityVenueGuide::stateSlug()) !== null) {
+        // The state hubs (/venues/andhra-pradesh) — every city with venues, linked. One with
+        // nothing in it yet is noindex, so it stays out until it has venues.
+        foreach (array_keys(\App\Support\CityVenueGuide::stateHubs()) as $stateSlug) {
+            if (! StateVenuesController::indexable($stateSlug)) {
+                continue;
+            }
             $add('/venues/'.$stateSlug, null, '0.8', 'weekly');
         }
 

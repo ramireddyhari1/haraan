@@ -36,13 +36,22 @@ final class VenueDiscovery
         'kadapa' => ['cuddapah', 'ysr kadapa'],
         'visakhapatnam' => ['vizag'],
         'nellore' => ['sri potti sriramulu nellore'],
+        'hyderabad' => ['secunderabad', 'greater hyderabad'],
+        'warangal' => ['hanamkonda', 'hanumakonda', 'kazipet'],
+        'mahbubnagar' => ['mahabubnagar'],
     ];
+
+    /** Two listings of one venue have pins at most this far apart (pins are often dropped on the road). */
+    private const CONFIRM_M = 1500.0;
+
+    /** How sure a Playo match must be ({@see NameMatcher::confidence()}) to count. */
+    private const SURE_MATCH = 0.6;
 
     private const ENDPOINT = 'https://places.googleapis.com/v1/places:searchText';
 
     private const FIELDS = 'places.id,places.displayName,places.formattedAddress,places.location,places.types,'
         . 'places.primaryType,places.businessStatus,places.googleMapsUri,places.nationalPhoneNumber,'
-        . 'places.websiteUri,places.addressComponents,nextPageToken';
+        . 'places.websiteUri,places.addressComponents,places.photos.name,nextPageToken';
 
     /** Google place types that are a sports venue on their own. */
     private const SPORT_TYPES = [
@@ -65,7 +74,7 @@ final class VenueDiscovery
 
     private const NAME_WRONG = '/\b(shop|store|stores|showroom|traders|enterprises|emporium|snooker|billiards|gym|fitness|'
         . 'swimming|skating|chess|carrom|karate|taekwondo|dance|yoga|table\s*tennis|bats?\s*manufactur|repair|'
-        . 'tailors?|jersey|trophies|infra|infrastructure|solutions|association|authority|federation|rifle|shooting|pvt|ltd|'
+        . 'tailors?|jersey|trophies|snookers|cue\s*(club|sports?)|pool\s*(club|table)|laser|shooters?|escape|trampoline|skate|resorts?|paint\s*ball|bowling|infra|infrastructure|solutions|association|authority|federation|rifle|shooting|pvt|ltd|'
         . 'nets?\s*(supplier|dealer|manufactur))\b/i';
 
     /** Sport name => words in a venue's name that mean it. */
@@ -91,7 +100,7 @@ final class VenueDiscovery
         }
 
         $city = trim($city);
-        $state = DiscoverySettings::state();
+        $state = DiscoverySettings::stateOf($city);
         $terms = DiscoverySettings::terms();
         if ($city === '' || $terms === []) {
             throw new RuntimeException('Pick a city and keep at least one search line in the discovery settings.');
@@ -101,68 +110,10 @@ final class VenueDiscovery
 
         /** @var array<string, array{place: array<string,mixed>, sports: array<string,bool>, phrases: array<string,bool>}> $found */
         $found = [];
-        $tokens = array_fill(0, count($terms), null);
-
-        for ($page = 1; $page <= DiscoverySettings::pages(); $page++) {
-            $open = $page === 1
-                ? array_keys($terms)
-                : array_keys(array_filter($tokens, static fn ($t): bool => is_string($t) && $t !== ''));
-            if ($open === []) {
-                break;
-            }
-
-            // One round trip per page for every search line, rather than a line at a time.
-            $responses = Http::pool(function (Pool $pool) use ($open, $terms, $tokens, $city, $state): array {
-                $calls = [];
-                foreach ($open as $i) {
-                    $body = [
-                        'textQuery' => $terms[$i]['phrase'] . ' in ' . $city . ($state !== '' ? ', ' . $state : ''),
-                        'regionCode' => 'IN',
-                        'languageCode' => 'en',
-                        'pageSize' => 20,
-                    ];
-                    if (is_string($tokens[$i])) {
-                        $body['pageToken'] = $tokens[$i];
-                    }
-                    $calls[] = $pool->as((string) $i)->timeout(20)->withHeaders([
-                        'X-Goog-Api-Key' => PlacePhotos::key(),
-                        'X-Goog-FieldMask' => self::FIELDS,
-                    ])->post(self::ENDPOINT, $body);
-                }
-
-                return $calls;
-            });
-
-            foreach ($open as $i) {
-                $stats['searches']++;
-                $res = $responses[(string) $i] ?? null;
-                $tokens[$i] = null;
-
-                if (! $res instanceof Response || ! $res->successful()) {
-                    $status = $res instanceof Response ? $res->status() : 0;
-                    $message = $res instanceof Response ? (string) $res->json('error.message') : 'no response';
-                    Log::warning('Venue discovery search failed', ['city' => $city, 'phrase' => $terms[$i]['phrase'], 'status' => $status, 'message' => $message]);
-                    // A key or billing problem fails every line the same way — say so once, plainly.
-                    if (in_array($status, [400, 401, 403], true) && $found === []) {
-                        throw new RuntimeException('Google refused the search: ' . ($message ?: 'HTTP ' . $status));
-                    }
-
-                    continue;
-                }
-
-                $tokens[$i] = $res->json('nextPageToken');
-                foreach ((array) $res->json('places') as $place) {
-                    $id = $place['id'] ?? null;
-                    if (! is_string($id) || $id === '') {
-                        continue;
-                    }
-                    $found[$id] ??= ['place' => $place, 'sports' => [], 'phrases' => []];
-                    $found[$id]['phrases'][$terms[$i]['phrase']] = true;
-                    if ($terms[$i]['sport'] !== null) {
-                        $found[$id]['sports'][$terms[$i]['sport']] = true;
-                    }
-                }
-            }
+        $this->search($terms, $city, $state, $found, $stats);
+        // Google stops at 60 places a search: a big city is also searched area by area.
+        foreach (DiscoverySettings::areas($city) as $area) {
+            $this->search(DiscoverySettings::areaTerms(), $area . ', ' . $city, $state, $found, $stats);
         }
 
         $existing = Venue::query()
@@ -222,6 +173,83 @@ final class VenueDiscovery
     }
 
     /**
+     * Run every search line for one place, adding what comes back to $found.
+     *
+     * @param  list<array{sport:?string, phrase:string}>  $terms
+     * @param  array<string, array{place: array<string,mixed>, sports: array<string,bool>, phrases: array<string,bool>}>  $found
+     * @param  array<string, int>  $stats
+     */
+    private function search(array $terms, string $where, string $state, array &$found, array &$stats): void
+    {
+        if ($terms === []) {
+            return;
+        }
+        $tokens = array_fill(0, count($terms), null);
+
+        for ($page = 1; $page <= DiscoverySettings::pages(); $page++) {
+            $open = $page === 1
+                ? array_keys($terms)
+                : array_keys(array_filter($tokens, static fn ($t): bool => is_string($t) && $t !== ''));
+            if ($open === []) {
+                break;
+            }
+
+            // One round trip per page for every search line, rather than a line at a time.
+            $responses = Http::pool(function (Pool $pool) use ($open, $terms, $tokens, $where, $state): array {
+                $calls = [];
+                foreach ($open as $i) {
+                    $body = [
+                        'textQuery' => $terms[$i]['phrase'] . ' in ' . $where . ($state !== '' ? ', ' . $state : ''),
+                        'regionCode' => 'IN',
+                        'languageCode' => 'en',
+                        'pageSize' => 20,
+                    ];
+                    if (is_string($tokens[$i])) {
+                        $body['pageToken'] = $tokens[$i];
+                    }
+                    $calls[] = $pool->as((string) $i)->timeout(20)->withHeaders([
+                        'X-Goog-Api-Key' => PlacePhotos::key(),
+                        'X-Goog-FieldMask' => self::FIELDS,
+                    ])->post(self::ENDPOINT, $body);
+                }
+
+                return $calls;
+            });
+
+            foreach ($open as $i) {
+                $stats['searches']++;
+                $res = $responses[(string) $i] ?? null;
+                $tokens[$i] = null;
+
+                if (! $res instanceof Response || ! $res->successful()) {
+                    $status = $res instanceof Response ? $res->status() : 0;
+                    $message = $res instanceof Response ? (string) $res->json('error.message') : 'no response';
+                    Log::warning('Venue discovery search failed', ['city' => $where, 'phrase' => $terms[$i]['phrase'], 'status' => $status, 'message' => $message]);
+                    // A key or billing problem fails every line the same way — say so once, plainly.
+                    if (in_array($status, [400, 401, 403], true) && $found === []) {
+                        throw new RuntimeException('Google refused the search: ' . ($message ?: 'HTTP ' . $status));
+                    }
+
+                    continue;
+                }
+
+                $tokens[$i] = $res->json('nextPageToken');
+                foreach ((array) $res->json('places') as $place) {
+                    $id = $place['id'] ?? null;
+                    if (! is_string($id) || $id === '') {
+                        continue;
+                    }
+                    $found[$id] ??= ['place' => $place, 'sports' => [], 'phrases' => []];
+                    $found[$id]['phrases'][$terms[$i]['phrase']] = true;
+                    if ($terms[$i]['sport'] !== null) {
+                        $found[$id]['sports'][$terms[$i]['sport']] = true;
+                    }
+                }
+            }
+        }
+    }
+
+    /**
      * Mark which of a city's candidates Playo also lists.
      *
      * @return array{checked:int, matched:int, playo:int}
@@ -238,19 +266,37 @@ final class VenueDiscovery
 
         $cityWords = array_merge(NameMatcher::tokens($city), PlayoDirectory::slugsFor($city));
 
+        /** @var array<string, bool> $taken Playo pages already matched */
+        $taken = [];
         VenueCandidate::query()
             ->whereRaw('lower(city) = ?', [mb_strtolower($city)])
             ->orderBy('id')
-            ->chunkById(200, function ($rows) use ($theirs, $cityWords, &$stats): void {
+            ->chunkById(200, function ($rows) use ($theirs, $cityWords, &$stats, &$taken): void {
                 foreach ($rows as $row) {
                     $mine = ['name' => $row->name, 'lat' => $row->latitude, 'lng' => $row->longitude];
                     $match = null;
+                    $best = 0.0;
+                    // A chain has a page per branch, so take the best match, not the first.
                     foreach ($theirs as $their) {
-                        $ignore = array_merge($cityWords, NameMatcher::tokens((string) ($their['area'] ?? '')), NameMatcher::tokens((string) $row->area));
-                        if (NameMatcher::same($mine, $their, $ignore)) {
-                            $match = $their;
-                            break;
+                        $areaWords = NameMatcher::tokens((string) ($their['area'] ?? ''));
+                        $ignore = array_merge($cityWords, $areaWords, NameMatcher::tokens((string) $row->area));
+                        if (! NameMatcher::same($mine, $their, $ignore)) {
+                            continue;
                         }
+                        $sameArea = $areaWords !== [] && array_diff($areaWords, NameMatcher::tokens($row->name . ' ' . $row->area . ' ' . $row->address)) === [];
+                        $sure = NameMatcher::confidence($row->name, $their['name'], $sameArea, $ignore);
+                        $metres = NameMatcher::metres($mine, $their);
+                        if ($metres !== null && $metres <= 450) {
+                            $sure = 1.0 + $sure; // Same building: nothing beats the pin.
+                        }
+                        // Two branches that fit equally well each get a page of their own.
+                        $rank = $sure - (isset($taken[$their['url']]) ? 0.01 : 0.0);
+                        if ($sure >= self::SURE_MATCH && $rank > $best) {
+                            [$match, $best] = [$their, $rank];
+                        }
+                    }
+                    if ($match !== null) {
+                        $taken[$match['url']] = true;
                     }
 
                     $row->forceFill([
@@ -302,6 +348,7 @@ final class VenueDiscovery
                 continue;
             }
             $centres[$city] = [
+                'state' => DiscoverySettings::stateOf($city),
                 'lat' => (float) $own->pluck('latitude')->sort()->values()[intdiv($own->count(), 2)],
                 'lng' => (float) $own->pluck('longitude')->sort()->values()[intdiv($own->count(), 2)],
             ];
@@ -312,6 +359,10 @@ final class VenueDiscovery
         foreach ($strays as $row) {
             $best = null;
             foreach ($centres as $city => $centre) {
+                // Alampur is 20 km from Kurnool and in the next state: distance alone would move it.
+                if ($row->state !== null && strcasecmp((string) $row->state, $centre['state']) !== 0) {
+                    continue;
+                }
                 $metres = NameMatcher::metres($centre, ['lat' => $row->latitude, 'lng' => $row->longitude]);
                 if ($metres !== null && $metres <= self::CITY_REACH_M && ($best === null || $metres < $best[1])) {
                     $best = [$city, $metres];
@@ -417,6 +468,134 @@ final class VenueDiscovery
         return $ordered;
     }
 
+    /**
+     * Prove each name match by its pin. Reads the Playo page of every listing whose name fits
+     * and keeps the nearest one within {@see CONFIRM_M}; a chain's branch lands on its own page,
+     * and a namesake across town stops being a match. The confirmed page also says which
+     * sports are played, which Google never does for a "Sports Arena".
+     *
+     * @return array{confirmed:int, dropped:int, unread:int}
+     */
+    public function confirmMatches(string $city): array
+    {
+        $city = trim($city);
+        $stats = ['confirmed' => 0, 'dropped' => 0, 'unread' => 0];
+        $theirs = PlayoDirectory::venuesIn($city);
+        $cityWords = array_merge(NameMatcher::tokens($city), PlayoDirectory::slugsFor($city));
+
+        $rows = VenueCandidate::query()->whereRaw('lower(city) = ?', [mb_strtolower($city)])
+            ->where('status', VenueCandidate::STATUS_NEW)
+            ->where('crosscheck_status', VenueCandidate::CHECK_MATCHED)
+            ->whereNotNull('latitude')->orderBy('id')->get();
+
+        foreach ($rows as $row) {
+            $mine = ['lat' => $row->latitude, 'lng' => $row->longitude];
+            $options = array_filter($theirs, function (array $t) use ($row, $cityWords): bool {
+                $ignore = array_merge($cityWords, NameMatcher::tokens((string) ($t['area'] ?? '')), NameMatcher::tokens((string) $row->area));
+
+                return $t['url'] === $row->crosscheck_url
+                    || (NameMatcher::same(['name' => $row->name], ['name' => $t['name']], $ignore)
+                        && NameMatcher::confidence($row->name, $t['name'], true, $ignore) >= self::SURE_MATCH);
+            });
+
+            $best = null;
+            $read = 0;
+            foreach (array_slice($options, 0, 25) as $their) {
+                $details = PlayoDirectory::details($their['url']);
+                $metres = $details === null ? null : NameMatcher::metres($mine, $details);
+                if ($metres === null) {
+                    continue;
+                }
+                $read++;
+                if ($metres <= self::CONFIRM_M && ($best === null || $metres < $best['metres'])) {
+                    $best = ['metres' => $metres, 'their' => $their, 'sports' => $details['sports']];
+                }
+            }
+
+            if ($best === null && $read === 0) {
+                $stats['unread']++; // Playo didn't answer: leave the row as it was.
+
+                continue;
+            }
+            if ($best === null) {
+                $row->forceFill([
+                    'crosscheck_status' => VenueCandidate::CHECK_UNMATCHED,
+                    'crosscheck_source' => null, 'crosscheck_name' => null, 'crosscheck_url' => null,
+                ])->save();
+                $stats['dropped']++;
+
+                continue;
+            }
+
+            $row->forceFill([
+                'crosscheck_name' => $best['their']['name'],
+                'crosscheck_url' => $best['their']['url'],
+                'crosscheck_source' => 'playo-pin',
+                'crosschecked_at' => now(),
+                'sports' => $best['sports'] === [] ? $row->sports
+                    : array_values(array_unique(array_merge($this->sports($row->name, []), $best['sports']))),
+            ])->save();
+            $stats['confirmed']++;
+        }
+
+        return $stats;
+    }
+
+    /**
+     * Venues in a city that are ready for a page as they stand: also on Playo at the same spot, enough photos,
+     * a phone, an address, a pin and a known sport, and nothing in the name that says it isn't
+     * a place to play. One per Playo page — the closest name, then the one with more photos.
+     *
+     * @return \Illuminate\Support\Collection<int, VenueCandidate>
+     */
+    public function readyToList(string $city): \Illuminate\Support\Collection
+    {
+        $words = array_merge(NameMatcher::tokens($city), PlayoDirectory::slugsFor($city));
+
+        return VenueCandidate::query()
+            ->whereRaw('lower(city) = ?', [mb_strtolower(trim($city))])
+            ->where('status', VenueCandidate::STATUS_NEW)
+            ->where('crosscheck_status', VenueCandidate::CHECK_MATCHED)
+            ->where('crosscheck_source', 'playo-pin') // proved by its pin, not just its name
+            ->whereNotNull('phone')->whereNotNull('address')->whereNotNull('latitude')->whereNotNull('longitude')
+            ->where('photo_count', '>=', max(1, DiscoverySettings::minPhotos()))
+            ->get()
+            ->filter(fn (VenueCandidate $c): bool => (array) $c->sports !== [] && ! preg_match(self::NAME_WRONG, $c->name))
+            ->sortByDesc(fn (VenueCandidate $c): array => [
+                NameMatcher::confidence($c->name, (string) $c->crosscheck_name, false, $words), $c->photo_count, -$c->id,
+            ])
+            ->unique('crosscheck_url')
+            // The same business pinned twice on Google.
+            ->unique(fn (VenueCandidate $c): string => mb_strtolower($c->name) . '|' . $c->phone)
+            // A Playo page already on Haraan under another pin.
+            ->reject(fn (VenueCandidate $c): bool => VenueCandidate::query()->where('crosscheck_url', $c->crosscheck_url)
+                ->whereIn('status', [VenueCandidate::STATUS_APPROVED, VenueCandidate::STATUS_DUPLICATE])->exists())
+            ->sortBy('name')
+            ->values();
+    }
+
+    /**
+     * A Google name as it should read on a page: no emoji, no second script tacked on the end
+     * ("Nex Arena నెక్స్ అరేనా"), no stray punctuation, and not shouted in capitals.
+     */
+    public static function cleanName(string $name): string
+    {
+        $name = (string) preg_replace('/[^\p{L}\p{M}\p{N}\p{P}\s&+]/u', '', $name);
+        if (preg_match_all('/\p{Latin}/u', $name) >= 4) {
+            $name = (string) preg_replace('/[^\p{Latin}\p{N}\p{P}\s&+]/u', '', $name);
+        }
+        $name = (string) preg_replace('/\*?\s*powered by .*$/iu', '', $name);
+        if (mb_strtoupper($name) === $name) {
+            // Short words may be initials (KLV, NVK) — only words known to be words are lowered.
+            $name = (string) preg_replace_callback('/\p{L}+(?:[\'’]\p{L}+)*/u', static fn (array $m): string => mb_strlen($m[0]) >= 5
+                || in_array($m[0], ['BOX', 'TURF', 'CLUB', 'PLAY', 'THE', 'AND', 'ZONE', 'PARK', 'CITY', 'HUB', 'NETS', 'BALL', 'GAME', 'ACE'], true)
+                    ? mb_substr($m[0], 0, 1) . mb_strtolower(mb_substr($m[0], 1)) : $m[0], $name);
+        }
+        $name = (string) preg_replace(['/\(\s*\)/u', '/(?<=\S)\(/u', '/\s+([,.)])/u', '/([,.])(?=[,.])/u', '/\s+/u'], ['', ' (', '$1', '', ' '], $name);
+
+        return (string) preg_replace('/^[\s\-–|,.;:!\/_*]+|[\s\-–|,.;:!\/_*]+$/u', '', $name);
+    }
+
     public static function crossCheckEnabled(): bool
     {
         return PlatformRules::bool('venue_discovery.crosscheck_playo');
@@ -432,7 +611,7 @@ final class VenueDiscovery
     {
         // Names arrive with emoji and decorations ("D-Don Box Cricket 🏏") — keep the words.
         $name = (string) ($place['displayName']['text'] ?? '');
-        $name = trim((string) preg_replace('/\s+/u', ' ', (string) preg_replace('/[^\p{L}\p{M}\p{N}\p{P}\s&+]/u', '', $name)), " 	-–|,");
+        $name = self::cleanName($name);
         $status = (string) ($place['businessStatus'] ?? 'OPERATIONAL');
         if ($name === '' || $status !== 'OPERATIONAL') {
             return null;
@@ -472,7 +651,8 @@ final class VenueDiscovery
         return [
             'name' => mb_substr($name, 0, 250),
             'address' => mb_substr(trim((string) ($place['formattedAddress'] ?? '')), 0, 250) ?: null,
-            'area' => $part('sublocality_level_1', 'sublocality', 'neighborhood', 'sublocality_level_2'),
+            // Google holds typing accidents as neighbourhoods too ("V)(M").
+            'area' => preg_match('/\p{L}{3}/u', (string) ($area = $part('sublocality_level_1', 'sublocality', 'neighborhood', 'sublocality_level_2'))) ? $area : null,
             'city' => $part('locality') ?? $searchedCity,
             'state' => $theirState,
             'latitude' => is_numeric($lat) ? (float) $lat : null,
@@ -482,6 +662,8 @@ final class VenueDiscovery
             'maps_url' => mb_substr(trim((string) ($place['googleMapsUri'] ?? '')), 0, 480) ?: null,
             'primary_type' => $primary ?: null,
             'google_types' => $types,
+            // How many photos its listing has (Google returns ten at most) — the count, not the photos.
+            'photo_count' => count((array) ($place['photos'] ?? [])),
         ];
     }
 

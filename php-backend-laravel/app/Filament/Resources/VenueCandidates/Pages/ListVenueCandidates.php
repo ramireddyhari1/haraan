@@ -30,7 +30,7 @@ class ListVenueCandidates extends ListRecords
     protected function getHeaderActions(): array
     {
         $cities = DiscoverySettings::cities();
-        $perCity = count(DiscoverySettings::terms()) * DiscoverySettings::pages();
+        $most = $cities === [] ? 0 : max(array_map(DiscoverySettings::searchesFor(...), $cities));
 
         return [
             Action::make('settings')
@@ -66,10 +66,10 @@ class ListVenueCandidates extends ListRecords
                 ->schema([
                     Select::make('city')->label('City')->options(array_combine($cities, $cities))->required()->native(false)->searchable(),
                 ])
-                ->modalDescription('Searches Google for sports venues in the city — up to ' . $perCity . ' paid searches — then checks each one against Playo. Venues already found are updated, never duplicated. This takes up to a minute.')
+                ->modalDescription('Searches Google for sports venues in the city — up to ' . $most . ' paid searches for the biggest city — then checks each one against Playo. Venues already found are updated, never duplicated. A big city searched area by area takes a few minutes.')
                 ->modalSubmitActionLabel('Search')
                 ->action(function (array $data): void {
-                    @set_time_limit(180);
+                    @set_time_limit(600);
                     $city = (string) $data['city'];
                     try {
                         $discovery = app(VenueDiscovery::class);

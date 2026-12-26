@@ -18,7 +18,8 @@ use Throwable;
  * once a day: the venue sitemap (every venue URL, whose slug carries the name, area
  * and city) and the city page (its first venues, with map pins). Nothing of Playo's
  * is copied into Haraan: a match keeps the listing's name and link as evidence for
- * the reviewer, and no descriptions, prices, ratings or photos are read.
+ * the reviewer. To confirm a match its own page is read once a week for two facts, the
+ * map pin and which sports are played; no descriptions, prices, ratings or photos.
  */
 final class PlayoDirectory
 {
@@ -34,6 +35,8 @@ final class PlayoDirectory
         'anantapur' => ['anantapur', 'anantapuramu', 'ananthapur'],
         'tirupati' => ['tirupati', 'tirupathi'],
         'vijayawada' => ['vijayawada', 'vijaywada'],
+        'hyderabad' => ['hyderabad', 'secunderabad'],
+        'mahbubnagar' => ['mahbubnagar', 'mahabubnagar'],
     ];
 
     /**
@@ -63,6 +66,58 @@ final class PlayoDirectory
         Cache::put($key, $venues, $venues === [] ? now()->addMinutes(20) : now()->addHours(self::TTL_HOURS));
 
         return $venues;
+    }
+
+    /** What Playo calls a sport => what Haraan calls it. Anything else (snooker, yoga) is not a court sport here. */
+    private const SPORTS = [
+        'cricket' => 'Cricket', 'box cricket' => 'Cricket', 'indoor cricket' => 'Cricket', 'cricket nets' => 'Cricket', 'gully cricket' => 'Cricket',
+        'football' => 'Football', 'futsal' => 'Football', 'badminton' => 'Badminton', 'pickleball' => 'Pickleball', 'tennis' => 'Tennis',
+        'basketball' => 'Basketball', 'volleyball' => 'Volleyball', 'beach volleyball' => 'Volleyball',
+    ];
+
+    /**
+     * The pin and sports on one venue's page, or null when it can't be read.
+     *
+     * @return ?array{lat:?float, lng:?float, sports:list<string>}
+     */
+    public static function details(string $url): ?array
+    {
+        $key = 'venuediscovery:playo:page:' . md5($url);
+        $cached = Cache::get($key);
+        if (is_array($cached)) {
+            return $cached;
+        }
+
+        try {
+            $res = self::client()->get($url);
+            if (! $res->successful() || ! preg_match('#<script id="__NEXT_DATA__"[^>]*>(.*?)</script>#s', $res->body(), $m)) {
+                return null;
+            }
+            $info = data_get(json_decode($m[1], true), 'props.pageProps.venueDetails.venueInfo');
+            if (! is_array($info)) {
+                return null;
+            }
+        } catch (Throwable $e) {
+            Log::warning('Playo venue page errored: ' . $e->getMessage());
+
+            return null;
+        }
+
+        $sports = [];
+        foreach ((array) ($info['sportNames'] ?? []) as $name) {
+            $sport = self::SPORTS[mb_strtolower(trim((string) $name))] ?? null;
+            if ($sport !== null) {
+                $sports[$sport] = true;
+            }
+        }
+        $details = [
+            'lat' => is_numeric($info['lat'] ?? null) ? (float) $info['lat'] : null,
+            'lng' => is_numeric($info['lng'] ?? null) ? (float) $info['lng'] : null,
+            'sports' => array_keys($sports),
+        ];
+        Cache::put($key, $details, now()->addDays(7));
+
+        return $details;
     }
 
     /** @return list<string> */
