@@ -60,83 +60,6 @@
      a 1px top highlight on raised surfaces, and press states that sink. --}}
 <style>
     @media (max-width: 720px) {
-        /* Band: a light panel, not a coloured slab. White, with one fine blue
-           edge that follows its rounded bottom corners, and a soft drop so it sits
-           above the grey page. The blue lives in the edge and the active ink. */
-        .mhub .mhub__hero {
-            background: #FFFFFF;
-            border: 1.5px solid #2563EB;
-            border-top: 0;
-            border-radius: 0 0 28px 28px;
-            padding-bottom: 18px;
-            box-shadow: 0 10px 24px -14px rgba(37, 99, 235, .45), 0 2px 4px -2px rgba(15, 23, 42, .08);
-        }
-        .mhub .mhub__hero::before { display: none; }
-
-        /* Greeting on white: the light variant's own ink; the three utility icons
-           become outlined circles on a whisper of blue. */
-        .mhub .mhub__hero .app-greet__icon {
-            background: #F5F8FE; border: 1px solid #DCE6F8; color: #1E3A8A;
-        }
-        .mhub .mhub__hero .app-greet__icon:active { background: #EAF1FE; }
-        .mhub .mhub__hero .app-greet__avatar { box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px #2563EB; }
-
-        /* Search: a recessed well on the white, edge turns blue on focus. */
-        .mhub .mhub__search {
-            background: #F4F7FC; border: 1px solid #E1E8F3;
-            box-shadow: 0 1px 2px rgba(15, 23, 42, .06) inset;
-        }
-        .mhub .mhub__search:focus-within { background: #fff; border-color: #2563EB; box-shadow: 0 0 0 3px rgba(37, 99, 235, .14); }
-        .mhub .mhub__search input::placeholder { color: #8A97AB; }
-
-        /* Switch: pale recessed track, white thumb with a crisp contact shadow. */
-        .mhub .mhub__switch {
-            background: #EEF2F8;
-            box-shadow: 0 1px 2px rgba(15, 23, 42, .08) inset;
-        }
-        .mhub .mhub__switch-thumb {
-            box-shadow: 0 0 0 1px #DCE6F8, 0 1px 1px rgba(15, 23, 42, .08), 0 3px 8px -3px rgba(37, 99, 235, .35);
-        }
-        .mhub .mhub__switch-tab { color: #64748B; }
-        .mhub .mhub__switch-tab.is-on { color: #1E3A8A; }
-
-        /* The ActionBoard card sat 16px up into the old blue band; on a light
-           panel that overlap just hides its title, so it sits below instead. */
-        .mhub .mhub__ab { margin-top: 14px; }
-
-        /* Chips: light, with a hairline and a contact shadow; selected = blue tint
-           with a blue edge (a filter, not a second primary button). */
-        /* Chips: each icon sits in its own round well; the picked chip's well turns
-           solid blue (a filter state — tint + edge on the chip, never a solid pill).
-           The row fades at the right edge so a cut chip reads as "scroll for more". */
-        .mhub .mhub__chips {
-            gap: 8px; padding-top: 2px; padding-bottom: 6px;
-            -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
-            mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
-        }
-        .mhub .mhub__chip {
-            height: 40px; gap: 8px; padding: 0 15px 0 4px; background: #fff; border: 1px solid #E2E8F0; color: #334155;
-            font-size: 14px; font-weight: 700; letter-spacing: -.005em;
-            box-shadow: 0 1px 2px rgba(15, 23, 42, .06), 0 4px 10px -8px rgba(15, 23, 42, .35);
-            transition: transform .09s ease, box-shadow .12s ease, border-color .15s, color .15s, background-color .15s;
-            -webkit-tap-highlight-color: transparent;
-        }
-        .mhub .mhub__chip-well {
-            display: inline-flex; align-items: center; justify-content: center; flex: none;
-            width: 30px; height: 30px; border-radius: 50%; background: #F1F5F9; color: #475569;
-            box-shadow: 0 1px 1px rgba(15, 23, 42, .06) inset;
-            transition: background-color .15s, color .15s, transform .2s cubic-bezier(.2, .9, .3, 1.3);
-        }
-        .mhub .mhub__chip-well svg { color: inherit; }
-        .mhub .mhub__chip:active { transform: translateY(1px) scale(.97); box-shadow: 0 1px 1px rgba(15, 23, 42, .08); }
-        .mhub .mhub__chip.is-on {
-            background: #EEF4FF; border-color: #2563EB; color: #1E3A8A;
-            box-shadow: 0 0 0 3px rgba(37, 99, 235, .10), 0 6px 14px -10px rgba(37, 99, 235, .7);
-        }
-        .mhub .mhub__chip.is-on .mhub__chip-well {
-            background: #2563EB; color: #fff; box-shadow: 0 1px 0 rgba(255, 255, 255, .25) inset, 0 2px 6px -2px rgba(37, 99, 235, .7);
-        }
-
         .mhub .mhub__head { padding-top: 18px; }
         .mhub .mhub__head h3 { font-size: 18px; font-weight: 800; letter-spacing: -.02em; }
         .mhub .mhub__head p { margin-top: 3px; font-size: 12.5px; color: #64748B; }
@@ -157,11 +80,12 @@
            photo, a price on its own baseline and a real Book key. Physical: the photo
            sits in an inset frame, the card has a contact shadow plus a 1px top light,
            and a press sinks it 2px while the key's lip closes. */
-        /* Venue cards carry the same fine blue edge as the hero panel above them. */
+        /* A fine cool hairline and a soft neutral lift, as in the app: the photo and the
+           name carry the card. */
         .mhub .mhub__arena--v2,
         .mhub .mhub__vcard {
-            border: 1.5px solid #2563EB;
-            box-shadow: 0 10px 24px -14px rgba(37, 99, 235, .45), 0 2px 4px -2px rgba(15, 23, 42, .08);
+            border: 1px solid #E4E4E7;
+            box-shadow: 0 8px 18px -12px rgba(15, 23, 42, .28), 0 1px 3px -1px rgba(15, 23, 42, .10);
         }
         .mhub .mhub__arena--v2 {
             width: 244px; padding: 6px; border-radius: 22px; background: #fff;
@@ -171,7 +95,7 @@
         .mhub .mhub__arena--v2:active,
         .mhub .mhub__vcard:active {
             transform: translateY(2px) scale(.99);
-            box-shadow: 0 3px 8px -6px rgba(37, 99, 235, .5);
+            box-shadow: 0 3px 8px -6px rgba(15, 23, 42, .35);
         }
         .mhub .mhub__arena--v2 .mhub__arena-img {
             height: 138px; border-radius: 17px; overflow: hidden; background: #E7ECF3;
@@ -753,33 +677,17 @@
 </style>
 
 <div class="mhub">
-    {{-- 1. The app's green hero. This IS the page header, not a banner under one: on the
-         Pulse tab the app renders no outer header at all (MainScreen.kt skips it when
-         `isPulseTab`) and stacks greeting → search → switch on the green band. So the
-         site's white topbar is hidden here (see the CSS) and its three controls live on
-         the green, in the app's order — otherwise the page carries two search bars and
-         two tab controls, one white and one green. --}}
-    <div class="mhub__hero">
-        {{-- The "H" monogram (the app's haraan_copy drawable), not the wordmark: the
-             band wants identity-as-texture, and a wordmark stretched to 210px is a
-             squashed logo. --}}
-
-        @include('site.partials.app-greet', ['onDark' => false])
-
+    {{-- 1. The app's green Pulse header. This IS the page header: the site's topbar is hidden
+         here (see the CSS). The greeting tucks away on scroll and the search stays pinned;
+         the lane strip under it scrolls off with the page, as in the app. --}}
+    <div class="mhub__bar">
+        @include('site.partials.app-greet', ['onDark' => true])
         <form class="mhub__search" action="/search" method="GET" role="search">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="20" y1="20" x2="16.5" y2="16.5"></line></svg>
-            <input type="text" name="q" placeholder="Search grounds, matches, players..." autocomplete="off">
+            <input type="text" name="q" placeholder="Search grounds, matches, players…" aria-label="Search grounds, matches, players" autocomplete="off">
         </form>
-
-        {{-- The app's PulseSegmentedSwitch: a translucent track with a white active
-             pill. Real links here, since the web's two lanes are two pages.
-             The pill is one thumb that slides on tap (site.js), same as the Events header. --}}
-        <div class="mhub__switch is-right" role="tablist" aria-label="Events or Pulse">
-            <span class="mhub__switch-thumb" aria-hidden="true"></span>
-            <a class="mhub__switch-tab" href="/events" role="tab" aria-selected="false">Events</a>
-            <a class="mhub__switch-tab is-on" href="/gamehub" role="tab" aria-selected="true">Pulse</a>
-        </div>
     </div>
+    <div class="lanes-band lanes-band--pulse">@include('site.partials.lane-tabs', ['lane' => 'pulse'])</div>
 
     {{-- 2. ActionBoard — the elevated hero card, straddling the green seam. --}}
     <a class="mhub__ab" href="/gamehub/actionboard">
@@ -791,6 +699,7 @@
             @endif
         </div>
 
+        @php $hubNext = $hubFeatured ? null : $pulsePhone['next']; $hubLast = $hubFeatured || $hubNext ? null : $pulsePhone['latest']; @endphp
         @if($hubFeatured)
             @php
                 // The batting side leads the card, as in the app's live list.
@@ -816,6 +725,28 @@
                     </div>
                 @endforeach
             </div>
+        @elseif($hubNext || $hubLast)
+            {{-- Nothing live: the next match near here, else the latest result (the app's order). --}}
+            @php
+                $hubM = $hubNext ?: $hubLast;
+                $hubWon = $hubLast ? trim((string) $hubLast['result']) : '';
+                $hubTop = $hubNext
+                    ? collect(['Next match', $hubNext['where']])->filter()->implode(' · ')
+                    : collect([$hubLast['competition'], $hubLast['place']])->filter()->unique()->implode(' · ');
+            @endphp
+            <div class="mhub__ab-strip">
+                @if($hubTop !== '')<p class="mhub__ab-meta {{ $hubNext ? 'is-next' : '' }}">{{ $hubTop }}</p>@endif
+                @foreach([$hubM['home'], $hubM['away']] as $team)
+                    @php $abIcon = hrn_team_icon($team['logo'] ?? '', $team['emblem'] ?? ''); @endphp
+                    <div class="mhub__ab-row {{ $hubWon !== '' && str_starts_with(strtolower($hubWon), strtolower($team['name']).' won') ? 'is-batting' : '' }}">
+                        <span class="mhub__ab-logo {{ $abIcon !== '' ? 'has-img' : '' }}">@if($abIcon !== '')<img src="{{ $abIcon }}" alt="" loading="lazy">@else{{ \Illuminate\Support\Str::of($team['abbr'])->substr(0, 2)->upper() }}@endif</span>
+                        <span class="mhub__ab-abbr">{{ $team['abbr'] }}</span>
+                        <span class="mhub__ab-name">{{ $team['name'] }}</span>
+                        @if($hubLast)<span class="mhub__ab-score">{{ $team['score'] }}</span>@if($team['overs'])<span class="mhub__ab-ov">({{ $team['overs'] }})</span>@endif @endif
+                    </div>
+                @endforeach
+                <p class="mhub__ab-say">{{ $hubNext ? 'Starts '.$hubNext['starts']->format('D, j M · g:i A') : $hubWon }}@if($hubLast && $hubLast['when'])<span>{{ $hubLast['when'] }}</span>@endif</p>
+            </div>
         @else
             {{-- The app's honest empty state, sport-aware — never a scripted match. --}}
             <p class="mhub__ab-empty">
@@ -826,54 +757,35 @@
         @endif
     </a>
 
-    {{-- 4. Sport chips — a global filter over the venues below AND the ActionBoard. --}}
-    <div class="mhub__chips">
-        @foreach($sportChips as $chip)
-            @php $key = $chip === 'All' ? 'all' : $hubGlyphKey($chip); @endphp
-            <a class="mhub__chip {{ $chip === $selectedSport ? 'is-on' : '' }}"
-               href="{{ $chip === 'All' ? '/gamehub' : '/gamehub?sport=' . urlencode($chip) }}">
-                <span class="mhub__chip-well"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{!! $hubIcons[$key] !!}</svg></span>
-                {{ $chip }}
-            </a>
-        @endforeach
-    </div>
+    {{-- 3. Photo banners, swiped side to side. --}}
+    @include('site.partials.pulse-spots', ['spots' => $pulsePhone['spots']])
 
     {{-- 5. Popular Venues — the app's top-5-by-rating reel. --}}
-    @php $hubTotal = $popularVenues->count() + $moreVenues->count(); @endphp
+    @php
+        // Bookable grounds lead; places not on Haraan yet fill the reel up to five (the app's rule).
+        $reelListed = ($listedVenues ?? collect())->take(max(0, 5 - $popularVenues->count()));
+        $listedRest = ($listedVenues ?? collect())->slice($reelListed->count())->values();
+        $hubReel = $popularVenues->count() + $reelListed->count();
+        $hubMoreAt = $moreVenues->count() ? '#mhub-more' : ($listedRest->count() ? '#mhub-listed' : null);
+    @endphp
     <div class="mhub__head">
         <div>
+            <span class="mhub__kicker">{{ $selectedCity ? 'Near '.$selectedCity : 'Top rated' }}</span>
             <h3>Popular venues</h3>
-            {{-- The app's contextual subtitle, minus its two GPS branches: without a fix
-                 it says "N venues • top rated", which is exactly how these are ranked.
-                 Pluralised, which the app's string isn't — that's its bug, not its design. --}}
-            {{-- "top rated" only once something here has ratings — with none it was a
-                 claim nothing backed. --}}
-            @php $hubRated = $popularVenues->contains(fn ($v) => $v->reviews > 0); @endphp
-            {{-- The fact that matters next: how many are open right now, from each
-                 venue's own hours on the venue clock. --}}
-            @php
-                $hubAll = $popularVenues->concat($moreVenues);
-                $hubOpenNow = $hubAll->where('open_now', true)->count();
-                $hubHasHours = $hubAll->contains(fn ($v) => !empty($v->open_state));
-                // Nothing open yet: say when the first one opens today ("Opens 5 AM").
-                $hubFirstOpen = $hubAll->pluck('open_state')
-                    ->filter(fn ($s) => is_string($s) && str_starts_with($s, 'Opens '))
-                    ->map(fn ($s) => substr($s, 6))
-                    ->sortBy(fn ($t) => strtotime($t) ?: PHP_INT_MAX)
-                    ->first();
-                $hubNowLine = $hubOpenNow ? $hubOpenNow . ' open now' : ($hubFirstOpen ? 'first opens ' . $hubFirstOpen : 'closed for today');
-            @endphp
-            @if($hubTotal)<p>{{ $hubTotal . ' ' . \Illuminate\Support\Str::plural('venue', $hubTotal) }}{{ $selectedCity ? ' near ' . $selectedCity : '' }}@if($hubHasHours) · <span class="{{ $hubOpenNow ? 'is-live' : '' }}">{{ $hubNowLine }}</span>@elseif($hubRated) · top rated @endif</p>@endif
         </div>
-        {{-- Only when there's somewhere to go. The app's "View all" opens its search
-             overlay, which the web answers with the header's search; with ≤5 venues the
-             reel is already the whole catalogue, so a link here would jump nowhere. --}}
-        @if($moreVenues->count())
-            <a href="#mhub-more">View all</a>
-        @endif
+        @if($hubMoreAt)<a href="{{ $hubMoreAt }}">See all</a>@endif
     </div>
 
-    @if($popularVenues->count())
+    {{-- Sport tabs: they filter the venues and the ActionBoard card. Only sports a venue here offers. --}}
+    @if(count($offeredSports) > 2 || $selectedSport !== 'All')
+    <nav class="mhub__sports" aria-label="Sport">
+        @foreach($offeredSports as $chip)
+            <a class="{{ $chip === $selectedSport ? 'is-on' : '' }}" href="{{ $chip === 'All' ? '/gamehub' : '/gamehub?sport=' . urlencode($chip) }}" @if($chip === $selectedSport) aria-current="true" @endif>{{ $chip === 'All' ? 'All sports' : $chip }}</a>
+        @endforeach
+    </nav>
+    @endif
+
+    @if($hubReel)
         <div class="mhub__reel">
             @foreach($popularVenues as $venue)
                 @php
@@ -915,6 +827,27 @@
                                 <b>₹{{ number_format($venue->from_price ?: $venue->price) }}</b><i>/hr</i>
                             </span>
                             <span class="mhub__arena-go">Book<i aria-hidden="true"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"></path></svg></i></span>
+                        </span>
+                    </span>
+                </a>
+            @endforeach
+            @foreach($reelListed as $lv)
+                <a class="mhub__arena mhub__arena--v2" href="{{ $lv->url }}">
+                    <span class="mhub__arena-img">
+                        @if($lv->court)<span class="lv-court" aria-hidden="true">@include('filament.venue.court-pitch', ['sport' => $lv->court, 'kind' => 'court'])</span>@endif
+                        @if($lv->photo)<img src="{{ $lv->photo }}" alt="{{ $lv->title }}" loading="lazy" decoding="async" onerror="this.remove()">@endif
+                        @if($lv->open_state)<span class="mhub__arena-open {{ $lv->open_now ? 'is-open' : '' }}"><i></i>{{ $lv->open_state }}</span>@endif
+                    </span>
+                    <span class="mhub__arena-body">
+                        <strong class="mhub__arena-title">{{ $lv->title }}</strong>
+                        <span class="mhub__arena-meta">
+                            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+                            <span>{{ collect([$lv->location, $lv->distance])->filter()->implode(' · ') }}</span>
+                        </span>
+                        @if($lv->sports)<span class="mhub__arena-tags">@foreach(array_slice($lv->sports, 0, 2) as $sport)<em>{{ $sport }}</em>@endforeach</span>@endif
+                        <span class="mhub__arena-foot">
+                            <span class="mhub__vcard-nobook">{{ $lv->phone ? 'Call to book' : 'Book by request' }}</span>
+                            <span class="mhub__arena-go">View<i aria-hidden="true"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"></path></svg></i></span>
                         </span>
                     </span>
                 </a>
@@ -964,7 +897,10 @@
         </div>
     @endif
 
-    {{-- 6. More venues — strictly what the reel didn't show, so nothing repeats. --}}
+    {{-- 6. The panels edited in /control → App Content, as in the app. --}}
+    @include('site.partials.pulse-blocks', ['blocks' => $pulsePhone['blocks']])
+
+    {{-- 7. More venues — strictly what the reel didn't show, so nothing repeats. --}}
     @if($moreVenues->count())
         <div class="mhub__head mhub__head--tight" id="mhub-more">
             <div>
@@ -1006,16 +942,16 @@
         </div>
     @endif
 
-    {{-- 7. Places to play that don't take bookings on Haraan yet (listed venues). --}}
-    @if(($listedVenues ?? collect())->count())
+    {{-- 8. Places to play that don't take bookings on Haraan yet (listed venues). --}}
+    @if($listedRest->count())
         <div class="mhub__head mhub__head--tight" id="mhub-listed">
             <div>
                 <h3>More places to play</h3>
-                <p>{{ $listedVenues->count() }} more · not bookable online</p>
+                <p>{{ $listedRest->count() }} more · not bookable online</p>
             </div>
         </div>
         <div class="mhub__list">
-            @foreach($listedVenues as $lv)
+            @foreach($listedRest as $lv)
                 {{-- The normal venue card, with booking off: no price, View instead of Book Slot. --}}
                 <a class="mhub__vcard mhub__vcard--listed" href="{{ $lv->url }}">
                     <span class="mhub__vcard-img">
@@ -1071,6 +1007,18 @@
     }
     $dTotalAll = collect($venues ?? [])->count();
 
+    $hubAll = $popularVenues->concat($moreVenues);
+    $hubTotal = $hubAll->count();
+    $hubHasHours = $hubAll->contains(fn ($v) => !empty($v->open_state));
+    // How many are open right now, from each venue's own hours on the venue clock.
+    $hubOpenNow = $hubAll->where('open_now', true)->count();
+    // Nothing open yet: say when the first one opens today ("Opens 5 AM").
+    $hubFirstOpen = $hubAll->pluck('open_state')
+        ->filter(fn ($s) => is_string($s) && str_starts_with($s, 'Opens '))
+        ->map(fn ($s) => substr($s, 6))
+        ->sortBy(fn ($t) => strtotime($t) ?: PHP_INT_MAX)
+        ->first();
+    $hubNowLine = $hubOpenNow ? $hubOpenNow . ' open now' : ($hubFirstOpen ? 'first opens ' . $hubFirstOpen : 'closed for today');
     $dFrom = $hubAll->pluck('from_price')->filter(fn ($p) => $p > 0)->min();
     $dHasDistance = $hubAll->contains(fn ($v) => !empty($v->distance_km));
     $dWhere = $selectedCity ?: null;

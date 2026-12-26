@@ -126,6 +126,18 @@ class EventFromPriceTest extends TestCase
         $this->assertStringNotContainsString('>Free<', $html);
     }
 
+    public function test_the_desktop_banner_shows_the_tier_price(): void
+    {
+        $e = $this->event();
+        $this->tier($e, 'Superfan', 3499);
+
+        $this->assertSame('₹3,499', app(\App\Services\EventService::class)->getBannerEvents()->first()['price']);
+
+        $this->tier($e, 'Day pass', 999);
+        $this->assertSame('₹999 onwards', app(\App\Services\EventService::class)->getBannerEvents()->first()['price']);
+        $this->get('/events')->assertOk()->assertDontSee('₹0');
+    }
+
     public function test_the_home_rails_show_the_tier_price(): void
     {
         $e = $this->event();

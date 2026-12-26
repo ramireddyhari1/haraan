@@ -121,6 +121,7 @@ Route::controller(PublicWebController::class)->group(function (): void {
     Route::get('/host/{slug}', 'hostProfile')->name('site.host');
     Route::middleware('auth')->post('/host/{slug}/follow', 'followHost')->name('site.host.follow');
     Route::get('/gamehub', 'gamehub')->name('site.gamehub');
+    Route::get('/store', 'store')->name('site.store');
     Route::get('/gamehub/{id}', 'gamehubDetail')->where('id', \App\Support\SeoUrl::SEGMENT);
     Route::get('/venues/{city}', 'cityVenues')->name('site.venues.city');
     // A listed venue's page (one Haraan lists but can't sell yet): its Google photos, and "Ask to book".

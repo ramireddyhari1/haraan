@@ -54,6 +54,7 @@
     <link rel="stylesheet" href="{{ $assetVer('css/site.css') }}">
     <link rel="stylesheet" href="{{ $assetVer('css/site-theme-overrides.css') }}">
     <link rel="stylesheet" href="{{ $assetVer('css/site-mobile-overrides.css') }}" media="(max-width:1024px)">
+    <link rel="stylesheet" href="{{ $assetVer('css/site-lanes.css') }}">
     <style>
         /* NB: the desktop mobile-UI-hide safety rules live in site.css
            (@media min-width:1025px) — not duplicated here. */
@@ -382,7 +383,20 @@
         })();
     </script>
     <noscript><style>.hloader{display:none !important;}</style></noscript>
-    <header class="topbar {{ request()->is('events*') || request()->is('/') ? 'topbar--events' : '' }} {{ request()->is('gamehub*') ? 'topbar--gamehub' : '' }}">
+    @php
+        // The phone header wears its lane's colour, like the app: Events sky blue, Pulse
+        // green, Store black. Pages outside the three lanes sit on the Events blue.
+        $lane = match (true) {
+            request()->is('/', 'events*') => 'events',
+            request()->is('gamehub*') => 'pulse',
+            request()->is('store') => 'store',
+            default => '',
+        };
+        $laneBand = $lane === '' ? 'events' : $lane;
+        // Account pages have their own back header and no lanes; Pulse home draws its own.
+        $showLanes = ! request()->is('profile', 'bookings', 'account/*', 'legal/*', 'support', 'notifications');
+    @endphp
+    <header class="topbar topbar--band-{{ $laneBand }} {{ request()->is('events*') || request()->is('/') ? 'topbar--events' : '' }} {{ request()->is('gamehub*') ? 'topbar--gamehub' : '' }}">
         <div class="topbar__inner container">
             <a href="/" class="brand">
                 <img src="{{ asset('images/haraan-logo-960.png') }}" alt="Haraan" class="brand__img">
@@ -391,7 +405,7 @@
             {{-- Mobile header lockup (the app's GreetingHeader). Hidden ≥1025px, where the
                  brand + location pill + nav row takes over. Pulse renders its own copy on
                  the green hero and hides this whole topbar — see site/partials/app-greet. --}}
-            @include('site.partials.app-greet')
+            @include('site.partials.app-greet', ['onDark' => $laneBand !== 'events'])
 
             <a class="location-pill" href="#" id="locationToggle" data-location-toggle>
                 <span class="location-pill__pin">
@@ -441,19 +455,10 @@
                 <div class="search-suggest" id="searchSuggest" role="listbox" hidden></div>
             </form>
 
-            {{-- Active tab is rendered on the server so the thumb is already in place on
-                 the first paint (it used to be set by JS, which flashed an empty track).
-                 The thumb is one element that slides; tabs only change their ink. --}}
-            @php $onPulse = request()->is('gamehub*'); @endphp
-            <div class="mobile-action-buttons {{ $onPulse ? 'is-right' : '' }}">
-                <span class="mobile-action-thumb" aria-hidden="true"></span>
-                <a href="/events" class="mobile-action-btn mobile-action-btn--events {{ $onPulse ? '' : 'is-active' }}" @unless($onPulse) aria-current="page" @endunless>Events</a>
-                <a href="/gamehub" class="mobile-action-btn mobile-action-btn--gamehub {{ $onPulse ? 'is-active' : '' }}" @if($onPulse) aria-current="page" @endif>Pulse</a>
-            </div>
-
             <nav class="topnav" aria-label="Primary">
                 <a href="/events" class="topnav__link {{ request()->is('/') || request()->is('events*') ? 'is-active' : '' }}">Events</a>
                 <a href="/gamehub" class="topnav__link {{ request()->is('gamehub*') && !request()->is('gamehub/leaderboard*') ? 'is-active' : '' }}">Pulse</a>
+                <a href="/store" class="topnav__link {{ request()->is('store') ? 'is-active' : '' }}">Store</a>
             </nav>
 
             <div class="topbar__actions">
@@ -503,6 +508,10 @@
             </div>
         </div>
     </header>
+
+    @if($showLanes)
+        <div class="lanes-band lanes-band--{{ $laneBand }} {{ request()->is('gamehub') ? 'lanes-band--tablet' : '' }}">@include('site.partials.lane-tabs', ['lane' => $lane])</div>
+    @endif
 
     {{-- Account pages are their own place, not a stop on the feed: the app gives them
          a PageHeader (back + title) instead of the greeting/search/tabs, so the phone
@@ -918,6 +927,10 @@
         </script>
         @endif
     @endauth
+
+    @unless($hideFooter)
+        @include('site.partials.app-prompt')
+    @endunless
 
     <!-- Location selector — bottom sheet -->
     <div id="locationModal" class="location-modal" aria-hidden="true">

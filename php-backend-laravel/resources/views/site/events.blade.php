@@ -33,18 +33,6 @@
 {{-- MOBILE APP-STYLE EVENTS HOME (mirrors the Android app; ≤720px) --}}
 {{-- ============================================================= --}}
 <div class="mhome">
-    {{-- The brand band. This slot has been reworked twice: first it was the wordmark
-         plus "special" in script inside a field of twinkling dots (ornamental), then
-         a quiet hairline masthead (plain). Both failed for the same underlying
-         reason — it was `aria-hidden` decoration sitting in the most valuable space
-         on the page, saying nothing and going nowhere.
-
-         So it now carries its weight: a dark full-bleed band (rhythm against the
-         white feed), the brand, one TRUE line about what follows, and a real
-         action. The line is only claimed when there are curated picks to back it —
-         `for_you` is an admin-set placement, so "hand-picked" is a fact, not copy. --}}
-    @include('site.partials.mband')
-
     {{-- The app's feed opens with the sponsored slot (AdSpaceBanner), NOT a greeting —
          the header already says hello, and a second "Hello 👋 / Discover in <city>" was
          spending the most valuable space on the page saying it twice.
@@ -157,9 +145,8 @@
          in EventsBlue), but built from categories that actually have events. Never
          emoji: they re-render per OS and read as a template.
 
-         The app hardcodes "Concerts / 245 Events" and "Standup / 54 Shows"; no event
-         is categorised either, so that row advertises stock it doesn't have. See
-         PublicWebController::categoryCards(). --}}
+         The app builds the same row from the same events (MainScreen.kt
+         EventCategoryRow). See PublicWebController::categoryCards(). --}}
     @if(count($catRow) > 1)
     <div class="mhome__head mhome__head--bare"><h3>Categories</h3></div>
     <div class="mhome__cats">
@@ -180,7 +167,7 @@
         @endphp
         @foreach($catRow as $c)
             @php $icon = $catIcons[strtolower($c['title'])] ?? $catIcons['default']; @endphp
-            <a href="{{ $c['href'] }}" class="mcat {{ $c['on'] ? 'is-on' : '' }}">
+            <a href="{{ $c['href'] }}" data-cat="{{ strtolower($c['title']) }}" class="mcat {{ $c['on'] ? 'is-on' : '' }}">
                 <span class="mcat__ico">
                     <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{!! $icon !!}</svg>
                 </span>
@@ -209,12 +196,13 @@
             @php
                 $img = $ev->heroImageUrl(\App\Models\Event::CARD_IMAGE_WIDTH) ?? '/bv-white.png';
                 $soon = optional($ev->date)->between(now(), now()->addDays(7)) ?? false;
+                $soldOut = $ev->soldOut();
                 $mFrom      = $ev->fromPrice();
                 $hasOnwards = $mFrom > 0 && $ev->priceTierCount() > 1;
             @endphp
-            <a class="mcard" href="{{ \App\Support\SeoUrl::event($ev) }}">
+            <a data-cat="{{ strtolower((string) $ev->category) }}" class="mcard {{ $soldOut ? 'is-out' : '' }}" href="{{ \App\Support\SeoUrl::event($ev) }}">
                 <div class="mcard__img" style="background-image:url('{{ $img }}')">
-                    @if($soon)<span class="mcard__fast"><i>⚡</i>FILLING FAST</span>@endif
+                    @if($soldOut)<span class="mcard__fast mcard__fast--out">SOLD OUT</span>@elseif($soon)<span class="mcard__fast">FILLING FAST</span>@endif
                 </div>
                 <p class="mcard__date">{{ optional($ev->date)->format('D, j M') }}</p>
                 <h4 class="mcard__title">{{ $ev->title }}</h4>

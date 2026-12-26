@@ -11,7 +11,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Ad;
 use App\Models\Event;
 use App\Models\HostProfile;
+use App\Models\HomeBlock;
 use App\Models\LiveMatch;
+use App\Models\StoreProduct;
 use App\Models\PlayerPost;
 use App\Models\User;
 use App\Models\Venue;
@@ -83,7 +85,7 @@ final class PublicWebController extends Controller
         // (MainScreen.kt `filteredEvents`), so each feed below takes it too.
         $category = $this->selectedCategory();
 
-        $events = $this->eventFeed(8, $category);
+        $events = $this->eventFeed(40, $category);
         $trending = $this->trendingFeed(8, $category);
         $bannerEvents = app(EventService::class)->getBannerEvents();
 
@@ -601,6 +603,8 @@ final class PublicWebController extends Controller
                 'jsonld' => $faqLd,
             ],
             'pulse' => $pulse,
+            'pulsePhone' => $this->pulsePhoneSections($city, $userLat, $userLng, $selectedSport, $popularVenues, $listedVenues),
+            'offeredSports' => $this->offeredSports($venues, $listedVenues, $selectedSport, $city, $userLat, $userLng),
             'venues' => $venues,
             'sportCounts' => $sportCounts,
             'liveMatches' => $liveMatches,
@@ -693,6 +697,183 @@ final class PublicWebController extends Controller
         });
     }
 
+    /** Matches that were really played out; abandoned and cancelled games aren't results. */
+    private function onlyFinished(\Illuminate\Database\Eloquent\Builder $q): \Illuminate\Database\Eloquent\Builder
+    {
+        return $q->whereNotIn('status', ['Live', 'live', 'Scheduled', 'Upcoming', 'Draft', 'Abandoned', 'Cancelled', 'No result'])
+            ->where(fn ($w) => $w->whereNull('result')->orWhereRaw("lower(result) not in ('abandoned', 'no_result', 'cancelled')"));
+    }
+
+    /** One match as the Pulse page prints it: teams, scores, and a result line once it's over. */
+    private function pulseMatchRow(LiveMatch $m): array
+    {
+        $row = $this->decorateLiveStrip($m);
+        $sport = strtolower(trim((string) $m->sport)) ?: 'cricket';
+        if ($sport !== 'cricket') {
+            // Wickets and overs are cricket's; other sports show the plain score.
+            foreach (['home', 'away'] as $side) {
+                $row[$side]['score'] = (string) (int) $m->{$side.'_score'};
+                $row[$side]['overs'] = '';
+            }
+        }
+        $isLive = $m->status === 'Live';
+        // `result` holds a code (home / away / tie) on newer rows, a sentence on older ones.
+        $result = match (strtolower(trim((string) ($m->result ?? '')))) {
+            'home' => $row['home']['name'].' won',
+            'away' => $row['away']['name'].' won',
+            'tie' => 'Match tied',
+            default => trim((string) ($m->result ?? '')),
+        };
+        if ($result === '' && ! in_array($m->status, ['Completed', 'Finished'], true)) {
+            $result = (string) $m->status; // older rows kept the result in status
+        }
+        $row['live'] = $isLive;
+        $row['sport'] = ucfirst($sport);
+        $row['result'] = $isLive ? '' : ($result !== '' ? $result : 'Finished');
+        $row['when'] = $isLive ? '' : ($m->completed_at ?? $m->updated_at)?->diffForHumans();
+        $row['place'] = (string) ($m->venue ?: $m->locality ?: '');
+
+        return $row;
+    }
+
+    /**
+     * Sports some venue near the viewer really offers, so no tab on the phone page opens an
+     * empty list (the app's `offeredSportKeys`). The picked sport always keeps its tab.
+     *
+     * @return list<string>
+     */
+    private function offeredSports(Collection $venues, Collection $listed, string $selected, ?string $city, ?float $lat, ?float $lng): array
+    {
+        // $listed is already narrowed to the picked sport; the tabs need every sport.
+        if ($selected !== 'All') {
+            $listed = $this->pulseListedVenues($city, $lat, $lng, 'All');
+        }
+        $sold = $venues->flatMap(fn ($v) => $v->sports ?: [$v->category])
+            ->concat($listed->flatMap(fn ($v) => $v->sports))
+            ->map(fn ($s) => (string) $s)->unique();
+
+        return array_values(array_filter(self::GAMEHUB_SPORTS, fn (string $chip): bool => $chip === 'All'
+            || $chip === $selected
+            || $sold->contains(fn (string $s) => self::offersSport($s, $chip))));
+    }
+
+    /**
+     * What the app's Pulse tab shows and the phone page didn't: the next or latest match for
+     * the ActionBoard card, the photo banners, and the panels edited in /control → App Content
+     * (the same `home_blocks` rows the app reads from /api/home/layout).
+     *
+     * @return array{next: ?array, latest: ?array, spots: list<array>, blocks: Collection<int, array>}
+     */
+    private function pulsePhoneSections(?string $city, ?float $lat, ?float $lng, string $selectedSport, Collection $popular, Collection $listed): array
+    {
+        $matches = fn () => LiveMatch::visibleTo(auth()->user())
+            ->when($selectedSport !== 'All', fn ($q) => $selectedSport === 'Cricket'
+                ? $q->where(fn ($w) => $w->whereNull('sport')->orWhere('sport', '')->orWhereRaw('lower(sport) = ?', ['cricket']))
+                : $q->whereRaw('lower(sport) = ?', [strtolower($selectedSport)]));
+
+        // Near = within 60 km, or in the chosen city or its district. With no place known at
+        // all, any match will do.
+        $near = function (LiveMatch $m) use ($city, $lat, $lng): bool {
+            if ($lat === null && ! $city) {
+                return true;
+            }
+            if ($lat !== null && $lng !== null && $m->latitude !== null && $m->longitude !== null
+                && $this->haversineKm($lat, $lng, (float) $m->latitude, (float) $m->longitude) <= 60) {
+                return true;
+            }
+
+            return $city && in_array(strtolower($city), [strtolower(trim((string) $m->district)), strtolower(trim((string) $m->locality))], true);
+        };
+
+        $next = $matches()->whereIn('status', ['Scheduled', 'Upcoming'])
+            ->whereBetween('scheduled_at', [now()->subHours(3), now()->addDays(7)])
+            ->orderBy('scheduled_at')->limit(60)->get()->first($near);
+        $latest = $next ? null : $this->onlyFinished($matches())
+            ->orderByRaw('coalesce(completed_at, updated_at) desc')->limit(60)->get()->first($near);
+
+        $viewer = auth()->user();
+        $blocks = HomeBlock::query()->live()->whereIn('type', HomeBlock::TILE_TYPES)->orderBy('sort_order')->get()
+            ->filter(fn (HomeBlock $b): bool => $b->isVisibleFor($viewer))
+            ->map(fn (HomeBlock $b): array => ['type' => $b->type, 'title' => (string) $b->title, 'config' => (array) $b->toAppArray()['config']])
+            ->filter(fn (array $b): bool => ($b['config']['items'] ?? []) !== [])
+            ->values();
+
+        return [
+            'next' => $next ? ['starts' => $next->scheduled_at, 'where' => (string) ($next->locality ?: $next->district)] + $this->pulseMatchRow($next) : null,
+            'latest' => $latest ? $this->pulseMatchRow($latest) : null,
+            'spots' => $this->pulseSpots($popular, $listed),
+            'blocks' => $blocks,
+        ];
+    }
+
+    /**
+     * The photo banners under the ActionBoard card, in the app's order: banners booked in
+     * /control, the Store, a match on a nearby ground, and the WhatsApp invite.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function pulseSpots(Collection $popular, Collection $listed): array
+    {
+        $spots = [];
+        if ($ad = $this->usableAd('pulse_banner')) {
+            $spots[] = ['kind' => 'ad', 'ad' => $ad];
+        }
+
+        // One real product per sport, and a hero product from a sport other than cricket.
+        $gear = StoreProduct::query()->live()->get()
+            ->filter(fn (StoreProduct $p) => $p->sport !== 'any' && (string) $p->image !== '')->unique('sport')->values();
+        if ($gear->count() >= 3) {
+            $spots[] = ['kind' => 'store', 'items' => $gear->take(4)->map(fn (StoreProduct $p) => [
+                'image' => $p->imageUrl(), 'label' => StoreProduct::SPORTS[$p->sport] ?? ucfirst($p->sport),
+            ])->all()];
+        }
+
+        $grounds = $popular->map(fn ($v) => ['image' => $v->image, 'name' => $v->title])
+            ->concat($listed->whereNotNull('photo')->map(fn ($v) => ['image' => $v->photo, 'name' => $v->title]))
+            ->filter(fn (array $g) => (string) $g['image'] !== '')->values();
+        if ($grounds->isNotEmpty()) {
+            $spots[] = ['kind' => 'match', 'ground' => $grounds[0]];
+        }
+        if ($hero = $gear->firstWhere('sport', '!=', 'cricket')) {
+            $spots[] = ['kind' => 'product', 'title' => $hero->title, 'image' => $hero->imageUrl(), 'sport' => StoreProduct::SPORTS[$hero->sport] ?? ucfirst($hero->sport)];
+        }
+        $spots[] = ['kind' => 'invite', 'ground' => $grounds[1] ?? $grounds[0] ?? null];
+
+        return $spots;
+    }
+
+    /** GET /store — the app's Store tab: the same products, the same Amazon links. */
+    public function store(): View
+    {
+        $all = StoreProduct::query()->live()->get();
+        $category = (string) request()->query('category', '');
+        $sport = (string) request()->query('sport', '');
+        $q = trim((string) request()->query('q', ''));
+
+        $shown = $all
+            ->when($category !== '', fn ($c) => $c->where('category', $category))
+            ->when($sport !== '', fn ($c) => $c->whereIn('sport', [$sport, 'any']))
+            ->when($q !== '', fn ($c) => $c->filter(fn (StoreProduct $p) => str_contains(strtolower($p->title.' '.$p->brand.' '.$p->category.' '.$p->sport), strtolower($q))))
+            ->values();
+        $tag = StoreProduct::amazonTag();
+
+        return view('site.store', [
+            'title' => 'Store — sports gear',
+            'seo' => [
+                'title' => 'Sports gear: bats, balls, shoes and kits',
+                'description' => 'Cricket bats, balls, shoes, rackets and kits picked by Haraan for your next game, with links to buy on Amazon.',
+                'canonical' => url('/store'),
+                'robots' => ($category.$sport.$q) !== '' ? 'noindex,follow' : 'index,follow,max-image-preview:large',
+            ],
+            // Only shelves with something on them.
+            'categories' => collect(StoreProduct::CATEGORIES)->intersectByKeys($all->keyBy('category'))
+                ->map(fn (string $label, string $key) => ['label' => $label, 'image' => $all->firstWhere('category', $key)->imageUrl()]),
+            'category' => $category,
+            'q' => $q,
+            'products' => $shown->map(fn (StoreProduct $p) => $p->toApi($tag)),
+        ]);
+    }
+
     /**
      * The sections under the desktop Pulse grid, each switched and worded in /control →
      * Platform → Pulse desktop page (`pulse_web` rules). Everything is read from real rows;
@@ -740,38 +921,12 @@ final class PublicWebController extends Controller
                     : $q->whereRaw('lower(sport) = ?', [strtolower($selectedSport)]));
             $live = $base()->where('status', 'Live')->orderByDesc('updated_at')->limit($limit)->get();
             // Abandoned and cancelled games never finished, so they aren't results.
-            $done = $base()->whereNotIn('status', ['Live', 'Scheduled', 'Upcoming', 'Draft', 'Abandoned', 'Cancelled'])
-                ->where(fn ($q) => $q->whereNull('result')->orWhereRaw("lower(result) not in ('abandoned', 'no_result', 'cancelled')"))
+            $done = $this->onlyFinished($base())
                 ->orderByRaw('coalesce(completed_at, updated_at) desc')
                 ->limit(max(0, $limit - $live->count()))->get();
 
             foreach ($live->concat($done) as $m) {
-                $row = $this->decorateLiveStrip($m);
-                $sport = strtolower(trim((string) $m->sport)) ?: 'cricket';
-                if ($sport !== 'cricket') {
-                    // Wickets and overs are cricket's; other sports show the plain score.
-                    foreach (['home', 'away'] as $side) {
-                        $row[$side]['score'] = (string) (int) $m->{$side.'_score'};
-                        $row[$side]['overs'] = '';
-                    }
-                }
-                $isLive = $m->status === 'Live';
-                // `result` holds a code (home / away / tie) on newer rows, a sentence on older ones.
-                $result = match (strtolower(trim((string) ($m->result ?? '')))) {
-                    'home' => $row['home']['name'].' won',
-                    'away' => $row['away']['name'].' won',
-                    'tie' => 'Match tied',
-                    default => trim((string) ($m->result ?? '')),
-                };
-                if ($result === '' && ! in_array($m->status, ['Completed', 'Finished'], true)) {
-                    $result = (string) $m->status; // older rows kept the result in status
-                }
-                $row['live'] = $isLive;
-                $row['sport'] = ucfirst($sport);
-                $row['result'] = $isLive ? '' : ($result !== '' ? $result : 'Finished');
-                $row['when'] = $isLive ? '' : ($m->completed_at ?? $m->updated_at)?->diffForHumans();
-                $row['place'] = (string) ($m->venue ?: $m->locality ?: '');
-                $matches[] = $row;
+                $matches[] = $this->pulseMatchRow($m);
             }
         }
 
@@ -3291,18 +3446,20 @@ final class PublicWebController extends Controller
      *
      * @return list<array{title: string, href: string, stat: string, on: bool}>
      */
-    private function categoryCards(int $limit = 2): array
+    private function categoryCards(int $limit = 12): array
     {
         $active = (string) request()->query('category', 'All');
 
         $cards = [[
             'title' => 'All',
             'href' => '/events',
-            'stat' => Event::query()->where('status', 'published')->count().' Total',
+            'stat' => Event::query()->notFinished()->where('status', 'published')->count().' Total',
             'on' => $active === 'All',
         ]];
 
+        // Finished events are off the page, so a category that only has those is too.
         $top = Event::query()
+            ->notFinished()
             ->where('status', 'published')
             ->whereNotNull('category')
             ->where('category', '!=', '')

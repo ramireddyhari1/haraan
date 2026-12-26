@@ -100,7 +100,11 @@ final class EventService
                 'id'     => $event->id,
                 'title'  => $event->title,
                 'venue'  => $event->venue,
-                'price'  => '₹' . number_format((float) $event->price) . ' onwards',
+                // The tiers carry the price; the `price` column is 0 on every event the
+                // wizard makes, so reading it announced "₹0 onwards". See Event::fromPrice().
+                'price'  => $event->fromPrice() > 0
+                    ? '₹' . number_format($event->fromPrice()) . ($event->priceTierCount() > 1 ? ' onwards' : '')
+                    : 'Free',
                 'poster' => $poster,
                 'meta'   => $metaStr,
             ];

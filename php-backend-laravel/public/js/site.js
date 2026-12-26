@@ -828,59 +828,80 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     /* ------------------------------------------------------------------ */
-    /*  5. Mobile action buttons (switch behavior)                         */
+    /*  5. Lane strip and Pulse banners                                   */
     /* ------------------------------------------------------------------ */
-    const mobileActionWrap = document.querySelector('.mobile-action-buttons');
-    const mobileActionBtns = mobileActionWrap ? Array.from(mobileActionWrap.querySelectorAll('.mobile-action-btn')) : [];
-    if (mobileActionBtns.length) {
-        // Determine active tab from the current URL, not just click state,
-        // so a direct visit/refresh on /gamehub highlights GameHub (not Events).
-        mobileActionBtns.forEach(b => b.classList.remove('is-active'));
-        const isGamehubPath = /^\/gamehub(\/|$)/.test(window.location.pathname);
-        const initialBtn = mobileActionBtns.find(b => isGamehubPath
-            ? b.classList.contains('mobile-action-btn--gamehub')
-            : b.classList.contains('mobile-action-btn--events'));
-        (initialBtn || mobileActionBtns[0]).classList.add('is-active');
-        // These are real anchor links — let the browser navigate natively.
-        // We only nudge the active thumb on tap for instant feedback while the
-        // next page loads (no preventDefault, so no slide-then-flash double action).
-        mobileActionBtns.forEach(btn => {
-            btn.addEventListener('click', () => {
-                if (btn.classList.contains('is-active')) return;
-                mobileActionBtns.forEach(b => b.classList.remove('is-active'));
-                btn.classList.add('is-active');
-                mobileActionWrap.classList.toggle('is-right', btn.classList.contains('mobile-action-btn--gamehub'));
-                // A short tick where the platform supports it (Android Chrome), so the
-                // switch lands like the app's. Silently absent on iOS.
-                try { if (navigator.vibrate) navigator.vibrate(8); } catch (e) { /* ignore */ }
+    // The lane strip (Events / Pulse / Store) is rendered with the right tab already open.
+    // On tap the sheet slides over at once while the browser loads the next page.
+    document.querySelectorAll('.lanes').forEach(strip => {
+        const tabs = Array.from(strip.querySelectorAll('.lanes__tab'));
+        tabs.forEach((tab, i) => tab.addEventListener('click', e => {
+            if (tab.classList.contains('is-on') || e.ctrlKey || e.metaKey || e.shiftKey) return;
+            tabs.forEach(t => t.classList.toggle('is-on', t === tab));
+            strip.style.setProperty('--lane', i);
+            // A short tick where the platform has one (Android Chrome); silent on iOS.
+            try { if (navigator.vibrate) navigator.vibrate(8); } catch (err) { /* ignore */ }
+        }));
+    });
+    // Back button: the browser may restore this page with the sheet left on the other tab.
+    window.addEventListener('pageshow', e => {
+        if (!e.persisted) return;
+        document.querySelectorAll('.lanes').forEach(strip => {
+            Array.from(strip.querySelectorAll('.lanes__tab')).forEach((t, i) => {
+                const here = t.getAttribute('aria-current') === 'page';
+                t.classList.toggle('is-on', here);
+                if (here) strip.style.setProperty('--lane', i);
             });
         });
-        // Ensure initial body mode reflects the active button on load
-        const active = mobileActionBtns.find(b => b.classList.contains('is-active'));
-        if (active && document && document.body) {
-            if (active.classList.contains('mobile-action-btn--events')) {
-                document.body.classList.add('mode-events');
-                updateFooterLordIcon('events');
-            } else if (active.classList.contains('mobile-action-btn--gamehub')) {
-                document.body.classList.add('mode-gamehub');
-                updateFooterLordIcon('gamehub');
-            }
-        }
+    });
+    // Footer accents follow the lane.
+    if (/^\/gamehub(\/|$)/.test(window.location.pathname)) {
+        document.body.classList.add('mode-gamehub');
+        updateFooterLordIcon('gamehub');
+    } else {
+        document.body.classList.add('mode-events');
+        updateFooterLordIcon('events');
     }
 
-    // Pulse hero's own switch (site/gamehub.blade): same slide-on-tap as above.
-    document.querySelectorAll('.mhub__switch').forEach(sw => {
-        const tabs = Array.from(sw.querySelectorAll('.mhub__switch-tab'));
-        tabs.forEach((tab, i) => {
-            tab.addEventListener('click', () => {
-                if (tab.classList.contains('is-on')) return;
-                tabs.forEach(t => { t.classList.remove('is-on'); t.setAttribute('aria-selected', 'false'); });
-                tab.classList.add('is-on');
-                tab.setAttribute('aria-selected', 'true');
-                sw.classList.toggle('is-right', i === tabs.length - 1);
-                try { if (navigator.vibrate) navigator.vibrate(8); } catch (e) { /* ignore */ }
-            });
-        });
+    // Events categories on the phone: the page already holds every event, so a tap filters the
+    // grid in place (as the app does) instead of reloading and jumping to the top. A page
+    // opened on ?category= only has that category, so there the links stay links.
+    if (!/[?&]category=/.test(window.location.search)) {
+        const cats = Array.from(document.querySelectorAll('.mcat[data-cat]'));
+        const cards = Array.from(document.querySelectorAll('.mhome__grid .mcard[data-cat]'));
+        cats.forEach(cat => cat.addEventListener('click', e => {
+            const want = cat.dataset.cat;
+            if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+            if (want !== 'all' && !cards.some(c => c.dataset.cat === want)) return; // not on this page: follow the link
+            e.preventDefault();
+            cats.forEach(c => c.classList.toggle('is-on', c === cat));
+            cards.forEach(c => { c.hidden = want !== 'all' && c.dataset.cat !== want; });
+        }));
+    }
+
+    // Pulse photo banners: dots, and a slow move to the next one that stops for good the
+    // moment someone touches the row, and never runs with reduced motion or off screen.
+    document.querySelectorAll('[data-pspot]').forEach(box => {
+        const track = box.querySelector('[data-pspot-track]');
+        const dots = Array.from(box.querySelectorAll('[data-pspot-dots] i'));
+        const cards = Array.from(track.children);
+        if (cards.length < 2) return;
+        let at = 0, seen = false, held = false;
+        const left = card => card.offsetLeft - cards[0].offsetLeft;
+        track.addEventListener('scroll', () => {
+            const atEnd = track.scrollLeft + track.clientWidth >= track.scrollWidth - 4;
+            const next = atEnd ? cards.length - 1 : cards.reduce((best, card, i) =>
+                Math.abs(left(card) - track.scrollLeft) < Math.abs(left(cards[best]) - track.scrollLeft) ? i : best, 0);
+            if (next === at) return;
+            at = next;
+            dots.forEach((d, i) => d.classList.toggle('is-on', i === at));
+        }, { passive: true });
+        ['pointerdown', 'touchstart', 'wheel', 'focusin'].forEach(ev => track.addEventListener(ev, () => { held = true; }, { passive: true }));
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !('IntersectionObserver' in window)) return;
+        new IntersectionObserver(es => { seen = es[0].isIntersecting; }, { threshold: .6 }).observe(track);
+        setInterval(() => {
+            if (held || !seen || document.hidden) return;
+            track.scrollTo({ left: left(cards[(at + 1) % cards.length]), behavior: 'smooth' });
+        }, 4500);
     });
 
     /** Update footer lord-icon colors to match current mode */

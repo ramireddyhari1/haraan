@@ -1800,7 +1800,7 @@
        On main, not body: site-theme-overrides.css paints the body with an
        !important gradient, so a body rule here would be dead code. main is the
        whole content column, and the footer sheet covers the rest. */
-    body:has(.mhub) main.container { background: #E9EEF4; }
+    body:has(.mhub) main.container { background: #F4F7FB; }
 
     /* Full-bleed by widening the container, NOT by negative `50% - 50vw` margins:
        vw includes the classic scrollbar, so those margins render .mhub ~15px wider
