@@ -339,14 +339,14 @@ final class RewardEngineTest extends TestCase
         $match = $this->finishedMatch([$a], [$b]);
 
         foreach ([$a, $b] as $user) {
-            $n = Notification::query()->where('audience_type', 'user')->where('audience_value', (string) $user->id)->sole();
+            $n = Notification::query()->where('source', 'rewards')->where('audience_type', 'user')->where('audience_value', (string) $user->id)->sole();
             self::assertSame('rewards', $n->source);
             self::assertSame('haraan://rewards/match/'.$match->id, $n->deep_link);
             self::assertStringContainsString('unlocks when the result is confirmed', $n->body);
         }
 
         $this->settle($match, 'medium');
-        self::assertSame(2, Notification::query()->where('audience_value', (string) $a->id)->count(), 'one more when it unlocks');
+        self::assertSame(2, Notification::query()->where('source', 'rewards')->where('audience_value', (string) $a->id)->count(), 'one more when it unlocks');
     }
 
     public function test_notifications_can_be_switched_off(): void
@@ -355,7 +355,7 @@ final class RewardEngineTest extends TestCase
         $this->rule($this->program(), RewardTypes::BONUS_XP, ['amount' => 5]);
         $this->finishedMatch([$this->player()], []);
 
-        self::assertSame(0, Notification::query()->count());
+        self::assertSame(0, Notification::query()->where('source', 'rewards')->count());
     }
 
     public function test_no_reward_service_writes_competitive_xp(): void

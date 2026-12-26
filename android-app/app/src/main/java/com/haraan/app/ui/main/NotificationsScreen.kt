@@ -327,7 +327,7 @@ private fun openLink(context: android.content.Context, link: String, onDismiss: 
  * the words — never invented: every branch here maps to a real sender in the backend
  * (RewardNotifier, MatchJoinController, the host-follower fan-out, the /control composer).
  */
-private enum class NoticeKind { Reward, JoinRequest, Squad, Event, Chat, Announcement }
+private enum class NoticeKind { Reward, Match, JoinRequest, Squad, Event, Chat, Announcement }
 
 private data class NoticeStyle(
     val kind: NoticeKind,
@@ -346,6 +346,11 @@ private fun classify(item: NotificationItem): NoticeStyle {
     val words = (item.title + " " + item.body).lowercase()
     val amber = Color(0xFFA16207)
     return when {
+        // Your own match: starting soon, started, how it ended, the XP it gave (MatchNotifier).
+        item.source == "milestone" || item.source == "match_xp" || item.source == "top_score" ->
+            NoticeStyle(NoticeKind.Match, "Match", amber, HaraanColors.WarningTint, Icons.Filled.EmojiEvents, "Open match")
+        item.source == "match_soon" || item.source == "match_start" || item.source == "match_result" || item.source == "comeback" ->
+            NoticeStyle(NoticeKind.Match, "Match", HaraanColors.GameHubDeep, HaraanColors.AccentTint, Icons.Filled.SportsCricket, "Open match")
         // Badges, streaks, XP and claimable rewards — RewardNotifier stamps source=rewards.
         item.source == "rewards" || target is com.haraan.app.push.DeepLinkTarget.MatchRewards ->
             NoticeStyle(NoticeKind.Reward, "Reward", amber, HaraanColors.WarningTint, Icons.Filled.EmojiEvents, "View rewards")
@@ -367,8 +372,8 @@ private fun classify(item: NotificationItem): NoticeStyle {
     }
 }
 
-/** The four player alerts the server writes with the other player's face (SocialNotifier). */
-private val PLAYER_ALERTS = setOf("follow", "congrats", "like", "comment")
+/** The player alerts the server writes with the other player's face (SocialNotifier, RankPassNotifier). */
+private val PLAYER_ALERTS = setOf("follow", "congrats", "like", "comment", "rank_pass")
 
 private fun isPlayerAlert(item: NotificationItem) = item.source in PLAYER_ALERTS
 
@@ -379,7 +384,7 @@ private fun groupOf(item: NotificationItem): AlertGroup = when {
     isPlayerAlert(item) -> AlertGroup.Players
     else -> when (classify(item).kind) {
         NoticeKind.Reward -> AlertGroup.Rewards
-        NoticeKind.JoinRequest, NoticeKind.Squad, NoticeKind.Chat -> AlertGroup.Matches
+        NoticeKind.Match, NoticeKind.JoinRequest, NoticeKind.Squad, NoticeKind.Chat -> AlertGroup.Matches
         else -> AlertGroup.Updates
     }
 }
@@ -508,6 +513,7 @@ private fun PlayerAlertRow(
         "follow" -> Icons.Filled.PersonAddAlt1 to HaraanColors.EventsBlue
         "congrats" -> Icons.Filled.EmojiEvents to Color(0xFFD97706)
         "like" -> Icons.Filled.Favorite to Color(0xFFE11D48)
+        "rank_pass" -> Icons.Filled.EmojiEvents to HaraanColors.EventsBlue
         else -> Icons.Filled.ChatBubble to HaraanColors.EventsBlue
     }
     val time = item.createdAt?.let { formatNotificationTime(it) }.orEmpty()

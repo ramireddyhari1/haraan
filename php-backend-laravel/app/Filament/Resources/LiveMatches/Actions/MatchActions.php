@@ -147,7 +147,7 @@ final class MatchActions
                 TextInput::make('competition')->label('Format')->maxLength(80),
                 TextInput::make('venue')->label('Ground')->maxLength(120),
                 TextInput::make('district')->label('District')->maxLength(80),
-                $record->isFinished() ? null : DateTimePicker::make('scheduled_at')->label('Starts at')->seconds(false),
+                $record->isFinished() ? null : DateTimePicker::make('scheduled_at')->label('Starts at')->seconds(false)->timezone(\App\Support\BusinessClock::zone()),
                 $record->isFinished()
                     ? TextInput::make('status')->label('Result line')->required()->maxLength(120)
                         ->helperText('What the match card shows, e.g. "Power won by 2 wickets".')

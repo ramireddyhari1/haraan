@@ -9,7 +9,7 @@
     $schedWhen = function (?string $iso): array {
         if ($iso === null || $iso === '') return ['Starting soon', null];
         try {
-            $at = \Illuminate\Support\Carbon::parse($iso)->timezone(config('app.timezone'));
+            $at = \App\Support\BusinessClock::local(\Illuminate\Support\Carbon::parse($iso));
         } catch (\Throwable $e) {
             return ['Scheduled', null];
         }

@@ -38,6 +38,27 @@ Artisan::command('matches:close-stale {--dry-run : List what would close, change
 
 Schedule::command('matches:close-stale')->hourly()->withoutOverlapping();
 
+Artisan::command('matches:alert-upcoming', function () {
+    $this->info(app(\App\Services\Social\MatchNotifier::class)->upcoming().' reminder(s) sent.');
+})->purpose('Remind the players of a match that starts soon');
+
+Schedule::command('matches:alert-upcoming')->everyFiveMinutes()->withoutOverlapping();
+
+Artisan::command('players:invite-back {--dry-run : List who would be invited, send nothing}', function () {
+    $comeback = app(\App\Services\Social\ComebackNotifier::class);
+    if ($this->option('dry-run')) {
+        foreach ($comeback->due() as $row) {
+            $this->line("#{$row['user']->id}: {$row['title']} | {$row['body']}");
+        }
+
+        return;
+    }
+    $this->info($comeback->send().' invite(s) sent.');
+})->purpose('Invite players who stopped playing back, when their teammates are still playing');
+
+// Friday evening: in time to plan a weekend game.
+Schedule::command('players:invite-back')->weeklyOn(5, '18:00')->timezone('Asia/Kolkata')->withoutOverlapping();
+
 // Replays recent cricket matches and lists scoring faults (7-ball overs, a wicket logged
 // twice, board ≠ ball log, scorecards that don't add up) in /control → Scoring health.
 Artisan::command('scoring:health {--days= : Look back this many days instead of the /control setting}', function () {

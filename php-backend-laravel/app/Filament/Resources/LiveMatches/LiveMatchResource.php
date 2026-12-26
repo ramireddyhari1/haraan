@@ -102,7 +102,7 @@ class LiveMatchResource extends Resource
             ],
             in_array($s, ['live', 'in_progress'], true) => ['key' => 'live', 'label' => 'Live'],
             default => ['key' => 'scheduled', 'label' => $m->scheduled_at
-                ? 'Starts '.$m->scheduled_at->format('j M, g:i A')
+                ? 'Starts '.\App\Support\BusinessClock::local($m->scheduled_at)->format('j M, g:i A')
                 : 'Not started'],
         };
     }

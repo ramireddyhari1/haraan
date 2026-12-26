@@ -43,7 +43,7 @@ class MatchSummaryWidget extends Widget
             ['Score', LiveMatchResource::scoreLine($m) ?: '—', $m->overs && $m->overs !== '0.0' ? $m->overs.' overs' : null],
             ['Sport', ucfirst(str_replace('_', ' ', (string) ($m->sport ?: 'cricket'))), $m->competition ?: null],
             ['Ground', $m->venue ?: '—', collect([$m->locality, $m->district])->filter()->join(', ') ?: null],
-            ['Starts', $m->scheduled_at?->format('j M Y, g:i A') ?? $m->created_at?->format('j M Y, g:i A') ?? '—', null],
+            ['Starts', ($at = $m->scheduled_at ?? $m->created_at) ? \App\Support\BusinessClock::local($at)->format('j M Y, g:i A') : '—', null],
         ];
 
         $xp = MatchActions::xpTotal($m);

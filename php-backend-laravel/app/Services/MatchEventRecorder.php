@@ -109,6 +109,10 @@ class MatchEventRecorder
         }
 
         $match->forceFill(['status' => 'Live'])->save();
+
+        if ($status === 'scheduled') {
+            Social\MatchNotifier::matchStarted($match);
+        }
     }
 
     /**

@@ -1616,8 +1616,7 @@ class LiveMatchController extends Controller
         }
 
         try {
-            return \Illuminate\Support\Carbon::parse($at)
-                ->timezone(config('app.timezone'))
+            return \App\Support\BusinessClock::local(\Illuminate\Support\Carbon::parse($at))
                 ->format('j M Y, g:i A');
         } catch (\Throwable $e) {
             return '';

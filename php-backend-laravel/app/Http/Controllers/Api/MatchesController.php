@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Services\GroundInsightsService;
 use App\Services\GroundResolver;
 use App\Services\MatchCompletion;
+use App\Services\Social\MatchNotifier;
 use App\Services\MatchEventRecorder;
 use App\Services\MatchVerificationService;
 use App\Services\Membership\SportInsightsAccess;
@@ -119,7 +120,8 @@ final class MatchesController extends Controller
             'status' => 'Scheduled',
             // Future kick-off, when the creator scheduled one; NULL = play now. Status
             // stays 'Scheduled' either way until the toss takes it Live.
-            'scheduled_at' => isset($v['scheduledAt']) ? Carbon::parse($v['scheduledAt']) : null,
+            // The phone sends its own offset (+05:30); columns hold UTC, like every other time.
+            'scheduled_at' => isset($v['scheduledAt']) ? Carbon::parse($v['scheduledAt'])->utc() : null,
             // A human label for compact rows. A scheduled match shows its date; a
             // play-now match keeps the plain "Scheduled" marker until it goes Live.
             'time' => isset($v['scheduledAt'])
@@ -1131,6 +1133,12 @@ final class MatchesController extends Controller
                 app(MatchCompletion::class)->finish($match, (string) $match->status);
             } else {
                 $match->save();
+            }
+            // The players hear about it: under way, or a fifty just made.
+            if ($type === 'start' && $inningsCount === 0) {
+                MatchNotifier::matchStarted($match);
+            } elseif (in_array($type, $deliveryTypes, true)) {
+                MatchNotifier::ballScored($match);
             }
         }
 

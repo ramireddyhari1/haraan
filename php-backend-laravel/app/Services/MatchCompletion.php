@@ -111,6 +111,10 @@ final class MatchCompletion
         // Post-match rewards for every registered player — idempotent, so a re-run after a
         // late correction grants nothing twice. Last, so badges see the refreshed careers.
         $this->step('rewards', $matchId, fn () => app(RewardEngine::class)->onCompleted($match->fresh() ?? $match));
+
+        // How it ended, told to everyone who played. After verification, so XP that was given
+        // straight away is in the same alert.
+        $this->step('result alerts', $matchId, fn () => app(Social\MatchNotifier::class)->finished($match->fresh() ?? $match, $firstCompletion));
     }
 
     /**

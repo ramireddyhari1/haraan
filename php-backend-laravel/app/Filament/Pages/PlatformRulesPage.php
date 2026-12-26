@@ -41,7 +41,7 @@ class PlatformRulesPage extends Page implements HasForms
 
     protected string $view = 'filament.pages.membership-settings';
 
-    private const SECTIONS = ['fees', 'invoicing', 'payouts', 'bookings', 'venue_photos', 'waitlist', 'creation', 'xp', 'chat', 'social_alerts', 'player_cards', 'player_profile', 'player_avatar', 'rewards', 'otp', 'whatsapp_bot', 'partner_insights', 'partner_web_app', 'messaging', 'ai'];
+    private const SECTIONS = ['fees', 'invoicing', 'payouts', 'bookings', 'venue_photos', 'waitlist', 'creation', 'xp', 'chat', 'social_alerts', 'match_alerts', 'player_cards', 'player_profile', 'player_avatar', 'rewards', 'otp', 'whatsapp_bot', 'partner_insights', 'partner_web_app', 'messaging', 'ai'];
 
     public static function canAccess(): bool
     {

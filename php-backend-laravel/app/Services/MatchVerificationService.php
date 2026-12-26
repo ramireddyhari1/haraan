@@ -150,6 +150,8 @@ final class MatchVerificationService
      */
     public static function settle(LiveMatch $match, string $trustLevel): LiveMatch
     {
+        $waited = $match->verification_status === 'pending';
+
         // Never downgrade trust already achieved.
         $newTrust = ActionboardXp::trustRank($trustLevel) >= ActionboardXp::trustRank($match->trust_level ?? 'low')
             ? $trustLevel
@@ -162,8 +164,18 @@ final class MatchVerificationService
         ]);
         $match->refresh();
 
-        // Award XP for this settlement (idempotent — replaces prior rows).
+        // Award XP for this settlement (idempotent — replaces prior rows), then tell whoever
+        // it moved down their district's board.
+        $passes = app(Social\RankPassNotifier::class);
+        $places = $passes->snapshot($match);
         PlayerXpLedgerService::award($match);
+        $passes->notify($match, $places);
+        try {
+            app(Social\MatchNotifier::class)->topScores($match);
+        } catch (\Throwable $e) {
+            Log::error('match alerts: top score failed', ['match_id' => $match->id, 'error' => $e->getMessage()]);
+            report($e);
+        }
 
         // Post-match rewards: locked money-value rewards unlock once the result is trusted
         // enough. Separate from competitive XP, and never allowed to break a settlement.
@@ -172,6 +184,16 @@ final class MatchVerificationService
         } catch (\Throwable $e) {
             Log::error('rewards: settlement hook failed', ['match_id' => $match->id, 'error' => $e->getMessage()]);
             report($e);
+        }
+
+        // The result alert said the XP was still to come; this is it.
+        if ($waited) {
+            try {
+                app(Social\MatchNotifier::class)->xpArrived($match);
+            } catch (\Throwable $e) {
+                Log::error('match alerts: settlement hook failed', ['match_id' => $match->id, 'error' => $e->getMessage()]);
+                report($e);
+            }
         }
 
         return $match;
