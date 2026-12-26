@@ -121,9 +121,9 @@ private val ScSix = Color(0xFFD97706)
  */
 data class ShotPlot(val zone: Int? = null, val x: Float? = null, val y: Float? = null, val stroke: String? = null)
 
-private data class ScorerBatter(val name: String, val runs: Int, val balls: Int)
-private data class ScorerBowler(val name: String, val balls: Int, val runs: Int, val wickets: Int)
-private data class ScorerState(
+internal data class ScorerBatter(val name: String, val runs: Int, val balls: Int)
+internal data class ScorerBowler(val name: String, val balls: Int, val runs: Int, val wickets: Int)
+internal data class ScorerState(
     val title: String,
     val toss: String,
     val runs: Int,
@@ -652,7 +652,7 @@ private fun scoreActionFor(
     stroke: String? = null,
 ): JSONObject? =
     when (event) {
-        "0", "1", "2", "3", "4", "5", "6" -> JSONObject().put("type", "runs").put("value", event.toInt())
+        "0", "1", "2", "3", "4", "5", "6", "7" -> JSONObject().put("type", "runs").put("value", event.toInt())
             .also {
                 if (zone != null && zone in 0..7) {
                     it.put("zone", zone)
@@ -747,9 +747,10 @@ private fun stampExtra(ev: String, rules: CricketMatchRules): String {
 
 /**
  * The drag in flight from the keypad to the combo box beside the over. The box holds one
- * extra and one run; when both have landed it hands back the combined event.
+ * extra and one run; when both have landed it hands back the combined event. Internal for its
+ * unit test.
  */
-private class ComboDrag {
+internal class ComboDrag {
     var dragging by mutableStateOf<String?>(null)
     var pointer by mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)
     var zone by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
@@ -762,6 +763,12 @@ private class ComboDrag {
 
     /** Drop [value] in the box. Returns the event to score once the box is complete. */
     fun drop(value: String): String? {
+        // 5 and then 2 is seven off the bat, one ball: the pad has no 7 key, and scoring the
+        // 5 and the 2 on their own would count two balls.
+        if (extra == null && runs == 5 && value == "2") {
+            clear()
+            return "7"
+        }
         if (value in setOf("WD", "NB", "BYE", "LB")) extra = value
         else runs = value.toIntOrNull() ?: return null
         val e = extra ?: return null
@@ -2778,7 +2785,8 @@ private fun ThisOver(
 /**
  * The combo box: drag an extra (WD, NB, BYE, LB) and a run key into it, in either order,
  * and the two are scored as ONE ball — a wide the batters ran one off, a no-ball hit for
- * four. Tap it to empty it.
+ * four. 5 and then 2 is the one pair without an extra: 7 runs off one ball. Tap it to
+ * empty it.
  */
 @Composable
 private fun ComboBox(combo: ComboDrag) {
@@ -2982,7 +2990,7 @@ private fun Keypad(onKey: (String) -> Unit, modifier: Modifier = Modifier, combo
         KeyRow(Modifier.weight(1.1f)) {
             Key("4", KeyKind.FOUR, Modifier.weight(1f), onKey, sub = "FOUR", combo = combo)
             Key("6", KeyKind.SIX, Modifier.weight(1f), onKey, sub = "SIX", combo = combo)
-            Key("5,7", KeyKind.RUN, Modifier.weight(1f), onKey, value = "5", combo = combo)
+            Key("5", KeyKind.RUN, Modifier.weight(1f), onKey, combo = combo)
             Key("UNDO", KeyKind.UNDO, Modifier.weight(1f), onKey)
         }
         Spacer(Modifier.height(8.dp))
@@ -4633,14 +4641,14 @@ private fun BowlTypeGlyph(accent: Color, spin: Boolean) {
 }
 
 // ── scoring reducer ──
-private fun reduce(s: ScorerState, ev: String): ScorerState {
+internal fun reduce(s: ScorerState, ev: String): ScorerState {
     // A lone last batter keeps the strike: there is no one at the other end to cross with.
     fun rotate(x: ScorerState) = if (x.lastMan) x else x.copy(striker = x.nonStriker, nonStriker = x.striker)
     fun overEnd(x: ScorerState) =
         if (x.balls > 0 && x.balls % 6 == 0) rotate(x).copy(thisOver = emptyList()) else x
 
     return when (ev) {
-        "0", "1", "2", "3", "4", "5", "6" -> {
+        "0", "1", "2", "3", "4", "5", "6", "7" -> {
             val r = ev.toInt()
             var ns = s.copy(
                 runs = s.runs + r,

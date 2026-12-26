@@ -66,6 +66,25 @@ final class BallInPlayTest extends TestCase
         self::assertSame('0.1', (string) $m->fresh()->overs, 'one ball bowled, not two');
     }
 
+    /** 5 + 2 in the scorer's combo box arrives as one ball worth seven. */
+    public function test_seven_runs_is_one_ball_to_the_batter_and_swaps_the_strike(): void
+    {
+        [$m, $act] = $this->liveMatch();
+        $act(['type' => 'start', 'innings' => 1, 'batting_team' => 1, 'striker_id' => 'Asha', 'non_striker_id' => 'Arun', 'bowler_id' => 'Bala'])->assertSuccessful();
+        $act(['type' => 'runs', 'value' => 7])->assertSuccessful();
+
+        $match = $m->fresh();
+        self::assertSame('0.1', (string) $match->overs);
+        self::assertSame(7, (int) $match->home_score);
+        $asha = collect($match->batters)->firstWhere('name', 'Asha');
+        self::assertSame([7, 1], [(int) $asha['runs'], (int) $asha['balls']]);
+        $live = $this->getJson("/api/live-matches/{$m->id}")->assertOk()->json();
+        self::assertSame('Arun', $live['striker'], 'seven is odd: the batters crossed');
+
+        $act(['type' => 'undo'])->assertSuccessful();
+        self::assertSame(0, (int) $m->fresh()->home_score);
+    }
+
     public function test_a_moment_rides_on_the_ball_in_play_and_ends_with_it(): void
     {
         [$m, $act] = $this->liveMatch();
