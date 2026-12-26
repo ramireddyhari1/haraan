@@ -1173,7 +1173,7 @@ final class PublicWebController extends Controller
         if ($sport === null && ($stateName = CityVenueGuide::stateHubs()[strtolower($cityRaw)] ?? null) !== null) {
             return app(StateVenuesController::class)->show($stateName);
         }
-        $cityName = CityResolver::detect($cityRaw) ?: ucfirst($cityRaw);
+        $cityName = \App\Services\VenueDiscovery\DiscoverySettings::cityNamed($cityRaw) ?? (CityResolver::detect($cityRaw) ?: ucfirst($cityRaw));
         $citySlug = strtolower(preg_replace('/[^a-zA-Z0-9]+/', '-', $cityName) ?: 'kadapa');
 
         $sportMap = self::CITY_VENUE_SPORTS;

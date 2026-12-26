@@ -26,7 +26,8 @@ final class NearVenuesController extends Controller
 {
     public function show(string $city, string $area): View|RedirectResponse
     {
-        $cityName = CityResolver::detect(trim(urldecode($city))) ?: ucfirst(trim(urldecode($city)));
+        $cityName = \App\Services\VenueDiscovery\DiscoverySettings::cityNamed(urldecode($city))
+            ?? (CityResolver::detect(trim(urldecode($city))) ?: ucfirst(trim(urldecode($city))));
         $citySlug = SeoUrl::city($cityName);
         if ($citySlug !== $city) {
             return redirect()->to(url('/venues/' . $citySlug . '/near/' . $area), 301);

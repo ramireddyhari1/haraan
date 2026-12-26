@@ -64,6 +64,21 @@ final class DiscoverySettings
         return [];
     }
 
+    /** The name we file a city's venues under, from any spelling: "bangalore" => "Bengaluru". */
+    public static function cityNamed(string $spelling): ?string
+    {
+        $slug = \Illuminate\Support\Str::slug($spelling);
+        foreach (self::states() as $cities) {
+            foreach ($cities as $city) {
+                if ($slug !== '' && in_array($slug, array_merge([\Illuminate\Support\Str::slug($city)], PlayoDirectory::slugsFor($city)), true)) {
+                    return $city;
+                }
+            }
+        }
+
+        return null;
+    }
+
     /** Photos a venue needs in a city Playo has nothing for; 0 keeps such cities out. */
     public static function googleOnlyPhotos(): int
     {

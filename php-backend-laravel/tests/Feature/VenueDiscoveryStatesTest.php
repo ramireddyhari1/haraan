@@ -124,6 +124,14 @@ class VenueDiscoveryStatesTest extends TestCase
         $this->assertSame([$good->id, $onPlayo->id], app(VenueDiscovery::class)->readyToList('Mysuru', true)->pluck('id')->all());
     }
 
+    public function test_a_renamed_city_opens_under_both_names(): void
+    {
+        $this->candidate(['name' => 'Falcon Turf', 'city' => 'Bengaluru', 'state' => 'Karnataka'])->approve();
+        foreach (['bengaluru', 'bangalore'] as $slug) {
+            $this->get('/venues/' . $slug)->assertOk()->assertSee('Falcon Turf')->assertSee('/venues/bengaluru"', false);
+        }
+    }
+
     public function test_names_are_cleaned_for_the_page(): void
     {
         $this->assertSame('NEX Arena', VenueDiscovery::cleanName('NEX ARENA నెక్స్'));
