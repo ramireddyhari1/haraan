@@ -58,7 +58,7 @@ fun LiveTab(state: MatchUiState, modifier: Modifier = Modifier, ads: List<AdItem
             item { ChaseCard(state) }
         }
 
-        // Main live card: batting + bowler + this over + last 3 overs
+        // Main live section: batting + bowler + this over + last 3 overs
         item { LiveActionCard(state) }
 
         // "Who will win?" — the viewers' pick, just above the overs.
@@ -392,14 +392,8 @@ private fun OverBallChip(ball: String) {
 
 @Composable
 private fun LiveActionCard(state: MatchUiState) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(CrexColors.Surface)
-            .border(1.dp, CrexColors.Border, RoundedCornerShape(16.dp))
-            .padding(16.dp)
-    ) {
+    // Open on the page, no box: the text starts on the same line as the cards around it.
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         // Batting header
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("BATTING", color = CrexColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
