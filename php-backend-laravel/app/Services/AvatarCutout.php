@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Support\VenuePhoto;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
@@ -33,12 +34,43 @@ final class AvatarCutout
         return preg_replace('/\.(png|jpe?g|webp)$/i', '', $u) . '-cut.png';
     }
 
-    /** The cut-out's URL when its file exists, else ''. */
-    public static function existing(?string $avatarUrl): string
+    /**
+     * The copy the app and site get: about 40 KB against the PNG's 1 MB, and no visible
+     * difference. Not 480: the board's first place is 112dp, about 400px on a sharp phone.
+     */
+    public const DISPLAY_WIDTH = 960;
+
+    /** The cut-out's URL when its file exists, else ''. A WebP copy no wider than $max when there is one. */
+    public static function existing(?string $avatarUrl, int $max = self::DISPLAY_WIDTH): string
     {
         $cut = self::urlFor($avatarUrl);
 
-        return $cut !== '' && Storage::disk('public')->exists(substr($cut, strlen('/storage/'))) ? $cut : '';
+        return $cut !== '' && Storage::disk('public')->exists(substr($cut, strlen('/storage/'))) ? self::sized($cut, $max) : '';
+    }
+
+    /** The WebP copy of an avatar file no wider than $max, or the URL unchanged when it has none. */
+    public static function sized(?string $url, int $max = self::DISPLAY_WIDTH): string
+    {
+        $url = (string) $url;
+        if (! str_starts_with($url, '/storage/player-avatars/')) {
+            return $url;
+        }
+        $pick = null;
+        foreach (VenuePhoto::variantsOf($url) as $width => $path) {
+            if ($width <= $max) {
+                $pick = $path;
+            }
+        }
+
+        return $pick !== null ? '/storage/' . $pick : $url;
+    }
+
+    /** Makes the WebP copies of the avatar and its cut-out. Returns how many were written. */
+    public static function makeCopies(?string $avatarUrl, bool $force = false): int
+    {
+        $cut = self::urlFor($avatarUrl);
+
+        return $cut === '' ? 0 : VenuePhoto::generate((string) $avatarUrl, $force) + VenuePhoto::generate($cut, $force);
     }
 
     /** Makes (or remakes) the cut-out for this avatar. Returns its URL, or '' when it could not. */
@@ -54,6 +86,9 @@ final class AvatarCutout
             return '';
         }
 
+        // First, so the avatar itself is light even when its background cannot be removed.
+        VenuePhoto::generate((string) $avatarUrl, true);
+
         try {
             @ini_set('memory_limit', '512M');
             $png = self::render((string) $disk->get($src));
@@ -61,6 +96,7 @@ final class AvatarCutout
                 return '';
             }
             $disk->put(substr($cut, strlen('/storage/')), $png);
+            VenuePhoto::generate($cut, true);
 
             return $cut;
         } catch (\Throwable $e) {
@@ -74,6 +110,8 @@ final class AvatarCutout
     {
         $cut = self::urlFor($avatarUrl);
         if ($cut !== '') {
+            VenuePhoto::forget((string) $avatarUrl);
+            VenuePhoto::forget($cut);
             Storage::disk('public')->delete(substr($cut, strlen('/storage/')));
         }
     }

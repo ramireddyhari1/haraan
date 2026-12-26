@@ -198,10 +198,12 @@ final class LeaderboardService
                 'player_id'   => $r->player_id,
                 'name'        => $r->name,
                 'avatar'      => $r->avatar ?? null,
-                // The AI player-card portrait (null until the player makes one).
-                'player_avatar' => $r->player_avatar ?? null,
+                // The AI player-card portrait (null until the player makes one). Both of these
+                // are the light WebP copies: a board loads many at once, and the 1 MB PNGs
+                // took 5-10 s each on a phone.
+                'player_avatar' => filled($r->player_avatar ?? null) ? AvatarCutout::sized($r->player_avatar) : null,
                 // The same avatar with its background removed, when it has been cut out.
-                'player_avatar_cut' => ($cut = \App\Services\AvatarCutout::existing($r->player_avatar ?? null)) !== '' ? $cut : null,
+                'player_avatar_cut' => ($cut = AvatarCutout::existing($r->player_avatar ?? null)) !== '' ? $cut : null,
                 'district'    => $r->district,
                 'state'       => $r->state,
                 'xp'          => (int) ($r->{$xpKey} ?? 0),

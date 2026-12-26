@@ -60,6 +60,14 @@ final class MakePlayerAvatar implements ShouldQueue
             return;
         }
 
+        // Deleted since they asked: their face photo goes, and is not sent to the AI.
+        if (strtolower((string) $user->status) === 'deleted') {
+            $disk->delete($this->photoPath);
+            $maker->setStatus($user, null);
+
+            return;
+        }
+
         // Still "making" on a retry — keeps the stale-job clock from expiring mid-retry.
         $maker->setStatus($user, 'making');
         $started = microtime(true);
@@ -115,7 +123,7 @@ final class MakePlayerAvatar implements ShouldQueue
             return;
         }
         try {
-            DeviceToken::pushable()->where('user_id', $user->id)->get()->each(function (DeviceToken $device) use ($fcm): void {
+            DeviceToken::pushable()->where('user_id', $user->id)->get()->each(function (DeviceToken $device) use ($fcm, $title, $body, $type): void {
                 $result = $fcm->send($device->token, $title, $body, ['type' => $type]);
                 if ($result === FcmClient::INVALID) {
                     $device->delete();

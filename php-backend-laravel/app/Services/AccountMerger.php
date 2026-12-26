@@ -128,9 +128,15 @@ final class AccountMerger
             }
             foreach (['avatar', 'player_avatar'] as $col) {
                 if (Schema::hasColumn('users', $col) && blank($keep->{$col}) && filled($dupFresh->{$col})) {
-                    $handOver[$col] = $dupFresh->getRawOriginal($col);
-                    DB::table('users')->where('id', $dupFresh->id)->update([$col => null]);
-                    $dupFresh->{$col} = null;
+                    // The AI avatar travels with the face photo it was made from.
+                    $with = $col === 'player_avatar' ? ['player_avatar', 'player_avatar_at', 'face_photo'] : [$col];
+                    foreach ($with as $c) {
+                        if (Schema::hasColumn('users', $c)) {
+                            $handOver[$c] = $dupFresh->getRawOriginal($c);
+                            DB::table('users')->where('id', $dupFresh->id)->update([$c => null]);
+                            $dupFresh->{$c} = null;
+                        }
+                    }
                 }
             }
             $phone = (string) $dupFresh->phone;

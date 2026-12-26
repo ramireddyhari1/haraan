@@ -294,6 +294,33 @@ class PlayerAiAvatarTest extends TestCase
         Queue::assertPushed(\App\Jobs\MakePlayerAvatar::class, 1);
     }
 
+    public function test_the_player_is_pushed_when_the_avatar_is_ready_and_when_it_is_not(): void
+    {
+        $this->fakeGemini();
+        $credentials = tempnam(sys_get_temp_dir(), 'fcm');
+        file_put_contents($credentials, json_encode(['client_email' => 'a@b.test', 'private_key' => 'unused', 'project_id' => 'p']));
+        config(['services.fcm.credentials' => $credentials]);
+        \Illuminate\Support\Facades\Cache::put('fcm.access_token', 'test-access', 600);
+        $u = $this->player();
+        \App\Models\DeviceToken::create(['user_id' => $u->id, 'token' => 'phone-1', 'platform' => 'android', 'last_seen_at' => now()]);
+
+        $this->withHeader('Authorization', 'Bearer ' . $this->token($u))
+            ->post('/api/players/player-avatar', ['photo' => UploadedFile::fake()->image('face.jpg', 600, 800), 'async' => '1'], ['Accept' => 'application/json'])
+            ->assertStatus(202);
+        $job = Queue::pushed(\App\Jobs\MakePlayerAvatar::class)->first();
+        $this->work();
+        $job->failed(new \RuntimeException('timeout'));
+        @unlink($credentials);
+
+        $pushed = fn (string $type, string $title) => fn (HttpRequest $r): bool => str_contains($r->url(), 'fcm.googleapis.com')
+            && $r['message']['token'] === 'phone-1'
+            && $r['message']['data']['type'] === $type
+            && $r['message']['data']['title'] === $title
+            && $r['message']['data']['body'] !== '';
+        Http::assertSent($pushed('player_avatar', 'Your player avatar is ready'));
+        Http::assertSent($pushed('player_avatar_failed', 'Your avatar wasn’t made'));
+    }
+
     public function test_an_older_app_is_told_the_avatar_is_on_its_way(): void
     {
         $this->fakeGemini();

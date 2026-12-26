@@ -248,6 +248,11 @@ class PlayerAvatarMaker
             return ['ok' => false, 'status' => 503, 'retry' => true, 'error' => 'We couldn’t make your avatar just now. Please try again in a minute.'];
         }
 
+        // The account may have been deleted while the AI was painting: keep nothing of theirs.
+        if (strtolower((string) User::query()->whereKey($user->id)->value('status')) === 'deleted') {
+            return ['ok' => false, 'status' => 410, 'retry' => false, 'error' => 'This account has been deleted.'];
+        }
+
         // A random tail: two makes in the same second must never share a file name, or
         // clearing the old file would delete the new one.
         $stamp = now()->format('YmdHis') . '-' . strtolower(\Illuminate\Support\Str::random(6));
@@ -369,7 +374,8 @@ class PlayerAvatarMaker
         $user->forceFill(['player_avatar' => null, 'player_avatar_at' => null, 'face_photo' => null])->save();
     }
 
-    private function deleteFiles(User $user): void
+    /** Removes the avatar's files and the face photo from disk; the columns are the caller's to clear. */
+    public function deleteFiles(User $user): void
     {
         $old = (string) $user->player_avatar;
         if (str_starts_with($old, '/storage/player-avatars/')) {

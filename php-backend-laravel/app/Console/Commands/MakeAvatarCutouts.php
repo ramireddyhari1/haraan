@@ -8,7 +8,7 @@ use App\Models\User;
 use App\Services\AvatarCutout;
 use Illuminate\Console\Command;
 
-/** Makes the background-free copy of every AI avatar that does not have one yet. */
+/** Makes the background-free copy, and the small WebP copies, of every AI avatar that lacks them. */
 class MakeAvatarCutouts extends Command
 {
     protected $signature = 'avatars:cutouts {--force : Remake cut-outs that already exist}';
@@ -22,6 +22,10 @@ class MakeAvatarCutouts extends Command
         User::query()->whereNotNull('player_avatar')->where('player_avatar', '!=', '')
             ->orderBy('id')->each(function (User $u) use (&$made, &$skipped): void {
                 if (! $this->option('force') && AvatarCutout::existing($u->player_avatar) !== '') {
+                    // Already cut: only its small WebP copies may be missing (a no-op when current).
+                    if (($n = AvatarCutout::makeCopies($u->player_avatar)) > 0) {
+                        $this->line("copies {$u->player_id} {$n}");
+                    }
                     $skipped++;
 
                     return;

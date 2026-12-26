@@ -26,7 +26,12 @@ class AvatarCutoutTest extends TestCase
         $this->assertSame('', AvatarCutout::existing('/storage/player-avatars/HRN1-x.png'));
         $url = AvatarCutout::make('/storage/player-avatars/HRN1-x.png');
         $this->assertSame('/storage/player-avatars/HRN1-x-cut.png', $url);
-        $this->assertSame($url, AvatarCutout::existing('/storage/player-avatars/HRN1-x.png'));
+        // Screens get the WebP copy, with the background still transparent.
+        $copy = AvatarCutout::existing('/storage/player-avatars/HRN1-x.png');
+        $this->assertSame('/storage/variants/player-avatars/HRN1-x-cut.png-200w.webp', $copy);
+        $webp = imagecreatefromstring(Storage::disk('public')->get(substr($copy, 9)));
+        $this->assertSame(127, (imagecolorat($webp, 5, 5) >> 24) & 0x7F);
+        $this->assertSame('/storage/variants/player-avatars/HRN1-x.png-200w.webp', AvatarCutout::sized('/storage/player-avatars/HRN1-x.png', 480));
 
         $cut = imagecreatefromstring(Storage::disk('public')->get('player-avatars/HRN1-x-cut.png'));
         $alpha = fn (int $x, int $y): int => (imagecolorat($cut, $x, $y) >> 24) & 0x7F;
@@ -36,6 +41,9 @@ class AvatarCutoutTest extends TestCase
 
         AvatarCutout::delete('/storage/player-avatars/HRN1-x.png');
         $this->assertSame('', AvatarCutout::existing('/storage/player-avatars/HRN1-x.png'));
+        $this->assertSame([], Storage::disk('public')->allFiles('variants'));
+        // No copy on disk: the original, so a picture never goes missing.
+        $this->assertSame('/storage/player-avatars/HRN1-x.png', AvatarCutout::sized('/storage/player-avatars/HRN1-x.png', 480));
         $this->assertSame('', AvatarCutout::urlFor('https://example.com/a.png'));
     }
 }

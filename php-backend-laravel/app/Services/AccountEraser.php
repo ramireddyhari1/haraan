@@ -32,7 +32,7 @@ final class AccountEraser
      * a re-identification handle; none of it is referenced by financial reporting.
      */
     private const NULLED = [
-        'phone', 'avatar', 'date_of_birth', 'gender', 'nationality', 'birth_place',
+        'phone', 'avatar', 'player_avatar', 'player_avatar_at', 'face_photo', 'date_of_birth', 'gender', 'nationality', 'birth_place',
         'height', 'sport_attributes', 'batting_style', 'bowling_style', 'playing_style',
         'player_role', 'primary_sport', 'district', 'state', 'player_id',
         'email_verified_at', 'last_seen_at', 'featured_at',
@@ -77,6 +77,11 @@ final class AccountEraser
             }
 
             $this->deleteAvatarFile($user);
+            // The AI avatar (its cut-out and light copies too) and the private face photo it
+            // was made from.
+            $avatars = app(PlayerAvatarMaker::class);
+            $avatars->deleteFiles($user);
+            $avatars->setStatus($user, null);
 
             $updates = array_fill_keys(self::NULLED, null);
 
