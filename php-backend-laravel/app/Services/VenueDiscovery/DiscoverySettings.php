@@ -64,6 +64,12 @@ final class DiscoverySettings
         return [];
     }
 
+    /** Photos a venue needs in a city Playo has nothing for; 0 keeps such cities out. */
+    public static function googleOnlyPhotos(): int
+    {
+        return max(0, PlatformRules::int('venue_discovery.google_only_photos'));
+    }
+
     public static function minPhotos(): int
     {
         return max(0, PlatformRules::int('venue_discovery.min_photos'));

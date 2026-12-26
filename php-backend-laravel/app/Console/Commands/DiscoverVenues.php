@@ -27,6 +27,7 @@ class DiscoverVenues extends Command
         {--no-check : Skip the Playo check}
         {--confirm : Prove the Playo matches by their map pins, and read their sports}
         {--list-ready : List the found venues that are also on Playo and have photos, a phone, a pin and a sport}
+        {--google-too : With --list-ready, also list strong Google venues in a city where Playo has only a few}
         {--skip=* : With --list-ready, candidate ids to leave in the review queue}
         {--dry-run : With --list-ready, only show them}
         {--fill-hours : Only fill opening hours from Google for listed venues that have none}';
@@ -64,7 +65,7 @@ class DiscoverVenues extends Command
 
         if ($this->option('list-ready')) {
             foreach ($cities as $city) {
-                $ready = $discovery->readyToList($city)->whereNotIn('id', array_map('intval', (array) $this->option('skip')));
+                $ready = $discovery->readyToList($city, (bool) $this->option('google-too'))->whereNotIn('id', array_map('intval', (array) $this->option('skip')));
                 foreach ($ready as $candidate) {
                     $this->option('dry-run')
                         ? $this->line("{$candidate->id}\t{$candidate->name}\t{$candidate->area}\t" . implode(', ', (array) $candidate->sports) . "\t{$candidate->photo_count}\t{$candidate->crosscheck_name}")

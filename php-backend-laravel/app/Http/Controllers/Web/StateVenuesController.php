@@ -121,9 +121,9 @@ final class StateVenuesController extends Controller
             'bookable' => $bookable,
             'sports' => $sports,
             'faqs' => $faqs,
-            'title' => $total . ' Sports Venues in ' . $state . ' — ' . count($cities) . ' Cities' . ($sportWords !== '' ? ', ' . $sportWords : ''),
+            'title' => $total . ' Sports Venues in ' . $state . ' — ' . count($cities) . (count($cities) === 1 ? ' City' : ' Cities') . ($sportWords !== '' ? ', ' . $sportWords : ''),
             'seo' => [
-                'title' => $total . ' Sports Venues in ' . $state . ' — ' . count($cities) . ' Cities' . ($sportWords !== '' ? ', ' . $sportWords : '') . ' | Haraan',
+                'title' => $total . ' Sports Venues in ' . $state . ' — ' . count($cities) . (count($cities) === 1 ? ' City' : ' Cities') . ($sportWords !== '' ? ', ' . $sportWords : '') . ' | Haraan',
                 'description' => $total . ' turfs, courts and grounds across ' . count($cities) . ' cities in ' . $state
                     . ($cityWords !== '' ? ' — ' . $cityWords . ' and more' : '')
                     . '. Addresses, timings, photos and directions for every venue' . ($bookable > 0 ? ', and online booking where it’s on Haraan.' : '.'),

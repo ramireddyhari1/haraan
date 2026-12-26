@@ -37,6 +37,13 @@ final class PlayoDirectory
         'vijayawada' => ['vijayawada', 'vijaywada'],
         'hyderabad' => ['hyderabad', 'secunderabad'],
         'mahbubnagar' => ['mahbubnagar', 'mahabubnagar'],
+        'bengaluru' => ['bengaluru', 'bangalore'],
+        'mysuru' => ['mysuru', 'mysore'],
+        'mangaluru' => ['mangaluru', 'mangalore'],
+        'tumakuru' => ['tumakuru', 'tumkur'],
+        'kochi' => ['kochi', 'cochin', 'ernakulam'],
+        'thiruvananthapuram' => ['thiruvananthapuram', 'trivandrum'],
+        'kozhikode' => ['kozhikode', 'calicut'],
     ];
 
     /**
@@ -44,7 +51,7 @@ final class PlayoDirectory
      */
     public static function venuesIn(string $city): array
     {
-        $key = 'venuediscovery:playo:city:' . Str::slug($city);
+        $key = 'venuediscovery:playo:city2:' . Str::slug($city);
 
         $cached = Cache::get($key);
         if (is_array($cached)) {
@@ -186,32 +193,24 @@ final class PlayoDirectory
     /** @return list<array{name:string, area:?string, url:string, lat:?float, lng:?float}> */
     private static function fromCityPage(string $city): array
     {
+        $out = [];
         foreach (self::slugsFor($city) as $citySlug) {
-            try {
-                $res = self::client()->get('https://playo.co/venues/' . $citySlug);
-                if (! $res->successful()) {
-                    continue;
+            // The city page stops at a dozen venues; each sport's page shows another dozen.
+            foreach (['', '/sports/badminton', '/sports/cricket', '/sports/football', '/sports/pickleball', '/sports/tennis', '/sports/basketball'] as $page) {
+                $list = self::listOn('https://playo.co/venues/' . $citySlug . $page);
+                if ($list === [] && $page === '') {
+                    break; // Playo doesn't know the city by this name.
                 }
-                if (! preg_match('#<script id="__NEXT_DATA__"[^>]*>(.*?)</script>#s', $res->body(), $m)) {
-                    continue;
-                }
-                $list = data_get(json_decode($m[1], true), 'props.pageProps.venuesList');
-                if (! is_array($list) || $list === []) {
-                    continue;
-                }
-
-                $out = [];
                 foreach ($list as $v) {
                     $name = trim((string) ($v['name'] ?? ''));
                     $key = trim((string) ($v['activeKey'] ?? ''));
                     $area = trim((string) ($v['area'] ?? ''));
                     // The page falls back to other cities when it has little — keep this one's.
-                    $theirCity = Str::slug((string) ($v['city'] ?? ''));
-                    if ($name === '' || $key === '' || ! in_array($theirCity, self::slugsFor($city), true)) {
+                    if ($name === '' || $key === '' || ! in_array(Str::slug((string) ($v['city'] ?? '')), self::slugsFor($city), true)) {
                         continue;
                     }
                     $coords = $v['geoLocation']['coordinates'] ?? null;
-                    $out[] = [
+                    $out[$key] = [
                         'name' => $name,
                         'area' => $area ?: null,
                         'url' => 'https://playo.co/venues/' . str_replace(' ', '-', $area ?: $citySlug) . '/' . $key,
@@ -219,14 +218,27 @@ final class PlayoDirectory
                         'lng' => is_array($coords) && isset($coords[0]) ? (float) $coords[0] : null,
                     ];
                 }
-
-                return $out;
-            } catch (Throwable $e) {
-                Log::warning('Playo city page errored: ' . $e->getMessage());
             }
         }
 
-        return [];
+        return array_values($out);
+    }
+
+    /** The venues one Playo listing page shows. @return list<array<string, mixed>> */
+    private static function listOn(string $url): array
+    {
+        try {
+            $res = self::client()->get($url);
+            if (! $res->successful() || ! preg_match('#<script id="__NEXT_DATA__"[^>]*>(.*?)</script>#s', $res->body(), $m)) {
+                return [];
+            }
+
+            return array_values(array_filter((array) data_get(json_decode($m[1], true), 'props.pageProps.venuesList'), 'is_array'));
+        } catch (Throwable $e) {
+            Log::warning('Playo city page errored: ' . $e->getMessage());
+
+            return [];
+        }
     }
 
     private static function client(): \Illuminate\Http\Client\PendingRequest

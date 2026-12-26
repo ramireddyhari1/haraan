@@ -29,6 +29,9 @@ final class VenueDiscovery
     /** How far from a city's own venues a place can be and still be filed under that city. */
     private const CITY_REACH_M = 22000.0;
 
+    /** What Google calls a state when it isn't the name people search with. */
+    private const STATE_SPELLINGS = ['keralam' => 'Kerala'];
+
     /** What Google calls a city when it isn't the name people search with. */
     private const CITY_SPELLINGS = [
         'rajahmundry' => ['rajamahendravaram', 'rajamahendravaram rural'],
@@ -39,6 +42,20 @@ final class VenueDiscovery
         'hyderabad' => ['secunderabad', 'greater hyderabad'],
         'warangal' => ['hanamkonda', 'hanumakonda', 'kazipet'],
         'mahbubnagar' => ['mahabubnagar'],
+        'bengaluru' => ['bangalore', 'bengaluru urban', 'bangalore urban'],
+        'mysuru' => ['mysore'],
+        'mangaluru' => ['mangalore'],
+        'hubballi' => ['hubli', 'dharwad', 'hubballi-dharwad'],
+        'belagavi' => ['belgaum'],
+        'davanagere' => ['davangere'],
+        'shivamogga' => ['shimoga'],
+        'tumakuru' => ['tumkur'],
+        'tiruchirappalli' => ['trichy', 'tiruchchirappalli'],
+        'tiruppur' => ['tirupur'],
+        'kochi' => ['cochin', 'ernakulam', 'thrippunithura', 'thrikkakara', 'kalamassery', 'aluva'],
+        'thiruvananthapuram' => ['trivandrum'],
+        'kozhikode' => ['calicut'],
+        'thrissur' => ['trichur'],
     ];
 
     /** Two listings of one venue have pins at most this far apart (pins are often dropped on the road). */
@@ -76,6 +93,11 @@ final class VenueDiscovery
         . 'swimming|skating|chess|carrom|karate|taekwondo|dance|yoga|table\s*tennis|bats?\s*manufactur|repair|'
         . 'tailors?|jersey|trophies|snookers|cue\s*(club|sports?)|pool\s*(club|table)|laser|shooters?|escape|trampoline|skate|resorts?|paint\s*ball|bowling|infra|infrastructure|solutions|association|authority|federation|rifle|shooting|pvt|ltd|'
         . 'nets?\s*(supplier|dealer|manufactur))\b/i';
+
+    /** Names of places that play a sport but don't rent out a court; Playo's list would have ruled them out. */
+    private const NOT_FOR_HIRE = '/\b(school|college|university|institute|polytechnic|campus|hostel|govt|government|municipal|corporation|panchayat|'
+        . 'police|army|railway|district|state|nagar\s*palike|temple|church|hospital|apartments?|residency|villas?|equipments?|works?|wholesale|'
+        . 'construction|constructions|contractors?|builders?|flooring|manufacturers?|suppliers?|dealers?|coach|stringing|service|services|stalls?)\b/i';
 
     /** Sport name => words in a venue's name that mean it. */
     private const SPORT_WORDS = [
@@ -548,8 +570,20 @@ final class VenueDiscovery
      *
      * @return \Illuminate\Support\Collection<int, VenueCandidate>
      */
-    public function readyToList(string $city): \Illuminate\Support\Collection
+    public function readyToList(string $city, bool $googleToo = false): \Illuminate\Support\Collection
     {
+        $covered = VenueCandidate::query()->whereRaw('lower(city) = ?', [mb_strtolower(trim($city))])
+            ->where('crosscheck_status', VenueCandidate::CHECK_MATCHED)->exists();
+        if (! $covered) {
+            return $this->readyFromGoogleAlone($city);
+        }
+        if ($googleToo) {
+            // Playo knows a handful of places here: its matches, plus what Google shows well by itself.
+            return $this->readyToList($city)->concat($this->readyFromGoogleAlone($city))
+                ->unique('id')->unique(fn (VenueCandidate $c): string => mb_strtolower($c->name) . '|' . $c->phone)
+                ->sortBy('name')->values();
+        }
+
         $words = array_merge(NameMatcher::tokens($city), PlayoDirectory::slugsFor($city));
 
         return VenueCandidate::query()
@@ -575,6 +609,39 @@ final class VenueDiscovery
     }
 
     /**
+     * The same for a city where nothing is on Playo. With no second source the listing has to
+     * speak for itself: the sport is in the name, there are plenty of photos, a phone, and no
+     * sign that it's a school's, a government's or a coach's rather than a place you can hire.
+     *
+     * @return \Illuminate\Support\Collection<int, VenueCandidate>
+     */
+    private function readyFromGoogleAlone(string $city): \Illuminate\Support\Collection
+    {
+        $photos = DiscoverySettings::googleOnlyPhotos();
+        if ($photos === 0) {
+            return collect();
+        }
+        $words = NameMatcher::tokens($city);
+
+        return VenueCandidate::query()
+            ->whereRaw('lower(city) = ?', [mb_strtolower(trim($city))])
+            ->where('status', VenueCandidate::STATUS_NEW)
+            ->whereNotNull('phone')->whereNotNull('address')->whereNotNull('latitude')->whereNotNull('longitude')
+            ->where('photo_count', '>=', max($photos, DiscoverySettings::minPhotos()))
+            ->get()
+            ->filter(fn (VenueCandidate $c): bool => ($this->sports($c->name, []) !== [] || preg_match('/\bturf\b/i', $c->name) === 1)
+                && (array) $c->sports !== []
+                && ! preg_match(self::NAME_WRONG, $c->name)
+                && ! preg_match(self::NOT_FOR_HIRE, $c->name)
+                // "Football Turf Coimbatore" is a search phrase, not a business.
+                && NameMatcher::distinctive($c->name, array_merge($words, NameMatcher::tokens((string) $c->area))) !== [])
+            ->sortByDesc(fn (VenueCandidate $c): array => [$c->photo_count, -$c->id])
+            ->unique(fn (VenueCandidate $c): string => mb_strtolower($c->name) . '|' . $c->phone)
+            ->sortBy('name')
+            ->values();
+    }
+
+    /**
      * A Google name as it should read on a page: no emoji, no second script tacked on the end
      * ("Nex Arena నెక్స్ అరేనా"), no stray punctuation, and not shouted in capitals.
      */
@@ -591,7 +658,7 @@ final class VenueDiscovery
                 || in_array($m[0], ['BOX', 'TURF', 'CLUB', 'PLAY', 'THE', 'AND', 'ZONE', 'PARK', 'CITY', 'HUB', 'NETS', 'BALL', 'GAME', 'ACE'], true)
                     ? mb_substr($m[0], 0, 1) . mb_strtolower(mb_substr($m[0], 1)) : $m[0], $name);
         }
-        $name = (string) preg_replace(['/\(\s*\)/u', '/(?<=\S)\(/u', '/\s+([,.)])/u', '/([,.])(?=[,.])/u', '/\s+/u'], ['', ' (', '$1', '', ' '], $name);
+        $name = (string) preg_replace(['/\(\s*\)/u', '/(?<=\S)\(/u', '/\(\s+/u', '/\s+([,.)])/u', '/([,.])(?=[,.])/u', '/\s+/u'], ['', ' (', '(', '$1', '', ' '], $name);
 
         return (string) preg_replace('/^[\s\-–|,.;:!\/_*]+|[\s\-–|,.;:!\/_*]+$/u', '', $name);
     }
@@ -641,6 +708,7 @@ final class VenueDiscovery
         };
 
         $theirState = $part('administrative_area_level_1');
+        $theirState = self::STATE_SPELLINGS[mb_strtolower((string) $theirState)] ?? $theirState;
         if ($state !== '' && ($theirState === null || mb_strtolower($theirState) !== mb_strtolower($state))) {
             return null;
         }

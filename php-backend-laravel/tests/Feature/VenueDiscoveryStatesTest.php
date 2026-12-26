@@ -33,7 +33,7 @@ class VenueDiscoveryStatesTest extends TestCase
         $this->assertSame('Telangana', DiscoverySettings::stateOf('hyderabad'));
         $this->assertSame('Andhra Pradesh', DiscoverySettings::stateOf('Vijayawada'));
         $this->assertNull(DiscoverySettings::configuredStateOf('Mumbai'));
-        $this->assertSame(['andhra-pradesh' => 'Andhra Pradesh', 'telangana' => 'Telangana'], CityVenueGuide::stateHubs());
+        $this->assertSame(['andhra-pradesh' => 'Andhra Pradesh', 'telangana' => 'Telangana', 'karnataka' => 'Karnataka', 'tamil-nadu' => 'Tamil Nadu', 'kerala' => 'Kerala'], CityVenueGuide::stateHubs());
         $this->assertStringEndsWith('/venues/telangana', CityVenueGuide::stateLink('Hyderabad')['url']);
     }
 
@@ -91,6 +91,37 @@ class VenueDiscoveryStatesTest extends TestCase
         app(VenueDiscovery::class)->tidyCities();
 
         $this->assertSame('Alampur', $row->fresh()->city);
+    }
+
+    public function test_kerala_is_found_under_the_name_google_uses(): void
+    {
+        config(['services.google_maps.server_key' => 'k']);
+        Http::fake(['places.googleapis.com/*' => Http::response(['places' => [[
+            'id' => 'kl', 'displayName' => ['text' => 'Feather Badminton Club'], 'formattedAddress' => 'x', 'location' => ['latitude' => 8.52, 'longitude' => 76.93],
+            'types' => ['sports_complex'], 'nationalPhoneNumber' => '1', 'addressComponents' => [
+                ['longText' => 'Keralam', 'types' => ['administrative_area_level_1']], ['longText' => 'Kollam', 'types' => ['locality']],
+            ],
+        ]]])]);
+
+        app(VenueDiscovery::class)->harvest('Kollam');
+
+        $this->assertSame('Kerala', VenueCandidate::query()->where('place_id', 'kl')->value('state'));
+    }
+
+    public function test_a_city_playo_does_not_cover_lists_only_strong_google_venues(): void
+    {
+        $base = ['city' => 'Mysuru', 'state' => 'Karnataka', 'phone' => '1', 'photo_count' => 6, 'crosscheck_status' => VenueCandidate::CHECK_UNCHECKED];
+        $good = $this->candidate(['name' => 'Falcon Badminton Arena'] + $base);
+        $this->candidate(['name' => 'Eagle Badminton Arena', 'photo_count' => 4] + $base);
+        $this->candidate(['name' => 'Kite Badminton Arena', 'phone' => null] + $base);
+        $this->candidate(['name' => 'Sparrow Sports Arena'] + $base);
+        $this->candidate(['name' => 'Government College Cricket Ground'] + $base);
+
+        $this->assertSame([$good->id], app(VenueDiscovery::class)->readyToList('Mysuru')->pluck('id')->all());
+
+        $onPlayo = $this->candidate(['name' => 'Zeal Sports Arena', 'crosscheck_status' => VenueCandidate::CHECK_MATCHED, 'crosscheck_source' => 'playo-pin', 'crosscheck_url' => 'u', 'crosscheck_name' => 'Zeal Sports Arena'] + $base);
+        $this->assertSame([$onPlayo->id], app(VenueDiscovery::class)->readyToList('Mysuru')->pluck('id')->all());
+        $this->assertSame([$good->id, $onPlayo->id], app(VenueDiscovery::class)->readyToList('Mysuru', true)->pluck('id')->all());
     }
 
     public function test_names_are_cleaned_for_the_page(): void
