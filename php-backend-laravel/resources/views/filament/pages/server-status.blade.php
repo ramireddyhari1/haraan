@@ -5,12 +5,13 @@
         // scoped <style> block (.ss-*). Dark mode keys off Filament's class toggle (html.dark).
         // Icons come from App\Support\OpsIcons — Lucide line icons + the official brand marks.
 
-        $all = collect($meters)->concat($services);
+        $failing = array_filter($tasks, fn ($t) => $t['status'] === 'warn');
+        $all = collect($meters)->concat($services)->concat($workers)->concat($failing)->concat($backups)->concat($security);
         $down = $all->where('status', 'down')->count();
         $warn = $all->where('status', 'warn')->count();
 
         [$tone, $icon, $head] = $down > 0
-            ? ['down', 'circle-x', $down === 1 ? '1 system is down' : "{$down} systems are down"]
+            ? ['down', 'circle-x', $down === 1 ? '1 serious problem' : "{$down} serious problems"]
             : ($warn > 0
                 ? ['warn', 'triangle-alert', $warn === 1 ? '1 thing needs a look' : "{$warn} things need a look"]
                 : ['ok', 'circle-check', 'All systems operational']);
@@ -86,10 +87,22 @@
         .ss-st.down{color:var(--s-down);} .ss-st.down b{background:var(--s-down);}
         .ss-st.idle{color:var(--s-ink3);} .ss-st.idle b{background:transparent;box-shadow:inset 0 0 0 1.5px var(--s-idle);}
         .ss-m-h .st.warn{color:var(--s-warn);} .ss-m-h .st.down{color:var(--s-down);} .ss-m-h .st.ok,.ss-m-h .st.idle{display:none;}
+        .ss-off{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px 18px;border:1px solid var(--s-line);border-radius:12px;font-size:13px;color:var(--s-ink2);}
+        .ss-off svg{color:var(--s-warn);flex:none;} .ss-off button{margin-left:auto;font-weight:600;color:var(--s-ink);text-decoration:underline;text-underline-offset:3px;}
+        .ss-more{border-top:1px solid var(--s-line);}
+        .ss-more summary{padding:12px 18px;font-size:13px;font-weight:500;color:var(--s-ink2);cursor:pointer;}
+        .ss-task{display:grid;grid-template-columns:minmax(0,1fr) auto 128px;align-items:center;gap:14px;padding:8px 18px;border-top:1px solid var(--s-line);font-size:13px;}
+        .ss-task small{display:block;color:var(--s-ink3);font-size:12px;overflow-wrap:anywhere;} .ss-task em{font:12px var(--s-mono);color:var(--s-ink3);}
+        .ss-err{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:14px;padding:12px 18px;align-items:start;}
+        .ss-err + .ss-err{border-top:1px solid var(--s-line);} .ss-err > b{font:600 13px/1.5 var(--s-mono);color:var(--s-ink2);}
+        .ss-err > span{font-size:13px;color:var(--s-ink3);text-align:right;white-space:nowrap;} .ss-err > span.bad{color:var(--s-down);}
+        .ss-err > span small{display:block;font-size:12px;color:var(--s-ink3);}
+        .ss-none{margin:0;padding:16px 18px;font-size:13px;color:var(--s-ink3);}
         @media(max-width:640px){
             .ss-row{grid-template-columns:32px minmax(0,1fr) auto;row-gap:4px;padding:12px 14px;}
             .ss-metric{grid-column:2;grid-row:2;text-align:left;font-size:12px;}
             .ss-st{grid-column:3;grid-row:1;}
+            .ss-task{grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:8px 14px;} .ss-task em{grid-column:1;} .ss-err{grid-template-columns:34px minmax(0,1fr) auto;gap:10px;padding:12px 14px;}
         }
     </style>
 
@@ -117,7 +130,7 @@
                         <div class="ss-m-h">
                             {!! \App\Support\OpsIcons::render($m['icon'], 16) !!}
                             <span>{{ $m['label'] }}</span>
-                            <span class="st {{ $m['status'] }}">{{ $word[$m['status']] }}</span>
+                            <span class="st {{ $m['status'] }}">{{ $m['note'] ?? $word[$m['status']] }}</span>
                         </div>
                         <p class="ss-m-v">{{ $m['value'] }}@if ($m['unit'])<small>{{ $m['unit'] }}</small>@endif</p>
                         @if (! is_null($m['pct']))
@@ -132,19 +145,66 @@
             </div>
         </section>
 
-        <section class="ss-panel" aria-label="Services">
-            <div class="ss-panel-h"><h3>Services</h3><span>{{ count($services) }} checked</span></div>
-            @foreach ($services as $s)
-                <div class="ss-row {{ $s['status'] }}">
-                    <div class="ss-logo {{ $s['brand'] }}">{!! \App\Support\OpsIcons::render($s['icon'], 18) !!}</div>
-                    <div style="min-width:0">
-                        <div class="ss-name">{{ $s['name'] }}</div>
-                        <div class="ss-det">{{ $s['detail'] }}</div>
+        @if (! ($alerts['enabled'] ?? false))
+            <div class="ss-off">
+                {!! \App\Support\OpsIcons::line('bell', 16) !!}
+                <span>Alerts are off. Nobody is told when something here breaks.</span>
+                <button type="button" wire:click="mountAction('alerts')">Set up alerts</button>
+            </div>
+        @endif
+
+        @foreach ([
+            ['Programs', $workers, 'what keeps the app running'],
+            ['Backups', $backups, 'every night at 3:30 AM'],
+            ['Security and updates', $security, ''],
+            ['Services', $services, count($services).' checked'],
+        ] as [$title, $rows, $hint])
+            @continue($rows === [])
+            <section class="ss-panel" aria-label="{{ $title }}">
+                <div class="ss-panel-h"><h3>{{ $title }}</h3><span>{{ $hint }}</span></div>
+                @foreach ($rows as $s)
+                    <div class="ss-row {{ $s['status'] }}">
+                        <div class="ss-logo {{ $s['brand'] }}">{!! \App\Support\OpsIcons::render($s['icon'], 18) !!}</div>
+                        <div style="min-width:0">
+                            <div class="ss-name">{{ $s['name'] }}</div>
+                            <div class="ss-det">{{ $s['detail'] }}</div>
+                        </div>
+                        <div class="ss-metric">{{ $s['metric'] ?? '' }}</div>
+                        <div class="ss-st {{ $s['status'] }}"><b></b>{{ $s['note'] ?? $word[$s['status']] }}</div>
                     </div>
-                    <div class="ss-metric">{{ $s['metric'] ?? '' }}</div>
-                    <div class="ss-st {{ $s['status'] }}"><b></b>{{ $s['note'] ?? $word[$s['status']] }}</div>
+                @endforeach
+                @if ($title === 'Programs' && $tasks !== [])
+                    <details class="ss-more" wire:ignore.self>
+                        <summary>All {{ count($tasks) }} scheduled jobs{{ $failing ? ' · '.count($failing).' need a look' : '' }}</summary>
+                        @foreach ($tasks as $t)
+                            <div class="ss-task">
+                                <span>{{ $t['name'] }}@if ($t['error'])<small>{{ $t['error'] }}</small>@endif</span>
+                                <em>{{ $t['detail'] }}</em>
+                                <div class="ss-st {{ $t['status'] }}"><b></b>{{ $t['note'] }}</div>
+                            </div>
+                        @endforeach
+                    </details>
+                @endif
+            </section>
+        @endforeach
+
+        <section class="ss-panel" aria-label="Recent errors">
+            <div class="ss-panel-h">
+                <h3>Recent errors</h3>
+                <span>last 24 hours · {{ $errors['errors'] }} {{ $errors['errors'] === 1 ? 'error' : 'errors' }}, {{ $errors['warnings'] }} {{ $errors['warnings'] === 1 ? 'warning' : 'warnings' }}</span>
+            </div>
+            @forelse ($errors['groups'] as $e)
+                <div class="ss-err">
+                    <b>{{ $e['count'] }}×</b>
+                    <div style="min-width:0">
+                        <div class="ss-name">{{ $e['plain'] }}</div>
+                        <div class="ss-det">{{ $e['text'] }}</div>
+                    </div>
+                    <span class="{{ $e['warning'] ? '' : 'bad' }}">{{ $e['warning'] ? 'Warning' : 'Error' }}<small>{{ $e['when'] }}</small></span>
                 </div>
-            @endforeach
+            @empty
+                <p class="ss-none">{{ $errors['readable'] ? 'Nothing went wrong in the last 24 hours.' : 'The app’s log can’t be read here.' }}</p>
+            @endforelse
         </section>
     </div>
 </x-filament-panels::page>

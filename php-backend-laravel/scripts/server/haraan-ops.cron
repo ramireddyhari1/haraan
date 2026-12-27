@@ -1,0 +1,3 @@
+# /control -> Server status: the host report, then the checks and phone alerts.
+* * * * * root /usr/local/bin/haraan-host-probe
+* * * * * root sleep 15; cd /var/www/haraan && sudo -u www-data env HOME=/tmp timeout 50 php artisan ops:watch >/dev/null 2>&1

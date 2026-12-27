@@ -1,0 +1,130 @@
+#!/usr/bin/python3
+"""Writes /var/lib/haraan/report.json for /control -> Server status. Root, every minute.
+
+Reads only, except: an empty file in requests/ called "backup" starts haraan-backup-run.
+`--print` shows the report and changes nothing.
+"""
+import glob, json, os, subprocess, sys, time
+
+BASE = '/var/lib/haraan'
+BACKUPS = '/backup/haraan'
+CERT = '/etc/letsencrypt/live/haraan.app/cert.pem'
+SLOW_EVERY = 1800
+
+
+def run(*cmd):
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=20, env={'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL': 'C'})
+        return (p.stdout + (p.stderr if 'apt-check' in cmd[0] else '')).strip()
+    except Exception:
+        return ''
+
+
+def load(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def services():
+    fixed = ['nginx.service', 'redis-server.service', 'haraan-reverb.service', 'livekit.service', 'fail2ban.service']
+    found = [l.split()[0] for l in run('systemctl', 'list-units', '--all', '--plain', '--no-legend', 'haraan-queue*.service', 'php*-fpm.service').splitlines() if l.split()]
+    out = {}
+    for unit in fixed + found:
+        props = dict(l.split('=', 1) for l in run('systemctl', 'show', unit, '--timestamp=unix', '-p', 'LoadState,ActiveState,ActiveEnterTimestamp,MemoryCurrent').splitlines() if '=' in l)
+        if props.get('LoadState') != 'loaded':
+            continue
+        mem, since = props.get('MemoryCurrent', ''), props.get('ActiveEnterTimestamp', '').lstrip('@')
+        out[unit[:-8]] = {'state': props.get('ActiveState', ''), 'since': int(since) if since.isdigit() else 0, 'memory': int(mem) if mem.isdigit() and len(mem) < 15 else 0}
+    return out
+
+
+def size(path):
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return 0
+
+
+def backup():
+    if not os.path.ismount('/backup'):
+        return {'mounted': False}
+    days = sorted(d for d in glob.glob(BACKUPS + '/20*') if os.path.isdir(d))
+    fs = os.statvfs('/backup')
+    info = {'mounted': True, 'count': len(days), 'disk_total': fs.f_blocks * fs.f_frsize, 'disk_free': fs.f_bavail * fs.f_frsize}
+    last = load(BASE + '/backup-run.json')
+    info['running'] = bool(last.get('running')) and time.time() - last.get('started', 0) < 7200
+    info['last_run'] = {k: last[k] for k in ('exit', 'error', 'started', 'ended') if k in last}
+    parts = lambda d: (size(d + '/database.sqlite.gz'), size(d + '/storage-app.tgz'))
+    if days:
+        db, files = parts(days[-1])
+        newest = max([os.path.getmtime(f) for f in glob.glob(days[-1] + '/*') if not f.endswith('/env')] or [0])
+        info['latest'] = {'at': int(newest), 'db_bytes': db, 'files_bytes': files}
+    if len(days) > 1:
+        info['previous_bytes'] = sum(parts(days[-2]))
+    return info
+
+
+def certificate():
+    end = run('openssl', 'x509', '-noout', '-enddate', '-in', CERT).partition('=')[2]
+    try:
+        import ssl
+        return int(ssl.cert_time_to_seconds(end))
+    except Exception:
+        return 0
+
+
+def bans():
+    jails = run('fail2ban-client', 'status').partition('Jail list:')[2]
+    now = total = 0
+    for jail in [j.strip() for j in jails.split(',') if j.strip()]:
+        for line in run('fail2ban-client', 'status', jail).splitlines():
+            n = line.rpartition(':')[2].strip()
+            if n.isdigit():
+                now += int(n) if 'Currently banned' in line else 0
+                total += int(n) if 'Total banned' in line else 0
+    return {'now': now, 'total': total}
+
+
+def updates():
+    n = run('/usr/lib/update-notifier/apt-check').split(';')
+    return {'total': int(n[0]), 'security': int(n[1])} if len(n) == 2 and n[0].isdigit() and n[1].isdigit() else None
+
+
+def restart():
+    try:
+        with open('/var/run/reboot-required.pkgs') as f:
+            packages = sorted(set(f.read().split()))
+    except OSError:
+        packages = []
+    return {'needed': os.path.exists('/var/run/reboot-required'), 'packages': packages[:30]}
+
+
+def main():
+    dry = '--print' in sys.argv
+    flag = BASE + '/requests/backup'
+    if not dry and os.path.lexists(flag):
+        try:
+            os.unlink(flag)
+        except OSError:
+            os.rename(flag, flag + '.bad')
+        subprocess.Popen(['/usr/local/bin/haraan-backup-run'], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(1)
+
+    old, now = load(BASE + '/report.json'), int(time.time())
+    slow = old.get('slow_at', 0) if now - old.get('slow_at', 0) < SLOW_EVERY else 0
+    report = {'at': now, 'services': services(), 'backup': backup(), 'restart': restart(), 'certificate_expires': certificate(), 'bans': bans(),
+              'updates': old.get('updates') if slow else updates(), 'slow_at': slow or now}
+    if dry:
+        print(json.dumps(report, indent=1))
+        return
+    tmp = BASE + '/report.json.tmp'
+    with open(tmp, 'w') as f:
+        json.dump(report, f)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, BASE + '/report.json')
+
+
+main()

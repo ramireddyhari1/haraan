@@ -1,0 +1,15 @@
+#!/bin/sh
+# Runs haraan-backup once at a time and records how it went, for /control -> Server status.
+# Used by the nightly cron and by "Back up now".
+B=/var/lib/haraan; S=$B/backup-run.json
+exec 9>$B/backup.lock
+flock -n 9 || exit 0
+START=$(date +%s)
+put() { printf '%s\n' "$1" > $S.tmp && chmod 644 $S.tmp && mv $S.tmp $S; }
+put "{\"running\":true,\"started\":$START}"
+OUT=$(/usr/local/bin/haraan-backup 2>&1 9>&-); CODE=$?
+[ -n "$OUT" ] && printf '%s\n' "$OUT" >> /var/log/haraan-backup.log
+ERR=$(printf '%s' "$OUT" | tail -c 300 | jq -Rs .)
+[ $CODE -eq 0 ] && ERR=null
+put "{\"running\":false,\"started\":$START,\"ended\":$(date +%s),\"exit\":$CODE,\"error\":$ERR}"
+exit $CODE

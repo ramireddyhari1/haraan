@@ -56,6 +56,9 @@ class AppServiceProvider extends ServiceProvider
 
         $this->showSystemTimestampsInBusinessTime();
 
+        // When each scheduled job last ran and whether it worked, for /control → Server status.
+        \App\Services\Ops\ScheduleLog::listen();
+
         // Signing out of the partner web app unhooks that browser from booking alerts,
         // so a shared desk iPhone stops buzzing for the partner who just left. Logout
         // fires before the session is invalidated, so the token is still readable.
