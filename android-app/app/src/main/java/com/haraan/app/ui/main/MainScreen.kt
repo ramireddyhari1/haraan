@@ -6438,12 +6438,18 @@ private fun CrexMatchesScreen(
   // The full-screen membership poster on opening the board (/control → Finance → Membership
   // settings). It decides for itself whether it is due; Hero members never get one.
   // Then, for everyone but Hero, the full-screen ad in the same frame (/control → Marketing).
-  var memberPosterDone by remember { mutableStateOf(false) }
-  com.haraan.app.ui.membership.MembershipEntryPoster(onFinished = { memberPosterDone = true })
+  // Both belong to ENTERING the board. Opening a match (or any other page) disposes this screen
+  // and Back composes it afresh, so without a saved flag each return greeted people again. The
+  // flag survives that trip, and is forgotten when they leave the board itself.
+  var greeted by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+  val entering = remember { !greeted }
+  LaunchedEffect(Unit) { greeted = true }
+  var memberPosterDone by remember { mutableStateOf(!entering) }
+  if (entering) com.haraan.app.ui.membership.MembershipEntryPoster(onFinished = { memberPosterDone = true })
   // The first-run tour goes between the two: poster, then tour, then the ad. It reports
   // whether it is still owed here; the overlay itself is drawn last, over the whole screen.
   var tourOwed by remember { mutableStateOf(false) }
-  com.haraan.app.ui.ads.ActionBoardAdPoster(canShow = memberPosterDone && !tourOwed)
+  if (entering) com.haraan.app.ui.ads.ActionBoardAdPoster(canShow = memberPosterDone && !tourOwed)
 
   // Photo picker for creating a post: pick up to 10 images, then open the compose screen
   // (review/crop + caption) rather than uploading blind.
