@@ -81,6 +81,8 @@ data class FaceAvatarUi(
     val unavailable: Boolean = false,
     /** The photo passed the check and the avatar is being made on the server. */
     val queued: Boolean = false,
+    /** The server's line about when it arrives; blank from an older server. */
+    val queuedNote: String = "",
 )
 
 /**
@@ -166,7 +168,7 @@ fun FaceAvatarPicker(
         Text(
             when {
                 done -> "Your Haraan avatar"
-                ui.queued -> "Making your avatar"
+                ui.queued -> "Photo uploaded"
                 ui.making -> "Checking your photo…"
                 else -> "Front face photo"
             },
@@ -176,7 +178,7 @@ fun FaceAvatarPicker(
         Text(
             when {
                 done -> "Made once. Your profile photo can be changed any time."
-                ui.queued -> "Your photo is fine. Haraan is painting your avatar — it lands on your profile in a minute or two, and we'll let you know."
+                ui.queued -> ui.queuedNote.ifBlank { "Your avatar will arrive soon — we'll send you a notification." }
                 ui.making -> "Just a few seconds."
                 else -> "Like a passport photo: face the camera, no sunglasses or cap. Haraan turns it into your player avatar — this is done once."
             },

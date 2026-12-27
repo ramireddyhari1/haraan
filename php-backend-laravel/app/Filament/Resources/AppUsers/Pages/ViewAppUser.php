@@ -89,7 +89,7 @@ class ViewAppUser extends ViewRecord
                     ->icon('heroicon-m-user-circle')
                     ->color('primary')
                     ->modalHeading(fn (): string => 'Avatar for ' . ($this->getRecord()->name ?: 'this player'))
-                    ->modalDescription('Upload a clear front-face photo of the player. Haraan AI turns it into their avatar, the same way the app does (one AI call). Their profile photo is not touched.')
+                    ->modalDescription('Upload a finished avatar, or a clear front-face photo for Haraan AI to turn into one. Their profile photo is not touched.')
                     ->modalSubmitActionLabel('Save avatar')
                     ->schema([
                         \Filament\Schemas\Components\Text::make(fn (): \Illuminate\Support\HtmlString => new \Illuminate\Support\HtmlString(
@@ -98,7 +98,7 @@ class ViewAppUser extends ViewRecord
                                 : '<span style="color:#64748b;font-size:13px">No avatar yet.</span>'
                         )),
                         \Filament\Forms\Components\FileUpload::make('photo')
-                            ->label('Front-face photo')
+                            ->label('Picture')
                             ->image()
                             ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
                             ->maxSize(8192)
@@ -106,7 +106,8 @@ class ViewAppUser extends ViewRecord
                             ->required(),
                         \Filament\Forms\Components\Toggle::make('as_is')
                             ->label('This is already a finished avatar — use it as it is (no AI)')
-                            ->default(false),
+                            ->helperText('Off: Haraan AI makes the avatar from the photo, about Rs 12 each time.')
+                            ->default(fn (): bool => app(\App\Services\PlayerAvatarMaker::class)->byHand()),
                     ])
                     ->action(function (array $data): void {
                         $record = $this->getRecord();
@@ -140,19 +141,20 @@ class ViewAppUser extends ViewRecord
 
                 // The AI avatar is one-time for the player; this is the only way to let them redo it.
                 Action::make('remakeAvatar')
-                    ->label('Let them remake avatar')
+                    ->label('Ask for a new avatar photo')
                     ->icon('heroicon-m-arrow-path')
                     ->color('gray')
                     ->visible(fn (): bool => filled($this->getRecord()->player_avatar))
-                    ->requiresConfirmation()
-                    ->modalHeading('Let this player make a new avatar?')
-                    ->modalDescription('Their current AI avatar is removed. The next time they open their profile they are asked for a front-face photo again. Their profile photo is not touched.')
-                    ->action(function (): void {
+                    ->modalHeading('Ask this player for a new avatar photo?')
+                    ->modalDescription('Their current avatar is removed and they get a notification with the reason. They can then send a new photo from their profile. Their profile photo is not touched.')
+                    ->modalSubmitActionLabel('Remove avatar and ask')
+                    ->schema(\App\Filament\Pages\PlayerAvatarsPage::problemFields())
+                    ->action(function (array $data): void {
                         $record = $this->getRecord();
-                        app(\App\Services\PlayerAvatarMaker::class)->reset($record);
+                        app(\App\Services\AvatarRequests::class)->askForNew($record, \App\Filament\Pages\PlayerAvatarsPage::problemSentence($data));
                         AdminAction::log('user.avatar_reset', [], $record);
 
-                        Notification::make()->title('Avatar cleared — they can make a new one')->success()->send();
+                        Notification::make()->title('They have been asked for a new photo')->success()->send();
                     }),
                 Action::make('recalculateKpis')
                     ->label('Recount spend and bookings')

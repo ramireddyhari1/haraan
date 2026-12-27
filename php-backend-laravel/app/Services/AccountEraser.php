@@ -82,6 +82,8 @@ final class AccountEraser
             $avatars = app(PlayerAvatarMaker::class);
             $avatars->deleteFiles($user);
             $avatars->setStatus($user, null);
+            // …and any face photo still waiting to be made into one.
+            app(AvatarRequests::class)->forget($user);
 
             $updates = array_fill_keys(self::NULLED, null);
 

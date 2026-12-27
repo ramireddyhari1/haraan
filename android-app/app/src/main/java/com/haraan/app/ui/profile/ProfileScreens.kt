@@ -2557,12 +2557,14 @@ private fun ProfileBand(
     val photo = avatarModel(uploadedAvatar ?: p.avatar)
     var madeAvatar by remember(p.playerId) { mutableStateOf<String?>(null) }
     var makeAvatarOpen by remember { mutableStateOf(false) }
+    var sentPhoto by remember(p.playerId) { mutableStateOf(false) }
     val avatarPic = avatarModel(madeAvatar ?: p.playerAvatar)
     val pics = listOfNotNull(avatarPic, photo)
     val pager = androidx.compose.foundation.pager.rememberPagerState { pics.size.coerceAtLeast(1) }
     val shown = pics.getOrNull(pager.currentPage) ?: photo
     val onAvatarPage = avatarPic != null && pager.currentPage == 0
-    val canMakeAvatar = isSelf && avatarPic == null && p.avatarSetup.canMake
+    val avatarComing = isSelf && avatarPic == null && (sentPhoto || p.avatarSetup.waiting)
+    val canMakeAvatar = isSelf && avatarPic == null && p.avatarSetup.canMake && !avatarComing
     val ctx = LocalContext.current
     val photoScope = rememberCoroutineScope()
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -2733,6 +2735,13 @@ private fun ProfileBand(
                         }
                     }
                 }
+                if (avatarComing) {
+                    Text(
+                        "Avatar on its way",
+                        color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.5f)).padding(vertical = 6.dp),
+                    )
+                }
                 if (uploading) {
                     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
                         androidx.compose.material3.CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
@@ -2766,7 +2775,12 @@ private fun ProfileBand(
         ProfilePhotoViewer(shown, p.name, onClose = { viewing = false })
     }
     if (makeAvatarOpen) {
-        MakeAvatarSheet(onMade = { madeAvatar = it }, onDismiss = { makeAvatarOpen = false })
+        MakeAvatarSheet(
+            problem = p.avatarSetup.problem,
+            onMade = { madeAvatar = it },
+            onQueued = { sentPhoto = true },
+            onDismiss = { makeAvatarOpen = false },
+        )
     }
 }
 
@@ -4101,10 +4115,11 @@ private fun ProfilePhotoMenu(
  * cleared): the same face-photo step as profile setup, in a bottom sheet.
  */
 @Composable
-private fun MakeAvatarSheet(onMade: (String) -> Unit, onDismiss: () -> Unit) {
+private fun MakeAvatarSheet(problem: String?, onMade: (String) -> Unit, onQueued: () -> Unit, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var face by remember { mutableStateOf(FaceAvatarUi()) }
+    // Opens with why the last photo was turned down, if it was.
+    var face by remember { mutableStateOf(FaceAvatarUi(error = problem)) }
     androidx.compose.ui.window.Dialog(
         onDismissRequest = { if (!face.making) onDismiss() },
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
@@ -4139,7 +4154,10 @@ private fun MakeAvatarSheet(onMade: (String) -> Unit, onDismiss: () -> Unit) {
                                     }
                                     is com.haraan.app.data.AvatarResult.Rejected -> FaceAvatarUi(error = r.message)
                                     is com.haraan.app.data.AvatarResult.Unavailable -> FaceAvatarUi(error = r.message.ifBlank { "Couldn't make your avatar just now. Try again in a minute." })
-                                    is com.haraan.app.data.AvatarResult.Queued -> face.copy(making = false, queued = true)
+                                    is com.haraan.app.data.AvatarResult.Queued -> {
+                                        onQueued()
+                                        face.copy(making = false, queued = true, queuedNote = r.message)
+                                    }
                                 }
                             }
                         }

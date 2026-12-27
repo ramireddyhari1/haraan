@@ -106,6 +106,39 @@ final class AvatarCutout
         }
     }
 
+    /**
+     * Whether the avatar stands on one flat colour, which is what the cut-out needs: every
+     * point along the top edge and down both sides of the upper half close to their average.
+     */
+    public static function hasFlatBackground(?string $avatarUrl): bool
+    {
+        $path = substr((string) $avatarUrl, strlen('/storage/'));
+        $im = self::urlFor($avatarUrl) === '' ? false : @imagecreatefromstring((string) Storage::disk('public')->get($path));
+        if ($im === false) {
+            return false;
+        }
+        if (! imageistruecolor($im)) {
+            imagepalettetotruecolor($im);
+        }
+        $w = imagesx($im);
+        $h = imagesy($im);
+        $points = [];
+        for ($i = 0; $i <= 10; $i++) {
+            $points[] = imagecolorat($im, 2 + (int) (($w - 5) * $i / 10), 2);
+            $points[] = imagecolorat($im, 2, 2 + (int) ($h / 2 * $i / 10));
+            $points[] = imagecolorat($im, $w - 3, 2 + (int) ($h / 2 * $i / 10));
+        }
+        $rgb = array_map(static fn (int $c): array => [($c >> 16) & 255, ($c >> 8) & 255, $c & 255], $points);
+        $avg = array_map(static fn (int $k): float => array_sum(array_column($rgb, $k)) / count($rgb), [0, 1, 2]);
+        foreach ($rgb as $p) {
+            if (sqrt(($p[0] - $avg[0]) ** 2 + ($p[1] - $avg[1]) ** 2 + ($p[2] - $avg[2]) ** 2) > self::NEAR) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     public static function delete(?string $avatarUrl): void
     {
         $cut = self::urlFor($avatarUrl);

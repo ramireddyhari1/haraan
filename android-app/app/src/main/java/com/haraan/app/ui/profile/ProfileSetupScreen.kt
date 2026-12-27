@@ -460,7 +460,7 @@ fun PlayerProfileSetupScreen(
                         FaceAvatarUi(error = r.message)
                     }
                     // Checked and being made: setup goes on, the avatar arrives by itself.
-                    is com.haraan.app.data.AvatarResult.Queued -> face.copy(making = false, queued = true)
+                    is com.haraan.app.data.AvatarResult.Queued -> face.copy(making = false, queued = true, queuedNote = r.message)
                     is com.haraan.app.data.AvatarResult.Unavailable -> face.copy(
                         making = false, unavailable = true,
                         error = "${r.message.ifBlank { "Couldn't make your avatar just now." }} You can carry on — we'll keep this as your profile photo and you can make the avatar from your profile.",

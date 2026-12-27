@@ -383,6 +383,10 @@ data class AvatarSetup(
   val enabled: Boolean = false,
   val required: Boolean = false,
   val canMake: Boolean = false,
+  /** Their photo is in and the avatar hasn't arrived yet. */
+  val waiting: Boolean = false,
+  /** Why the last photo couldn't be used, when they are asked for another. */
+  val problem: String? = null,
 )
 
 /** What came back from making the AI avatar. */
@@ -721,6 +725,8 @@ class ProfileRepository(
           enabled = it.optBoolean("enabled", false),
           required = it.optBoolean("required", false),
           canMake = it.optBoolean("can_make", false),
+          waiting = it.optBoolean("waiting", false),
+          problem = it.optString("problem", null).cleanNull(),
         )
       } ?: AvatarSetup(),
       district = json.optString("district", null).cleanNull(),
@@ -1117,7 +1123,8 @@ class ProfileRepository(
         val error = json?.optString("error", "")?.takeIf { it.isNotBlank() }
           ?: json?.optString("message", "")?.takeIf { it.isNotBlank() }
         when {
-          code == 202 -> AvatarResult.Queued("")
+          // The server words it: made by hand it takes longer than by AI.
+          code == 202 -> AvatarResult.Queued(json?.optString("message", null).cleanNull().orEmpty())
           code in 200..299 && json != null -> {
             val made = json.optString("player_avatar", "")
             if (made.isBlank()) AvatarResult.Unavailable("Couldn't make your avatar. Please try again.")

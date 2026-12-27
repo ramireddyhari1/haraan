@@ -1498,7 +1498,11 @@ final class PlayersController extends Controller
         return [
             'enabled' => $enabled,
             'required' => $enabled && PlatformRules::bool('player_avatar.required'),
-            'can_make' => $enabled && ! $maker->locked($user),
+            'can_make' => $enabled && ! $maker->locked($user) && ! $maker->waiting($user),
+            // Their photo is in and the avatar is on its way.
+            'waiting' => $maker->waiting($user),
+            // Why the last photo couldn't be used, shown when they are asked for another.
+            'problem' => $enabled && ($last = $maker->status($user))['status'] === 'failed' ? ($last['error'] ?? null) : null,
         ];
     }
 
@@ -1530,12 +1534,13 @@ final class PlayersController extends Controller
         // A 503 with a sentence is what they show — and their setup lets the player carry on.
         if (! $request->boolean('async')) {
             return response()->json([
-                'error' => 'Your avatar is being made. It will show on your profile in a minute or two.',
+                'error' => app(\App\Services\PlayerAvatarMaker::class)->acceptedMessage(),
             ], 503);
         }
 
         return response()->json([
             'status' => 'making',
+            'message' => app(\App\Services\PlayerAvatarMaker::class)->acceptedMessage(),
             'player_avatar' => $user->player_avatar,
             'avatar' => $user->avatar,
             'avatar_setup' => $this->avatarSetup($user),

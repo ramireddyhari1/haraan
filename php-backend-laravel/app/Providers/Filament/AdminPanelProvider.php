@@ -133,6 +133,8 @@ class AdminPanelProvider extends PanelProvider
                 // Platform → App updates: the in-app update sheet of the Haraan and Partner apps.
                 \App\Filament\Pages\AppUpdatesPage::class,
                 \App\Filament\Pages\ServerStatus::class,
+                // People → Player avatars: face photos waiting for a hand-made avatar.
+                \App\Filament\Pages\PlayerAvatarsPage::class,
                 // Platform → Scoring health: the hourly replay of recent cricket matches that
                 // lists scoring faults (7-ball overs, a wicket logged twice, board ≠ ball log).
                 \App\Filament\Pages\ScoringHealthPage::class,

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Models\AvatarRequest;
 use App\Models\User;
 use App\Support\PlatformRules;
 use Illuminate\Http\UploadedFile;
@@ -20,6 +21,10 @@ use Illuminate\Support\Facades\Storage;
  *  2. the image model, told to keep the face exactly and redraw only the framing, kit and
  *     background as a broadcast-style player-card headshot, with the Haraan H on the chest
  *     (the real mark is sent along with the photo).
+ *
+ * Since 2026-12-27 the second call is off by default: the team makes each avatar by hand from
+ * the checked photo ({@see AvatarRequests}). Platform rules → "Who makes the avatar" switches
+ * back to the AI.
  *
  * Everything that shapes the result — on/off, model, prompt, kit colour, background — is in
  * /control → Platform rules → Player avatar. The photo it was made from is kept on the
@@ -49,7 +54,30 @@ class PlayerAvatarMaker
 
     public function enabled(): bool
     {
-        return PlatformRules::bool('player_avatar.enabled') && $this->gemini->isConfigured();
+        return PlatformRules::bool('player_avatar.enabled') && ($this->byHand() || $this->gemini->isConfigured());
+    }
+
+    /**
+     * True when the team makes avatars by hand (/control → Player avatars) instead of the paid
+     * image model. The photo is still checked; it then waits in {@see AvatarRequests}.
+     */
+    public function byHand(): bool
+    {
+        return PlatformRules::string('player_avatar.made_by') !== 'ai';
+    }
+
+    /** The photo is in and the avatar hasn't arrived yet, so the app must not ask for another. */
+    public function waiting(User $user): bool
+    {
+        return AvatarRequest::waitingFor($user) !== null;
+    }
+
+    /** What the player reads once their photo is accepted. */
+    public function acceptedMessage(): string
+    {
+        return $this->byHand()
+            ? 'Photo uploaded. Your avatar will arrive soon — we’ll send you a notification.'
+            : 'Your avatar is being made. It will show on your profile in a minute or two.';
     }
 
     /** True once the player has an avatar and /control keeps avatars one-time. */
@@ -174,6 +202,15 @@ class PlayerAvatarMaker
             $user->forceFill(['avatar' => '/storage/' . $photoPath])->save();
         }
 
+        if ($this->byHand()) {
+            $facePath = "face-photos/{$pid}-{$stamp}." . self::extFor($ready['mime']);
+            Storage::disk('local')->put($facePath, $ready['bytes']);
+            $this->setStatus($user, null);
+            app(AvatarRequests::class)->open($user, $facePath, $ready['mime']);
+
+            return ['ok' => true, 'status' => 202];
+        }
+
         $jobPath = "avatar-jobs/{$pid}-{$stamp}." . self::extFor($ready['mime']);
         Storage::disk('local')->put($jobPath, $ready['bytes']);
 
@@ -191,6 +228,9 @@ class PlayerAvatarMaker
      */
     public function status(User $user): array
     {
+        if ($this->waiting($user)) {
+            return ['status' => 'making'];
+        }
         $s = \Illuminate\Support\Facades\Cache::get(self::statusKey($user));
         if (is_array($s) && ($s['status'] ?? '') === 'making') {
             if (now()->timestamp - (int) ($s['at'] ?? 0) < self::STALE_AFTER_SECONDS) {
@@ -203,6 +243,10 @@ class PlayerAvatarMaker
         }
         if (is_array($s) && ($s['status'] ?? '') === 'failed') {
             return ['status' => 'failed', 'error' => (string) ($s['error'] ?? '')];
+        }
+        $last = AvatarRequest::query()->where('user_id', $user->id)->latest('id')->first();
+        if ($last?->status === AvatarRequest::REJECTED) {
+            return ['status' => 'failed', 'error' => (string) $last->problem];
         }
 
         return ['status' => 'none'];
@@ -285,26 +329,88 @@ class PlayerAvatarMaker
             Storage::disk('public')->put($photoPath, $bytes);
             $user->forceFill(['avatar' => '/storage/' . $photoPath])->save();
         }
+        app(AvatarRequests::class)->settle($user);
 
         return ['ok' => true, 'player_avatar' => $url];
     }
 
     /**
      * /control's "Update avatar" with "use as it is": a finished headshot (made elsewhere, or
-     * touched up by hand) becomes the avatar directly — no AI call, no face check.
+     * touched up by hand) becomes the avatar directly — no AI call, no face check. Also how
+     * /control → Player avatars finishes a waiting photo: the player is told it arrived.
      */
     public function setAsIs(User $user, string $bytes, string $mime): string
     {
-        $pid = preg_replace('/[^A-Za-z0-9]/', '', (string) ($user->player_id ?: $user->id));
+        [$bytes, $mime] = self::squareHeadshot($bytes, $mime);
+        $photo = AvatarRequest::waitingFor($user)?->face_photo;
+        $pid = self::pid($user);
         $path = "player-avatars/{$pid}-" . now()->format('YmdHis') . '-' . strtolower(\Illuminate\Support\Str::random(6)) . '.' . self::extFor($mime);
         Storage::disk('public')->put($path, $bytes);
         $this->deleteFiles($user);
 
         $url = '/storage/' . $path;
-        $user->forceFill(['player_avatar' => $url, 'player_avatar_at' => now(), 'face_photo' => null])->save();
+        $user->forceFill(['player_avatar' => $url, 'player_avatar_at' => now(), 'face_photo' => $photo])->save();
         AvatarCutout::make($url);
+        app(AvatarRequests::class)->settle($user, photoKept: $photo !== null);
 
         return $url;
+    }
+
+    /**
+     * A finished picture in the shape every avatar has: square, no wider than 1024px, on a
+     * solid background. A tall picture keeps its top (the head); a wide one its middle. A
+     * picture that already fits is kept byte for byte.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private static function squareHeadshot(string $bytes, string $mime): array
+    {
+        @ini_set('memory_limit', '512M');
+        $src = @imagecreatefromstring($bytes);
+        if ($src === false) {
+            return [$bytes, $mime];
+        }
+        if (! imageistruecolor($src)) {
+            imagepalettetotruecolor($src);
+        }
+        $w = imagesx($src);
+        $h = imagesy($src);
+        $side = min($w, $h);
+        $seeThrough = ((imagecolorat($src, 0, 0) >> 24) & 127) > 0 || ((imagecolorat($src, $w - 1, 0) >> 24) & 127) > 0;
+        if ($w === $h && $side <= 1024 && ! $seeThrough) {
+            return [$bytes, $mime];
+        }
+
+        // A transparent picture goes on the background colour the prompt asks for.
+        $hex = preg_match('/#([0-9a-f]{6})/i', PlatformRules::string('player_avatar.background'), $m) === 1 ? hexdec($m[1]) : 0x0D2B4A;
+        $size = min($side, 1024);
+        $dst = imagecreatetruecolor($size, $size);
+        imagefill($dst, 0, 0, (int) $hex);
+        imagecopyresampled($dst, $src, 0, 0, intdiv($w - $side, 2), 0, $size, $size, $side, $side);
+        $jpeg = strtolower($mime) === 'image/jpeg';
+        ob_start();
+        $jpeg ? imagejpeg($dst, null, 95) : imagepng($dst, null, 6);
+        $out = (string) ob_get_clean();
+
+        return $out !== '' ? [$out, $jpeg ? 'image/jpeg' : 'image/png'] : [$bytes, $mime];
+    }
+
+    /** The full instruction for the image model — or for a person to paste into one. */
+    public function promptFor(User $user): string
+    {
+        $prompt = strtr(PlatformRules::string('player_avatar.prompt'), [
+            '{kit}' => PlatformRules::string('player_avatar.kit_colour') ?: 'deep blue',
+            '{background}' => PlatformRules::string('player_avatar.background') ?: 'deep navy blue (#0D2B4A)',
+            '{sport}' => strtolower((string) ($user->primary_sport ?: 'cricket')),
+        ]);
+
+        return $this->withLogo() ? $prompt . ' ' . PlatformRules::string('player_avatar.logo_prompt') : $prompt;
+    }
+
+    /** Whether the Haraan H goes with the photo as the second picture. */
+    public function withLogo(): bool
+    {
+        return PlatformRules::bool('player_avatar.logo_on_kit') && is_readable(public_path('images/haraan-mark.png'));
     }
 
     /**
@@ -461,14 +567,11 @@ class PlayerAvatarMaker
             return [null, $box];
         }
 
-        return [match ((string) ($verdict['problem'] ?? '')) {
-            'many_faces' => 'More than one person is in this photo. Use a photo of just you.',
-            'not_front' => 'Face the camera straight on, like a passport photo.',
-            'covered' => 'Your face is covered. Take off sunglasses, mask or cap and try again.',
-            'not_a_photo' => 'Use a real photo of yourself, not a drawing or a screenshot.',
-            'too_dark' => 'The photo is too dark. Try again in good light.',
-            default => 'We couldn’t see a face. Use a clear front-facing photo of yourself.',
-        }, null];
+        return [
+            AvatarRequest::PROBLEMS[(string) ($verdict['problem'] ?? '')][1]
+                ?? AvatarRequest::PROBLEMS['no_face'][1],
+            null,
+        ];
     }
 
     /**
@@ -520,22 +623,14 @@ class PlayerAvatarMaker
             return [];
         }
 
-        $prompt = strtr(PlatformRules::string('player_avatar.prompt'), [
-            '{kit}' => PlatformRules::string('player_avatar.kit_colour') ?: 'deep blue',
-            '{background}' => PlatformRules::string('player_avatar.background') ?: 'deep navy blue (#0D2B4A)',
-            '{sport}' => strtolower((string) ($user->primary_sport ?: 'cricket')),
-        ]);
-
         $parts = [['inlineData' => ['mimeType' => $mime, 'data' => base64_encode($bytes)]]];
 
         // The Haraan H on the chest. The model is handed the real mark rather than asked to
         // draw "an H logo", which it would invent.
-        $logo = public_path('images/haraan-mark.png');
-        if (PlatformRules::bool('player_avatar.logo_on_kit') && is_readable($logo)) {
-            $parts[] = ['inlineData' => ['mimeType' => 'image/png', 'data' => base64_encode((string) file_get_contents($logo))]];
-            $prompt .= ' ' . PlatformRules::string('player_avatar.logo_prompt');
+        if ($this->withLogo()) {
+            $parts[] = ['inlineData' => ['mimeType' => 'image/png', 'data' => base64_encode((string) file_get_contents(public_path('images/haraan-mark.png')))]];
         }
-        $parts[] = ['text' => $prompt];
+        $parts[] = ['text' => $this->promptFor($user)];
 
         try {
             $res = Http::timeout(self::TIMEOUT_SECONDS)->withOptions(['expect' => false])->withHeaders($headers)->post($url, [

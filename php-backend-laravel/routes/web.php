@@ -415,6 +415,10 @@ Route::post('/partner/branch', function (Request $request) {
     return back();
 })->middleware(['web', 'auth'])->name('partner.branch.switch');
 
+// A waiting player's face photo for /control → People → Player avatars (private disk).
+Route::middleware(['web', 'auth'])->get('control-docs/avatar-photo/{id}', \App\Http\Controllers\AvatarRequestPhotoController::class)
+    ->whereNumber('id')->name('control.avatar-request.photo');
+
 // Partner invoice documents for the web console (and finance staff from /control).
 // Not under /partner/{page}: Filament owns that prefix (same-URI shadowing).
 Route::middleware(['web', 'auth'])->prefix('partner-docs')->controller(\App\Http\Controllers\PartnerInvoicesController::class)->group(function (): void {

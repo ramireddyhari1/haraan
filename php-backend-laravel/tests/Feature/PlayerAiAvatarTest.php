@@ -32,6 +32,8 @@ class PlayerAiAvatarTest extends TestCase
         Storage::fake('local');
         Queue::fake();
         config(['services.gemini.key' => 'test-key', 'services.vertex.credentials' => '']);
+        // By hand is the default; this file is about the AI. By hand: AvatarByHandTest.
+        PlatformRules::save(['player_avatar.made_by' => 'ai']);
     }
 
     /** Runs the avatar jobs the requests queued, as the "avatars" worker would. */
@@ -241,7 +243,7 @@ class PlayerAiAvatarTest extends TestCase
         PlatformRules::save(['player_avatar.enabled' => false]);
         $res = $this->withHeader('Authorization', 'Bearer ' . $this->token($u))->getJson('/api/players/me')->assertOk();
         $setup = $res->json('avatar_setup') ?? $res->json('profile.avatar_setup');
-        $this->assertSame(['enabled' => false, 'required' => false, 'can_make' => false], $setup);
+        $this->assertSame(['enabled' => false, 'required' => false, 'can_make' => false, 'waiting' => false, 'problem' => null], $setup);
     }
 
     public function test_control_can_remake_past_the_one_time_lock_or_set_a_picture_as_it_is(): void
