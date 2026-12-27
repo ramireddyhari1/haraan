@@ -45,7 +45,10 @@ return [
             'busy_timeout' => env('DB_BUSY_TIMEOUT', 5000),
             'journal_mode' => env('DB_JOURNAL_MODE', 'WAL'),
             'synchronous' => env('DB_SYNCHRONOUS', 'NORMAL'),
-            'transaction_mode' => 'DEFERRED',
+            //  - transaction_mode IMMEDIATE: take the write lock at BEGIN. A DEFERRED transaction that
+            //    reads and then writes fails at once with "database is locked" if anyone else saved
+            //    in between; busy_timeout does not apply to that case.
+            'transaction_mode' => env('DB_TRANSACTION_MODE', 'IMMEDIATE'),
         ],
 
         'mysql' => [
