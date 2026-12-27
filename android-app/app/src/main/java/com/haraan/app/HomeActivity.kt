@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
@@ -172,7 +173,16 @@ class HomeActivity : ComponentActivity(), PaymentResultWithDataListener {
     if (BuildConfig.DEBUG) {
       android.util.Log.i("StartupTrace", "onCreate main-thread work: ${android.os.SystemClock.uptimeMillis() - t0}ms")
     }
-    enableEdgeToEdge()
+    // The app is always light (see ThannaTheme), so the clock and battery icons stay dark even
+    // when the phone is in dark mode. The scrims are the library's own defaults.
+    enableEdgeToEdge(
+      statusBarStyle = SystemBarStyle.auto(
+        android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT,
+      ) { false },
+      navigationBarStyle = SystemBarStyle.auto(
+        android.graphics.Color.argb(0xe6, 0xFF, 0xFF, 0xFF), android.graphics.Color.argb(0x80, 0x1b, 0x1b, 0x1b),
+      ) { false },
+    )
     setContent {
       if (BuildConfig.DEBUG) {
         androidx.compose.runtime.SideEffect {

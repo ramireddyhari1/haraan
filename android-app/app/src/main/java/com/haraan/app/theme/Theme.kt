@@ -5,16 +5,11 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
-
-private val DarkColorScheme = darkColorScheme(primary = Purple80, secondary = PurpleGrey80, tertiary = Pink80)
 
 private val LightColorScheme =
   lightColorScheme(
@@ -33,9 +28,11 @@ private val LightColorScheme =
     */
   )
 
+// Always light, whatever the phone is set to. The screens paint fixed light backgrounds
+// (HaraanColors), so a dark scheme only turned theme-coloured text near-white on a
+// near-white page: the Events headings vanished on phones in dark mode.
 @Composable
 fun ThannaTheme(
-  darkTheme: Boolean = isSystemInDarkTheme(),
   // Dynamic color is available on Android 12+
   dynamicColor: Boolean = true,
   content: @Composable () -> Unit,
@@ -43,10 +40,8 @@ fun ThannaTheme(
   val colorScheme =
     when {
       dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-        val context = LocalContext.current
-        if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        dynamicLightColorScheme(LocalContext.current)
       }
-      darkTheme -> DarkColorScheme
       else -> LightColorScheme
     }
 
