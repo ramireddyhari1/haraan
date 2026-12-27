@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Services\Ops\AlertWhatsApp;
 use App\Services\Ops\ScheduleLog;
 use App\Services\Ops\ServerAlerts;
 use App\Services\Ops\ServerHealth;
@@ -32,6 +33,10 @@ final class WatchServer extends Command
         } catch (Throwable) {
             // …and then the alert itself goes out without it.
             config(['cache.default' => 'array', 'queue.default' => 'sync', 'broadcasting.default' => 'null']);
+        }
+
+        if (now()->minute % 10 === 0) {
+            rescue(fn () => app(AlertWhatsApp::class)->checkApproval(), report: false);
         }
 
         $result = app(ServerAlerts::class)->run($rows);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Pages;
 
 use App\Models\AdminAction;
+use App\Services\Ops\AlertWhatsApp;
 use App\Services\Ops\HostReport;
 use App\Services\Ops\ServerAlerts;
 use App\Services\Ops\ServerHealth;
@@ -101,6 +102,15 @@ class ServerStatus extends Page
         $this->checkedAt = BusinessClock::now()->format('H:i:s');
     }
 
+    private function whatsAppProblem(string $problem): string
+    {
+        return match (true) {
+            $problem === ServerAlerts::WAITING => 'WhatsApp still has to approve the alert message.',
+            str_contains($problem, '131049') => 'WhatsApp blocked it as a marketing message.',
+            default => 'WhatsApp or MSG91 refused it.',
+        };
+    }
+
     protected function getHeaderActions(): array
     {
         return [
@@ -144,7 +154,9 @@ class ServerStatus extends Page
                     TagsInput::make('numbers')
                         ->label('Phone numbers')
                         ->placeholder('Type a number and press Enter')
-                        ->helperText('Each gets a WhatsApp message. Haraan accounts on that number also get it in the app.')
+                        ->helperText(fn (): string => AlertWhatsApp::template() !== null
+                            ? 'Each gets a WhatsApp message. Haraan accounts on that number also get it in the app.'
+                            : 'Haraan accounts on that number get it in the app. WhatsApp starts once WhatsApp approves the alert message.')
                         ->requiredIfAccepted('enabled')
                         ->nestedRecursiveRules(['regex:/^\+?[0-9 ]{10,16}$/'])
                         ->validationMessages(['required_if_accepted' => 'Add at least one number.', '*.regex' => 'Use a 10-digit phone number.']),
@@ -158,9 +170,17 @@ class ServerStatus extends Page
                         ->action(function (): void {
                             $sent = app(ServerAlerts::class)->test();
                             AdminAction::log('server.alert_test', $sent);
-                            array_sum($sent) > 0
-                                ? Notification::make()->title('Test sent')->body("WhatsApp messages: {$sent['whatsapp']}. App notifications: {$sent['push']}.")->success()->send()
-                                : Notification::make()->title('The test didn’t go out')->body('WhatsApp refused it and no app is signed in on those numbers.')->danger()->send();
+                            $lines = [
+                                $sent['whatsapp'] > 0 ? 'WhatsApp: sent.' : 'WhatsApp: not delivered. ' . $this->whatsAppProblem((string) $sent['problem']),
+                                $sent['push'] > 0 ? "App: sent to {$sent['push']} signed-in " . ($sent['push'] === 1 ? 'phone.' : 'phones.') : 'App: nobody is signed in on these numbers.',
+                            ];
+                            $note = Notification::make()->body(implode(' ', $lines))->persistent();
+                            match (true) {
+                                $sent['whatsapp'] > 0 => $note->title('Test sent')->success(),
+                                $sent['push'] > 0 => $note->title('Test sent to the app only')->warning(),
+                                default => $note->title('The test didn’t go out')->danger(),
+                            };
+                            $note->send();
                         }),
                 ])
                 ->action(function (array $data): void {

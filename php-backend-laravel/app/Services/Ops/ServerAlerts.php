@@ -9,9 +9,6 @@ use App\Models\DeviceToken;
 use App\Models\Notification;
 use App\Models\User;
 use App\Services\Fcm\FcmClient;
-use App\Services\WhatsAppService;
-use App\Support\AdminWhatsApp;
-use App\Support\MessageContext;
 use App\Support\PhoneNumber;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -27,6 +24,8 @@ final class ServerAlerts
 {
     private const GROUP = 'server_alerts';
 
+    public const WAITING = 'WhatsApp hasn’t approved the alert message yet';
+
     /** Checks in a row (one a minute) before a problem is real, or over. */
     private const CONFIRM = 2;
 
@@ -34,7 +33,7 @@ final class ServerAlerts
 
     private const LINK = 'https://haraan.app/control/server-status';
 
-    public function __construct(private readonly FcmClient $fcm, private readonly WhatsAppService $whatsapp) {}
+    public function __construct(private readonly FcmClient $fcm, private readonly AlertWhatsApp $whatsapp) {}
 
     /** @return array{enabled: bool, numbers: list<string>} numbers in E.164, "+919876543210" */
     public static function settings(): array
@@ -115,7 +114,7 @@ final class ServerAlerts
         return ['new' => array_keys($new), 'over' => array_keys($over)];
     }
 
-    /** @return array{whatsapp: int, push: int} how many of each went out */
+    /** @return array{whatsapp: int, push: int, problem: ?string} how many of each went out, and why WhatsApp didn't */
     public function test(): array
     {
         return $this->deliver($this->recipients(), 'Server alerts are working', 'You’ll get a message like this when something on the server needs a look.');
@@ -137,12 +136,11 @@ final class ServerAlerts
                         $q->orWhere('phone', $n)->orWhere('phone', ltrim($n, '+'))->orWhere('phone', substr($n, -10));
                     }
                 })->get()->filter(fn (User $u): bool => $u->isAccountActive())->keyBy('id');
-            $template = AdminWhatsApp::template();
             $to = $settings + [
                 'users' => $users->keys()->all(),
                 'phones' => DeviceToken::pushable()->whereIn('user_id', $users->keys())->get()
                     ->map(fn (DeviceToken $d): array => ['token' => (string) $d->token, 'admin' => $users[$d->user_id]->isSuperAdmin()])->values()->all(),
-                'template' => $template ? ['name' => (string) $template->provider_template_id, 'locale' => (string) ($template->locale ?: 'en')] : null,
+                'template' => AlertWhatsApp::template(),
             ];
             OpsState::edit($file, fn (): array => $to);
 
@@ -168,7 +166,8 @@ final class ServerAlerts
     /** WhatsApp and push, then the bell inbox. True when at least one message got out. */
     private function tell(array $to, string $title, string $body): bool
     {
-        if (array_sum($this->deliver($to, $title, $body)) === 0) {
+        $sent = $this->deliver($to, $title, $body);
+        if ($sent['whatsapp'] + $sent['push'] === 0) {
             return false;
         }
         foreach ($to['users'] as $id) {
@@ -186,21 +185,21 @@ final class ServerAlerts
         return true;
     }
 
-    /** @return array{whatsapp: int, push: int} */
+    /** @return array{whatsapp: int, push: int, problem: ?string} */
     private function deliver(array $to, string $title, string $body): array
     {
-        $sent = ['whatsapp' => 0, 'push' => 0];
+        $sent = ['whatsapp' => 0, 'push' => 0, 'problem' => null];
         if ($to['template'] !== null) {
             foreach ($to['numbers'] as $number) {
-                try {
-                    // The team template: "Hi {name}, this is a message from the Haraan team. {text}"
-                    $ok = $this->whatsapp->sendTemplate($number, $to['template']['name'], ['there', mb_substr("{$title}. {$body}", 0, 500)],
-                        new MessageContext(category: MessageContext::UTILITY, templateKey: AdminWhatsApp::TEMPLATE_KEY, contextType: 'server_alert'), $to['template']['locale']);
-                    $sent['whatsapp'] += $ok ? 1 : 0;
-                } catch (Throwable $e) {
-                    Log::warning('server alert WhatsApp failed: ' . $e->getMessage());
+                $problem = $this->whatsapp->send($number, $to['template'], $title, $body);
+                $sent['whatsapp'] += $problem === null ? 1 : 0;
+                if ($problem !== null) {
+                    $sent['problem'] = $problem;
+                    Log::warning('server alert WhatsApp not delivered: ' . ErrorDigest::clean($problem));
                 }
             }
+        } else {
+            $sent['problem'] = self::WAITING;
         }
         foreach ($to['phones'] as $phone) {
             // Only a super admin can open the page the alert is about.

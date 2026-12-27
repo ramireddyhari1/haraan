@@ -7,17 +7,17 @@ namespace Tests\Feature;
 use App\Filament\Pages\ServerStatus;
 use App\Models\AdminAction;
 use App\Models\DeviceToken;
-use App\Models\MessageTemplate;
+use App\Models\MessageLog;
 use App\Models\Notification;
 use App\Models\User;
 use App\Services\Fcm\FcmClient;
+use App\Services\Ops\AlertWhatsApp;
 use App\Services\Ops\ErrorDigest;
 use App\Services\Ops\HostReport;
 use App\Services\Ops\OpsState;
 use App\Services\Ops\ScheduleLog;
 use App\Services\Ops\ServerAlerts;
 use App\Services\Ops\ServerHealth;
-use App\Support\AdminWhatsApp;
 use Filament\Facades\Filament;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -36,6 +36,8 @@ class ServerStatusTest extends TestCase
 
     private string $dir;
 
+    private string $waStatus = 'delivered';
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -49,7 +51,8 @@ class ServerStatusTest extends TestCase
         cache()->put('fcm.access_token', 'token', 3600);
         File::put($this->dir . '/fcm.json', (string) json_encode(['client_email' => 'a@b.c', 'private_key' => 'x', 'project_id' => 'p']));
         config(['services.fcm.credentials' => $this->dir . '/fcm.json']);
-        Http::fake(['fcm.googleapis.com/*' => Http::response(['name' => 'ok']), '*' => Http::response(['type' => 'success', 'request_id' => 'r1', 'status' => 'success'])]);
+        \Illuminate\Support\Sleep::fake();
+        Http::fake(['*/report/logs/wa*' => fn () => Http::response(['data' => [['requestId' => 'r1', 'status' => $this->waStatus, 'failureReason' => '131049: not delivered']]]), 'fcm.googleapis.com/*' => Http::response(['name' => 'ok']), '*' => Http::response(['type' => 'success', 'request_id' => 'r1', 'status' => 'success'])]);
         Filament::setCurrentPanel(Filament::getPanel('control'));
         $this->travelTo(now('Asia/Kolkata')->setTime(12, 0));
     }
@@ -81,8 +84,7 @@ class ServerStatusTest extends TestCase
     {
         $u = $this->user('PARTNER', self::NUMBER);
         DeviceToken::query()->create(['user_id' => $u->id, 'token' => 'phone-1', 'platform' => 'android', 'last_seen_at' => now()]);
-        MessageTemplate::query()->updateOrCreate(['key' => AdminWhatsApp::TEMPLATE_KEY, 'channel' => 'whatsapp'],
-            ['name' => 'Team', 'body' => 'Hi {{1}} {{2}}', 'locale' => 'en', 'status' => 'approved', 'provider_template_id' => 'haraan_team_message', 'is_active' => true]);
+        AlertWhatsApp::row()->update(['status' => 'approved']);
         ServerAlerts::save(true, ['98765 00001']);
 
         return $u;
@@ -91,6 +93,11 @@ class ServerStatusTest extends TestCase
     private function row(string $status, bool $alert = false): array
     {
         return ['key' => 'nginx', 'name' => 'Web server', 'detail' => 'Not running', 'status' => $status, 'note' => null, 'alert' => $alert];
+    }
+
+    private function assertSends(int $n): void
+    {
+        $this->assertCount($n, Http::recorded(fn ($r): bool => ! str_contains($r->url(), 'report/logs')));
     }
 
     private function run1(array $row): array
@@ -154,14 +161,43 @@ class ServerStatusTest extends TestCase
         $u = $this->alertsOn();
         $this->assertSame([], $this->run1($this->row('down'))['new'], 'a blip is not told');
         $this->assertSame(['nginx'], $this->run1($this->row('down'))['new']);
-        Http::assertSentCount(2); // one WhatsApp, one push
-        Http::assertSent(fn ($r): bool => str_contains($r->body(), 'haraan_team_message') && str_contains($r->body(), '919876500001') && str_contains($r->body(), 'Web server'));
+        $this->assertSends(2); // one WhatsApp, one push
+        Http::assertSent(fn ($r): bool => str_contains($r->body(), 'haraan_server_alert') && str_contains($r->body(), '919876500001') && str_contains($r->body(), 'Web server'));
         $this->run1($this->row('down'));
-        Http::assertSentCount(2);
+        $this->assertSends(2);
         $this->run1($this->row('ok'));
         $this->assertSame(['nginx'], $this->run1($this->row('ok'))['over']);
-        Http::assertSentCount(4);
+        $this->assertSends(4);
         $this->assertSame(2, Notification::query()->where('audience_value', (string) $u->id)->count());
+    }
+
+    public function test_a_message_whatsapp_drops_is_not_called_sent(): void
+    {
+        $this->alertsOn();
+        $this->waStatus = 'failed';
+        $sent = app(ServerAlerts::class)->test();
+        $this->assertSame([0, 1], [$sent['whatsapp'], $sent['push']]);
+        $this->assertStringContainsString('131049', (string) $sent['problem']);
+        $this->assertSame('failed', MessageLog::query()->latest('id')->value('status'));
+        DeviceToken::query()->delete();
+        $this->run1($this->row('down'));
+        $this->run1($this->row('down'));
+        $this->assertSame(['nginx'], $this->run1($this->row('down'))['new'], 'nobody got it, so it keeps trying');
+    }
+
+    public function test_the_alert_template_turns_on_only_when_approved_as_utility(): void
+    {
+        $category = 'MARKETING';
+        Http::swap(new \Illuminate\Http\Client\Factory);
+        Http::fake(function () use (&$category) {
+            return Http::response(['data' => [['name' => AlertWhatsApp::NAME, 'category' => $category, 'languages' => [['language' => 'en', 'status' => 'APPROVED']]]]]);
+        });
+        $this->assertNull(AlertWhatsApp::template());
+        app(AlertWhatsApp::class)->checkApproval();
+        $this->assertNull(AlertWhatsApp::template());
+        $category = 'UTILITY';
+        app(AlertWhatsApp::class)->checkApproval();
+        $this->assertSame('haraan_server_alert', AlertWhatsApp::template()['name']);
     }
 
     public function test_a_daily_reminder_while_it_stays_broken(): void
@@ -172,7 +208,7 @@ class ServerStatusTest extends TestCase
         $this->travel(25)->hours();
         cache()->put('fcm.access_token', 'token', 3600);
         $this->run1($this->row('down'));
-        Http::assertSentCount(4);
+        $this->assertSends(4);
     }
 
     public function test_warnings_wait_for_morning_but_outages_do_not(): void
