@@ -30,6 +30,14 @@
 
     /* ================================================================ utils === */
 
+    // The brand typeface (the website's), under the launch splash so nothing shifts in view.
+    (function () {
+        var l = document.createElement('link');
+        l.rel = 'stylesheet';
+        l.href = 'https://fonts.bunny.net/css?family=plus-jakarta-sans:400,500,600,700,800&display=swap';
+        document.head.appendChild(l);
+    })();
+
     function esc(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -725,14 +733,13 @@
     /* =============================================================== header === */
 
     function bellHtml() {
-        return '<a class="ha-hbtn ha-bell" href="' + esc(urlOf('sales') || u.notifications || '#') + '" aria-label="New bookings">' + mat('bell') + '</a>';
+        return '<a class="ha-hbtn ha-bell" href="' + esc(urlOf('sales') || u.notifications || '#') + '" aria-label="New bookings">'
+            + '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.5a6 6 0 0 1 12 0c0 5 2 6.5 2 7.5H4c0-1 2-2.5 2-7.5z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg></a>';
     }
 
     /** The white bar on every tab but Home (Home carries its own top, like the app). */
     /**
-     * The header every tab carries: the desktop console's floating glass bar, sized for a
-     * thumb. Menu, then who is signed in (the desktop's account chip: initials with a
-     * live dot, the venue, the role and branch), then the bell.
+     * The header every tab carries: menu, the venue and where it is, then the bell.
      */
     function headerHtml() {
         var v = focusVenue();
@@ -741,8 +748,7 @@
         var role = altitudeLabel() === 'Owner' ? (courtsLane() ? 'Venue owner' : 'Owner') : altitudeLabel();
         return '<button type="button" class="ha-hbtn" data-drawer aria-label="Menu">' + mat('menu') + '</button>'
             + '<button type="button" class="ha-acct" data-drawer aria-label="Menu">'
-            + '<span class="ha-acct-av">' + esc(initials(name)) + '<i></i></span>'
-            + '<span class="ha-acct-tx"><b>' + esc(name) + '</b><small>' + esc(role + (where ? ' · ' + where : '')) + '</small></span></button>'
+            + '<span class="ha-acct-tx"><b>' + esc(name) + '</b><small>' + esc(where || role) + '</small></span></button>'
             + bellHtml();
     }
 
@@ -805,10 +811,10 @@
         var sel = currentTab();
 
         var tools = [];
-        if (l === LANE.VENUE || l === LANE.BOTH) tools.push(['operations', 'Operations Center']);
-        if (l === LANE.VENUE || l === LANE.CAFE) tools.push(['settlement', 'Cash Settlement']);
-        if (l === LANE.VENUE || l === LANE.BOTH) tools.push(['standing', 'Standing Slots']);
-        if ((l === LANE.VENUE || l === LANE.BOTH) && can('pricing')) tools.push(['pricing', 'Pricing & Courts']);
+        if (l === LANE.VENUE || l === LANE.BOTH) tools.push(['operations', 'Operations']);
+        if (l === LANE.VENUE || l === LANE.CAFE) tools.push(['settlement', 'Cash settlement']);
+        if (l === LANE.VENUE || l === LANE.BOTH) tools.push(['standing', 'Standing slots']);
+        if ((l === LANE.VENUE || l === LANE.BOTH) && can('pricing')) tools.push(['pricing', 'Pricing and courts']);
         tools.push(['customers', 'Customers']);
         if (can('pricing')) tools.push(['packages', 'Packages']);
         if (can('pricing')) tools.push(['academy', 'Academy']);
@@ -818,19 +824,17 @@
         if ((l === LANE.VENUE || l === LANE.BOTH) && can('reports')) tools.push(['reviews', 'Reviews']);
         tools = tools.filter(function (t) { return !!u[t[0]]; });
 
-        var html = '<div class="ha-dhead"><div class="ha-dcard">'
-            + '<div class="ha-drow1"><img src="' + esc(cfg.logoWhite) + '" alt="Haraan" class="ha-dlogo">'
-            + '<span class="ha-online"><i></i>ONLINE</span></div>'
-            + '<div class="ha-drow2"><span class="ha-mono">' + esc(name.trim().charAt(0).toUpperCase()) + '</span>'
-            + '<span class="ha-dname"><b>' + esc(name) + '</b><small>' + esc(sub) + '</small></span></div>'
-            + '<div class="ha-drow3"><span class="ha-role">' + esc(altitudeLabel().toUpperCase()) + '</span>'
-            + (active ? '<span class="ha-branchtag">' + esc(active.branch || active.name) + '</span>' : '') + '</div>'
-            + '</div></div>'
-            + '<div class="ha-dbody">' + section('Navigation', true)
-            + navTabs().map(function (k) { return drawerRow(k, labelFor(k), { href: urlOf(k), selected: k === sel }); }).join('');
+        // Who is signed in, as plain text. The tabs already sit along the bottom edge, so
+        // the menu only lists what they don't reach.
+        var onBar = tabs();
+        var rest = navTabs().filter(function (k) { return onBar.indexOf(k) < 0; });
+        var html = '<div class="ha-dhead"><span class="ha-mono">' + esc(name.trim().charAt(0).toUpperCase()) + '</span>'
+            + '<span class="ha-dname"><b>' + esc(name) + '</b><small>' + esc([altitudeLabel(), active ? (active.branch || active.name) : sub].filter(Boolean).join(' · ')) + '</small></span></div>'
+            + '<div class="ha-dbody">' + (rest.length || tools.length ? section('Manage', true) : '')
+            + rest.map(function (k) { return drawerRow(k, labelFor(k), { href: urlOf(k), selected: k === sel }); }).join('');
 
         if (tools.length) {
-            html += section('Management') + tools.map(function (t) { return drawerRow(t[0], t[1], { href: u[t[0]] }); }).join('');
+            html += tools.map(function (t) { return drawerRow(t[0], t[1], { href: u[t[0]] }); }).join('');
         }
 
         if (branches.length > 1 && cfg.branchUrl) {
@@ -844,9 +848,9 @@
 
         html += '</div><div class="ha-dfoot">'
             + (u.settings ? drawerRow('settings', 'Settings', { href: u.settings }) : '')
-            + (u.support ? drawerRow('support', 'Help & Support', { href: u.support }) : '')
+            + (u.support ? drawerRow('support', 'Help and support', { href: u.support }) : '')
             + (cfg.logout ? '<form method="POST" action="' + esc(cfg.logout) + '" class="ha-dout"><input type="hidden" name="_token" value="' + esc(cfg.csrf) + '">'
-                + drawerRow('signout', 'Sign Out', { submit: true, danger: true }) + '</form>' : '')
+                + drawerRow('signout', 'Sign out', { submit: true, danger: true }) + '</form>' : '')
             + '</div>';
         wrap.querySelector('.ha-sheet').innerHTML = html;
     }
@@ -1027,7 +1031,7 @@
     }
 
     function skeleton() {
-        return '<div class="ha-skel"><i style="width:60%"></i><i style="width:40%"></i><b></b><b class="s2"></b><b class="s3"></b></div>';
+        return '<section class="ha-top"><div class="ha-topbody ha-skel is-hero"><i style="width:36%"></i><i class="s1" style="width:58%"></i><b></b></div></section><div class="ha-skel"><b class="s2"></b><b class="s3"></b></div>';
     }
 
     var riseOrder = 0;
@@ -1049,36 +1053,34 @@
         var ins = home.insights && home.insights.enabled && !settingUp ? home.insights : null;
 
         var out = '';
-        // ---- HomeTop
-        // Home's header is the plain bar (menu · venue · bell), the one the user preferred;
-        // the old two-line top with the avatar is gone.
+        // ---- The day
         out += '<section class="ha-top" style="--rise:0"><div class="ha-topbody">'
-            + (settingUp ? setupCard(d) : todayStatus(d, todayHours, tomorrowHours, len))
+            + (settingUp ? setupCard(d) : dayHero(d, todayHours, tomorrowHours, len))
             + '</div></section>';
+        if (!settingUp) out += rise(heroActions(d, todayHours, len));
 
-        // ---- Desk doors
-        out += rise(doorsCard(d, todayHours));
-
-        // ---- Payments
-        if (d.recent) out += rise(paymentsCard(d, todayHours));
-
-        if (day.chase && day.chase.count > 0) {
-            out += rise('<a class="ha-chase" href="' + esc(urlOf('sales')) + '"><i></i><span>' + day.chase.count + ' unpaid · ' + rupees(day.chase.amount) + ' to collect</span>' + mat('chevron') + '</a>');
-        }
         if (day.closed && day.closed.length) {
             var names = day.closed.map(function (c) { return c.name || c; });
             out += rise('<div class="ha-closed"><i></i><span>' + esc(names.join(' · ')) + (names.length === 1 ? ' is closed today' : ' are closed today') + '</span></div>');
         }
 
-        // ---- Later today (the first booking already sits on the top card)
-        if (!settingUp && day.next && day.next.length > 1) {
-            out += rise(sectionHead('today', 'Later today', 'All bookings', urlOf('sales')));
-            var later = day.next.slice(1);
-            out += rise('<div class="ha-timeline">' + later.map(function (b, i) { return timelineRow(b, i === 0, i === later.length - 1); }).join('') + '</div>');
+        // ---- Who is coming
+        if (!settingUp && day.next && day.next.length) {
+            out += rise(sectionHead('Up next', 'All bookings', urlOf('sales')));
+            out += rise('<div class="ha-timeline">' + day.next.map(timelineRow).join('') + '</div>');
+        }
+        if (day.chase && day.chase.count > 0 && day.chase.amount > 0) {
+            out += rise('<a class="ha-chase" href="' + esc(urlOf('sales')) + '"><span>' + plural(day.chase.count, 'unpaid booking') + '</span><b>' + rupees(day.chase.amount) + '</b>' + mat('chevron') + '</a>');
         }
 
+        // ---- Desk doors
+        out += rise(doorsCard(d, settingUp));
+
+        // ---- Payments
+        if (d.recent) out += rise(paymentsCard(d));
+
         // ---- Insights
-        if (ins) out += insightsHtml(ins, settingUp);
+        if (ins) out += insightsHtml(ins);
 
         host.innerHTML = out;
         wireHome(host);
@@ -1087,6 +1089,8 @@
         tickBoard();
         countUps(host);
         placeSegs(host);
+        // Widths change when the typeface lands: set the switches again.
+        if (document.fonts && document.fonts.status === 'loading') document.fonts.ready.then(function () { placeSegs(host); placeHours(host); });
         // Home has real numbers on screen: the launch splash can go (PartnerSplash.php).
         document.dispatchEvent(new Event('ha:ready'));
         // A payment that arrived since the last draw lands with the app's money buzz.
@@ -1094,90 +1098,162 @@
         home.payFresh = 0;
     }
 
-    function sectionHead(icon, title, action, href) {
-        return '<div class="ha-shead"><span class="ha-shead-ic">' + mat(icon) + '</span><b>' + esc(title) + '</b>'
+    function sectionHead(title, action, href) {
+        return '<div class="ha-shead"><b>' + esc(title) + '</b>'
             + (action && href ? '<a href="' + esc(href) + '">' + esc(action) + mat('chevron') + '</a>' : '') + '</div>';
     }
 
     /* ---- TodayStatus -------------------------------------------------------- */
 
-    function todayStatus(d, todayHours, tomorrowHours, len) {
+    /* ---- The day: money on top, one bar per hour under it ------------------- */
+
+    var WEEKDAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+    /** How today stands against the same day last week. Only said when both figures count the same thing. */
+    function versusLastWeek(d, total, over) {
+        var days = d.insights && d.insights.week ? d.insights.week.days || [] : [];
+        var t = days.filter(function (x) { return x.today; })[0];
+        if (!t || !(t.last_revenue > 0) || Math.round(t.revenue) !== Math.round(total)) return '';
+        var name = 'last ' + WEEKDAY[new Date().getDay()];
+        var diff = Math.round(total - t.last_revenue);
+        if (diff === 0) return 'Same as ' + name;
+        if (diff > 0) return rupees(diff) + ' more than ' + name;
+        // A day still running is not "less" yet: give the mark to reach.
+        return over ? rupees(-diff) + ' less than ' + name : rupees(t.last_revenue) + ' came in ' + name;
+    }
+
+    function dayHero(d, todayHours, tomorrowHours, len) {
         var day = d.day;
         var cap = day.capacity || {};
         var money = day.money || {};
+        var total = money.expected || 0;
         var clockH = todayHours.length ? hoursByClock(todayHours) : null;
-        var left = clockH ? clockH[0] : Math.max(0, (cap.total || 0) - (cap.done || 0));
-        var over = (cap.total || 0) > 0 && left === 0;
-        var next = (day.next || [])[0];
-        var running = next && next.running;
-        var headline = running ? 'On court now: ' + (next.court || next.venue)
-            : over ? 'Today’s hours are over.'
-            : cap.booked > 0 ? cap.booked + ' of ' + cap.total + ' court-hours booked'
-            : (cap.total || 0) === 0 ? 'No courts running today.'
-            : 'Nothing booked yet today.';
-        var sub = money.expected > 0 && over ? '<span data-count="' + money.expected + '">' + rupees(money.expected) + '</span> earned · ' + rupees(money.collected) + ' collected'
-            : money.expected > 0 ? '<span data-count="' + money.expected + '">' + rupees(money.expected) + '</span> expected · ' + rupees(money.collected) + ' in so far'
-            : over ? 'No bookings came in.'
-            // The rupees live here so the board below doesn't say the same thing again.
-            : left > 0 && todayHours.length ? (left === 1 ? '1 court-hour left' : left + ' court-hours left') + (function (worth) {
-                return worth > 0 ? ' · ' + rupees(Math.round(worth)) + (left === 1 ? ' if it sells' : ' if they sell') : '';
-            })(sellableAhead(todayHours, minutesNow(), len))
-            : left === 1 ? '1 court-hour still open.'
-            : left > 0 ? left + ' court-hours still open.' : '';
+        var over = (cap.total || 0) > 0 && (clockH ? clockH[0] : Math.max(0, cap.total - (cap.done || 0))) === 0;
+        var showTomorrow = tomorrowHours.length > 0 && (over || !todayHours.length);
+        var hours = showTomorrow ? tomorrowHours : todayHours;
+        var now = showTomorrow ? null : minutesNow();
+        var ahead = hours.filter(function (x) { return !(now != null && isFinite(x.start) && now >= x.start + len); });
+        var open = ahead.reduce(function (t, x) { return t + x.free; }, 0);
+        var worth = hours.length ? Math.round(sellableAhead(hours, now == null ? -1 : now, len)) : 0;
 
-        var html = '<div class="ha-today"><div><h2>' + esc(headline) + '</h2>' + (sub ? '<p>' + sub + '</p>' : '') + '</div>'
-            + (over ? closedGate() : '') + '</div>';
-        if (money.due > 0) {
-            html += '<a class="ha-due" href="' + esc(urlOf('sales')) + '"><i></i>' + rupees(money.due) + ' still to collect today' + mat('chevron') + '</a>';
+        var figure = total > 0 ? '<b class="ha-hero-fig" data-count="' + total + '">' + rupees(total) + '</b>'
+            : '<b class="ha-hero-fig is-words">' + (!(cap.total > 0) ? 'Closed today' : over ? 'No bookings today' : 'No bookings yet') + '</b>';
+        var note = total > 0 ? versusLastWeek(d, total, over) : '';
+        if (!note && !showTomorrow && open > 0 && worth > 0) note = rupees(worth) + ' of slots still open';
+
+        var key = [];
+        if (total > 0) {
+            key.push('<span><i class="k-paid"></i>' + rupees(money.collected || 0) + ' received</span>');
+            if (money.due > 0) key.push('<a href="' + esc(urlOf('sales')) + '"><i class="k-due"></i>' + rupees(money.due) + ' to collect</a>');
         }
+        if (open > 0 && !showTomorrow) key.push('<span><i class="k-open"></i>' + plural(open, 'slot') + ' open</span>');
 
-        var ins = home.insights;
-        var tomorrowOpen = ins && ins.tomorrow;
-        var tv = tomorrowOpen && tomorrowOpen.venues ? (tomorrowOpen.venues.filter(function (v) { return d.focus && v.id === d.focus.id; })[0] || (tomorrowOpen.venues.length === 1 ? tomorrowOpen.venues[0] : null)) : null;
-        var card = '';
-        if (!over && todayHours.length) {
-            card = (next ? nextBookingCard(next) : '') + dayGridCard('Today · ' + (day.day_label || ''), todayHours, minutesNow(), len);
-        } else if (next) {
-            card = nextBookingCard(next);
-        } else if (!over && left > 0 && d.focus) {
-            card = nextCard('Still open today', left === 1 ? '1 court-hour to sell' : left + ' court-hours to sell', 'Send your booking link to regulars.', 'Share booking link',
-                'Book a court with us on Haraan: ' + cfg.shareBase + '/' + d.focus.id);
-        } else if (over && tomorrowHours.length) {
-            card = dayGridCard('Tomorrow' + (tomorrowOpen && tomorrowOpen.label ? ' · ' + tomorrowOpen.label : ''), tomorrowHours, null, len);
-        } else if (tv) {
-            card = nextCard('Tomorrow' + (tomorrowOpen.label ? ' · ' + tomorrowOpen.label : ''),
-                tv.closed ? 'Closed tomorrow' : tv.open_hours <= 0 ? 'Fully booked' : hrs(tv.open_hours) + ' court-hour' + (tv.open_hours === 1 ? '' : 's') + ' open',
-                !tv.closed && tv.windows && tv.windows.length ? tv.windows.map(function (w) { return w.label; }).join(' · ') : null,
-                !tv.closed && tv.open_hours > 0 ? 'Share on WhatsApp' : null, tv.share_text, true);
+        var venue = d.venues && d.venues.length > 1 && !cfg.branch && d.focus ? ' at ' + d.focus.name : '';
+        return '<div class="ha-hero ha-board"><p class="ha-hero-day">' + (total > 0 ? 'Booked today, ' : 'Today, ') + WEEKDAY[new Date().getDay()] + '</p>' + figure
+            + '<p class="ha-hero-note">' + esc(note) + '</p>'
+            + (hours.length ? '<div class="ha-hc-top' + (showTomorrow || venue ? '' : ' is-blank') + '"><span class="ha-bd-key">' + (showTomorrow ? 'Tomorrow, ' + plural(open, 'slot') + ' open' : esc(venue.trim())) + '</span><span class="ha-bd-read" hidden></span></div>' + hourChart(hours, now, len, showTomorrow) : '')
+            + (key.length ? '<div class="ha-hero-key">' + key.join('') + '</div>' : '') + '</div>';
+    }
+
+    /**
+     * One bar per hour, stacked by court. Height is what the hour sells for; the fill says
+     * what became of it: white paid, yellow to collect, outline still open.
+     */
+    function hourChart(hours, now, len, tomorrow) {
+        // A long day drops the empty hours already gone, so what's left to sell gets the room.
+        if (now != null && hours.length > 17) {
+            var from = hours.findIndex(function (x) {
+                return !isFinite(x.start) || x.start + len > now - len || x.cells.some(function (c) { return c === 'booked' || c === 'held'; });
+            });
+            hours = hours.slice(Math.max(0, Math.min(from < 0 ? hours.length : from, hours.length - 12)));
         }
-        return html + (card ? '<div class="ha-nextwrap">' + card + '</div>' : '');
+        function past(x) { return now != null && isFinite(x.start) && now >= x.start + len; }
+        function price(x, i) { return Number(x.cellPrices[i] != null ? x.cellPrices[i] : x.price) || 1; }
+        var courts = hours.reduce(function (m, x) { return x.courts.length > m.length ? x.courts : m; }, []);
+        var top = hours.reduce(function (m, x) {
+            return Math.max(m, x.cells.reduce(function (t, c, i) { return t + (c === 'none' ? 0 : price(x, i)); }, 0));
+        }, 1);
+        var nowCol = -1;
+        hours.forEach(function (x, i) { if (nowCol < 0 && now != null && isFinite(x.start) && now >= x.start && now < x.start + len) nowCol = i; });
+
+        var cols = hours.map(function (x, c) {
+            var gone = past(x);
+            var part = { paid: 0, due: 0, held: 0, open: 0 };
+            x.cells.forEach(function (st, i) {
+                if (st === 'none' || (gone && st !== 'booked')) return;
+                var bk = x.bookings[i];
+                part[st === 'booked' ? (bk && bk.amount - bk.paid > 0 ? 'due' : 'paid') : st] += price(x, i);
+            });
+            var segs = ['open', 'held', 'due', 'paid'].map(function (k) {
+                return part[k] > 0 ? '<i class="is-' + k + '" style="height:' + (part[k] / top * 100).toFixed(1) + '%"></i>' : '';
+            }).join('');
+            var can = x.cells.some(function (st, i) { return (st === 'booked' && x.bookings[i]) || (st === 'open' && !gone); });
+            return '<button type="button" class="ha-hc-col' + (gone ? ' is-past' : '') + (c === nowCol ? ' is-now' : '') + '" data-col="' + c + '" data-hour="' + c + '"' + (can ? '' : ' disabled')
+                + ' aria-label="' + esc(readout(x, courts, gone)) + '">' + (c === nowCol ? '<em>Now</em>' : '') + (segs || '<i class="is-none"></i>') + '</button>';
+        }).join('');
+
+        // Clock hours under the bar where each begins.
+        var step = hours.length <= 8 ? 1 : hours.length <= 12 ? 2 : hours.length <= 17 ? 3 : 4;
+        var marks = hours.map(function (x, i) {
+            return isFinite(x.start) && x.start % 60 === 0 && (x.start / 60) % step === 0 ? '<span style="--c:' + i + '">' + esc(shortTime(x.time)) + '</span>' : '';
+        }).join('');
+
+        home.state.gridHours = hours;
+        home.state.gridCourts = courts;
+        home.state.gridLen = len;
+        home.state.gridLive = now != null;
+        home.state.gridDate = ymd(tomorrow ? new Date(Date.now() + 86400000) : new Date());
+
+        return '<div class="ha-hc" data-scrub style="--n:' + hours.length + '"><div class="ha-hc-cols">' + cols + '</div>'
+            + (nowCol >= 0 ? '<i class="ha-bd-line" style="--c:' + nowCol + '" hidden></i>' : '') + '</div>'
+            + '<div class="ha-bd-hours" style="--n:' + hours.length + '">' + marks + '</div>';
     }
 
-    function closedGate() {
-        // A gate pulled shut, padlock where the leaves meet (ClosedGate).
-        var bars = '';
-        for (var x = 12.8; x < 53.8; x += 4.8) if (Math.abs(x - 32) > 3.2) bars += '<line x1="' + x.toFixed(1) + '" y1="13.8" x2="' + x.toFixed(1) + '" y2="39.5"/>';
-        return '<svg class="ha-gate" viewBox="0 0 64 46" aria-hidden="true"><g stroke="#94A3B8" stroke-width="1.8" stroke-linecap="round" fill="none">'
-            + '<line x1="7.7" y1="5.5" x2="7.7" y2="42.3" stroke-width="2.5"/><line x1="56.3" y1="5.5" x2="56.3" y2="42.3" stroke-width="2.5"/>'
-            + '<line x1="7.7" y1="13.8" x2="56.3" y2="13.8"/><line x1="7.7" y1="39.5" x2="56.3" y2="39.5"/>'
-            + '<g stroke-width="1.4">' + bars + '</g><line x1="0" y1="42.3" x2="64" y2="42.3"/></g>'
-            + '<circle cx="7.7" cy="4.6" r="2.3" fill="#94A3B8"/><circle cx="56.3" cy="4.6" r="2.3" fill="#94A3B8"/>'
-            + '<path d="M29.3 25.5 A2.7 4.1 0 0 1 34.7 25.5" stroke="#2F6BFF" stroke-width="1.6" fill="none" stroke-linecap="round"/>'
-            + '<rect x="27.8" y="25.4" width="8.4" height="9.2" rx="2" fill="#2F6BFF"/></svg>';
+    /** A bar was tapped: straight to its one court, or a short list when several courts share the hour. */
+    function hourTap(c) {
+        var x = (home.state.gridHours || [])[c];
+        if (!x) return;
+        var gone = home.state.gridLive && isFinite(x.start) && minutesNow() >= x.start + (home.state.gridLen || 60);
+        var picks = [];
+        x.cells.forEach(function (st, i) { if ((st === 'booked' && x.bookings[i]) || (st === 'open' && !gone)) picks.push(i); });
+        if (!picks.length) return;
+        if (picks.length === 1) { cellTap(picks[0] + ':' + c); return; }
+        haptic('tick');
+        var sheet = h('<div id="ha-sheet" class="ha-bsheet"><div class="ha-scrim" data-x></div><div class="ha-bsheet-in" role="dialog" aria-label="' + esc(shortTime(x.time)) + '">'
+            + '<i class="ha-grab"></i><h3>' + esc(shortTime(x.time)) + '</h3><div class="ha-hs">' + picks.map(function (i) {
+                var bk = x.bookings[i];
+                var booked = x.cells[i] === 'booked';
+                var owed = booked ? Math.max(0, bk.amount - bk.paid) : 0;
+                return '<button type="button" data-pick="' + i + ':' + c + '"><span><b>' + esc(booked ? bk.customer : 'Open') + '</b><small>' + esc((home.state.gridCourts[i] || {}).name || 'Court ' + (i + 1)) + '</small></span>'
+                    + '<span class="ha-hs-r"><b>' + rupees(booked ? bk.amount : x.cellPrices[i] != null ? x.cellPrices[i] : x.price) + '</b><small class="' + (owed > 0 ? 'is-due' : '') + '">' + (booked ? (owed > 0 ? 'Not paid' : 'Paid') : 'Tap to book') + '</small></span></button>';
+            }).join('') + '</div></div></div>');
+        document.body.appendChild(sheet);
+        requestAnimationFrame(function () { sheet.classList.add('is-open'); });
+        sheet.addEventListener('click', function (e) {
+            var p = e.target.closest('[data-pick]');
+            if (p) { sheet.remove(); cellTap(p.getAttribute('data-pick')); return; }
+            if (e.target.closest('[data-x]')) closeSheet();
+        });
     }
 
-    function nextBookingCard(b) {
-        return '<a class="ha-next' + (b.running ? ' is-now' : '') + '" href="' + esc(urlOf('sales')) + '">'
-            + '<span class="ha-next-when"><small>' + (b.running ? 'Now' : 'Next') + '</small><b>' + esc(String(b.time || '').replace(':00', '')) + '</b></span>'
-            + '<span class="ha-next-who"><b>' + esc(b.customer || 'Guest') + '</b><small>' + esc([b.court || b.venue, b.walk_in ? 'Walk-in' : 'Online'].filter(Boolean).join(' · ')) + '</small></span>'
-            + '<span class="ha-next-amt"><b>' + rupees(b.amount) + '</b><small class="' + (b.paid ? 'is-paid' : 'is-due') + '">' + (b.paid ? 'Paid' : 'Unpaid') + '</small></span></a>';
+    /** "7 PM, 9 PM to 11 PM": today's open hours in words a player can read. */
+    function openTimes(hours, now, len) {
+        var runs = [];
+        hours.forEach(function (x) {
+            if (!isFinite(x.start) || now >= x.start || !x.free) return;
+            var last = runs[runs.length - 1];
+            if (last && last[1] === x.start) last[1] = x.start + len; else runs.push([x.start, x.start + len]);
+        });
+        return runs.map(function (r) { return r[1] - r[0] <= len ? clock(r[0]) : clock(r[0]) + ' to ' + clock(r[1]); }).join(', ');
     }
 
-    function nextCard(label, title, detail, action, shareText, whatsapp) {
-        return '<div class="ha-nextcard"><small>' + esc(label) + '</small><b>' + esc(title) + '</b>'
-            + (detail ? '<p>' + esc(detail) + '</p>' : '')
-            + (action ? '<button type="button" class="ha-cta" data-share="' + esc(shareText || '') + '"' + (whatsapp ? ' data-wa' : '') + '>' + esc(action) + '</button>' : '')
-            + '</div>';
+    function heroActions(d, todayHours, len) {
+        if (!d.focus || !courtsLane()) return '';
+        var times = openTimes(todayHours, minutesNow(), len);
+        var text = 'Book a court at ' + d.focus.name + ' on Haraan' + (times ? '. Open today: ' + times : '') + '\n' + cfg.shareBase + '/' + d.focus.id;
+        return '<div class="ha-acts">'
+            + (urlOf('sales') ? '<a class="ha-act is-main" href="' + esc(urlOf('sales')) + '" data-walkin><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Walk-in</a>' : '')
+            + '<button type="button" class="ha-act" data-share="' + esc(text) + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 7.500 12 3.500l4 4M5 12v6.500A1.500 1.500 0 0 0 6.500 20h11a1.500 1.500 0 0 0 1.500-1.500V12"/></svg>' + (times ? 'Share slots' : 'Share link') + '</button></div>';
     }
 
     function setupCard(d) {
@@ -1187,7 +1263,7 @@
         var body = !listed ? 'Haraan lists venues for their owners. Message us and we’ll put yours on the app.'
             : 'Publish your time slots and players can book your courts straight away.';
         var href = listed ? (u.venues || u.bookings) : u.support;
-        return '<div class="ha-setup"><small>GET SET UP · ' + done + ' OF 3</small><h2>' + esc(title) + '</h2><p>' + esc(body) + '</p>'
+        return '<div class="ha-setup"><small>Set up · ' + done + ' of 3 done</small><h2>' + esc(title) + '</h2><p>' + esc(body) + '</p>'
             + (href ? '<a class="ha-setup-cta" href="' + esc(href) + '">' + (listed ? 'Add time slots' : 'Message Haraan') + '</a>' : '') + '</div>';
     }
 
@@ -1200,48 +1276,6 @@
         }, 0);
     }
 
-    /** The courts as they are this minute, drawn with their real markings (NowCourts). */
-    function nowCourts(cells, kinds, live) {
-        var n = Math.max(1, cells.length);
-        var W = Math.min(132, 44 * Math.min(4, n)), H = 66, gap = 5;
-        var w = (W - gap * (n - 1)) / n;
-        var out = '';
-        cells.forEach(function (st, i) {
-            var kind = kinds[i] || kinds[0] || 'plain';
-            var state = st === 'none' ? 'closed' : live && st === 'booked' ? 'booked' : live && st === 'held' ? 'held' : 'open';
-            out += COURT.lane([i * (w + gap), 0, w, H], kind, state, { bob: true });
-        });
-        return '<svg class="ha-bd-courts" viewBox="0 0 ' + W + ' ' + H + '" style="width:' + W + 'px" aria-hidden="true">' + COURT.defs + out + '</svg>';
-    }
-
-    /** What the courts are doing now, in two lines: who's on, and until when (nowWords). */
-    function nowWords(current, courts, now, hours, len) {
-        var open = hours.filter(function (x) { return !(now != null && isFinite(x.start) && now >= x.start + len); }).reduce(function (t, x) { return t + x.free; }, 0);
-        var booked = hours.reduce(function (t, x) { return t + x.cells.filter(function (c) { return c === 'booked'; }).length; }, 0);
-        var tally = [open > 0 ? (open === 1 ? '1 court-hour open' : open + ' court-hours open') : null, booked > 0 ? booked + ' booked' : null].filter(Boolean).join(' · ') || null;
-        if (now == null) return [hours.length ? 'Opens ' + shortTime(hours[0].time) : 'Closed', tally];
-        if (!current) {
-            var nx = hours.filter(function (x) { return isFinite(x.start) && x.start > now; })[0];
-            return [nx ? 'Opens ' + shortTime(nx.time) : 'Closed now', tally];
-        }
-        var live = [];
-        current.cells.forEach(function (c, i) { if (c !== 'none') live.push(i); });
-        var n = live.length;
-        var playing = [];
-        current.cells.forEach(function (c, i) { if (c === 'booked') playing.push(i); });
-        var nextBooked = hours.filter(function (x) { return isFinite(x.start) && x.start > current.start && x.cells.indexOf('booked') >= 0; })[0];
-        var freeTill = nextBooked ? 'till ' + shortTime(nextBooked.time) : 'till close';
-        function name(i) { return (courts[i] || {}).name || 'Court ' + (i + 1); }
-        if (!playing.length) return [n > 2 ? 'All courts free' : n === 2 ? 'Both courts free' : courts.length > 1 ? name(live[0]) + ' free' : 'Court free', 'Free ' + freeTill];
-        if (playing.length === n) return [n === 1 ? name(0) + ' in play' : 'All courts in play', 'Ends ' + clock(current.start + len)];
-        if (playing.length === 1) {
-            var freeI = -1;
-            for (var i = 0; i < current.cells.length; i++) if (current.cells[i] === 'open') { freeI = i; break; }
-            return [name(playing[0]) + ' in play', freeI >= 0 ? name(freeI) + ' free ' + freeTill : null];
-        }
-        return [playing.length + ' of ' + n + ' courts in play', 'Ends ' + clock(current.start + len)];
-    }
-
     /** "7 PM   VADI · HR   padi · open ₹400": what's under the finger while it slides. */
     function readout(x, courts, past) {
         return [shortTime(x.time)].concat(x.cells.map(function (c, i) {
@@ -1252,83 +1286,6 @@
             if (c === 'held') return name + ' · being paid';
             return past ? name + ' · went unsold' : name + ' · open ' + rupees(price);
         }).filter(Boolean)).join('   ');
-    }
-
-    function partOf(start) {
-        if (start < 12 * 60) return start < 5 * 60 ? 'Night' : 'Morning';
-        if (start < 17 * 60) return 'Afternoon';
-        if (start < 21 * 60) return 'Evening';
-        return 'Night';
-    }
-
-    /**
-     * The venue's day as a register on the counter: courts down, hours across (DayGridCard).
-     * On top, the courts this minute; booked hours solid with initials; gone hours hatched
-     * out; a line through the exact minute; slide a finger along to read each hour.
-     */
-    function dayGridCard(label, hours, now, len) {
-        function past(x) { return now != null && isFinite(x.start) && now >= x.start + len; }
-        function isNow(x) { return now != null && isFinite(x.start) && now >= x.start && now < x.start + len; }
-        var courts = hours.reduce(function (m, x) { return x.courts.length > m.length ? x.courts : m; }, []);
-        var rows = courts.length || hours.reduce(function (m, x) { return Math.max(m, x.total); }, 0);
-        var current = hours.filter(isNow)[0];
-        var nowCol = -1;
-        hours.forEach(function (x, i) { if (nowCol < 0 && isNow(x)) nowCol = i; });
-        var cellsNow = current ? current.cells : Array.apply(null, Array(Math.max(1, rows))).map(function () { return 'open'; });
-        var words = nowWords(current, courts, now, hours, len);
-
-        var runs = [];
-        hours.forEach(function (x) {
-            var p = partOf(isFinite(x.start) ? x.start : 0);
-            if (runs.length && runs[runs.length - 1][0] === p) runs[runs.length - 1][1]++;
-            else runs.push([p, 1]);
-        });
-        var parts = '<div class="ha-bd-parts">' + runs.map(function (r) {
-            return '<span style="flex:' + r[1] + '"><em>' + (r[1] >= 3 ? r[0] : '') + '</em><i></i></span>';
-        }).join('') + '</div>';
-
-        var grid = '';
-        for (var r = 0; r < rows; r++) {
-            var cname = (courts[r] || {}).name || 'Court ' + (r + 1);
-            grid += '<div class="ha-bd-row"><span class="ha-bd-court">' + esc((courts[r] || {}).short || cname) + '</span><span class="ha-bd-cells">';
-            hours.forEach(function (x, c) {
-                var st = x.cells[r];
-                var bk = x.bookings[r];
-                var gone = past(x);
-                var cls = st === 'booked' ? 'is-booked' : st === 'held' ? 'is-held' : st === 'open' ? 'is-open' : 'is-none';
-                if (gone) cls += ' is-past';
-                var tappable = (st === 'booked' && bk) || (st === 'open' && !gone);
-                grid += '<button type="button" class="ha-bd-cell ' + cls + '" style="--o:' + (c + r) + '" data-col="' + c + '"'
-                    + (tappable ? '' : ' disabled') + ' data-cell="' + r + ':' + c + '" aria-label="' + esc(cname + ' at ' + x.time + ': '
-                    + (st === 'booked' ? 'booked by ' + (bk ? bk.customer : 'a customer') : st === 'held' ? 'someone is paying' : st === 'open' ? (gone ? 'played, not booked' : 'open, tap to book') : 'not sold')) + '">'
-                    + (st === 'booked' && bk ? esc(initials(bk.customer)) : '') + '</button>';
-            });
-            grid += '</span></div>';
-        }
-        var line = '';
-        if (nowCol >= 0) {
-            var frac = Math.max(0, Math.min(1, (now - hours[nowCol].start) / len));
-            line = '<i class="ha-bd-line" style="--n:' + hours.length + ';--at:' + (nowCol + frac).toFixed(3) + ';--c:' + nowCol + '"></i>';
-        }
-        // Clock hours on the edge where each begins: every third whole hour.
-        var marks = '<div class="ha-bd-hours" style="--n:' + hours.length + '">' + hours.map(function (x, i) {
-            var s0 = x.start;
-            if (!(isFinite(s0) && s0 % 60 === 0 && (s0 / 60) % 3 === 0)) return '';
-            return '<span style="--c:' + i + '">' + esc(shortTime(x.time)) + '</span>';
-        }).join('') + '</div>';
-
-        home.state.gridHours = hours;
-        home.state.gridCourts = courts;
-        home.state.gridLen = len;
-        home.state.gridLive = now != null;
-
-        return '<div class="ha-board" data-board>'
-            + '<div class="ha-bd-head"><span>' + esc(label) + '</span>' + (now != null ? '<span class="ha-bd-clock"><i></i><b data-clock>' + esc(clock(now)) + '</b></span>' : '') + '</div>'
-            + '<div class="ha-bd-now">' + nowCourts(cellsNow, courts.map(function (c) { return c.kind; }), !!current)
-            + '<div><b>' + esc(words[0]) + '</b>' + (words[1] ? '<small>' + esc(words[1]) + '</small>' : '') + '</div></div>'
-            + parts + '<div class="ha-bd-grid" data-scrub>' + grid + line + '</div>' + (hours.length ? marks : '')
-            + '<div class="ha-bd-foot"><div class="ha-bd-key"><i class="k-booked"></i>Booked<i class="k-open"></i>Open<span>Slide to read hours</span></div><div class="ha-bd-read" hidden></div></div>'
-            + '</div>';
     }
 
     /** Hour labels that would crowd the one before them are dropped, after layout (HourLabels). */
@@ -1359,7 +1316,7 @@
         function colAt(clientX) {
             var hours = home.state.gridHours || [];
             if (!hours.length) return null;
-            var cells = board.querySelector('.ha-bd-cells');
+            var cells = board.querySelector('.ha-hc-cols');
             var r = cells.getBoundingClientRect();
             var cw = (r.width - 3 * (hours.length - 1)) / hours.length;
             return Math.max(0, Math.min(hours.length - 1, Math.floor((clientX - r.left) / (cw + 3))));
@@ -1368,8 +1325,8 @@
             if (c === col) return;
             col = c;
             haptic('tick');
-            board.querySelectorAll('.ha-bd-cell.is-lift').forEach(function (b) { b.classList.remove('is-lift'); });
-            board.querySelectorAll('.ha-bd-cell[data-col="' + c + '"]').forEach(function (b) { b.classList.add('is-lift'); });
+            board.querySelectorAll('.ha-hc-col.is-lift').forEach(function (b) { b.classList.remove('is-lift'); });
+            board.querySelectorAll('.ha-hc-col[data-col="' + c + '"]').forEach(function (b) { b.classList.add('is-lift'); });
             var hrs = home.state.gridHours, x = hrs[c];
             var gone = home.state.gridLive && isFinite(x.start) && minutesNow() >= x.start + (home.state.gridLen || 60);
             read.textContent = readout(x, home.state.gridCourts || [], gone);
@@ -1377,7 +1334,7 @@
         }
         function end() {
             if (scrubbing) {
-                board.querySelectorAll('.ha-bd-cell.is-lift').forEach(function (b) { b.classList.remove('is-lift'); });
+                board.querySelectorAll('.ha-hc-col.is-lift').forEach(function (b) { b.classList.remove('is-lift'); });
                 read.hidden = true; key.hidden = false;
                 // The tap that ends a slide must not also open the cell under it.
                 board.addEventListener('click', function stop(e) { e.stopPropagation(); e.preventDefault(); }, { capture: true, once: true });
@@ -1414,10 +1371,7 @@
             var was = lineEl ? +lineEl.style.getPropertyValue('--c') : -1;
             // A new hour changes what's past and what's on court: draw Home again.
             if (col !== was) { renderHome(); return; }
-            var clockEl = card.querySelector('[data-clock]');
-            if (clockEl) clockEl.textContent = clock(now);
-            if (lineEl) lineEl.style.setProperty('--at', (col + Math.max(0, Math.min(1, (now - hours[col].start) / len))).toFixed(3));
-        }, 30000);
+                    }, 30000);
     }
 
     /* ---- Desk doors ---------------------------------------------------------- */
@@ -1427,10 +1381,10 @@
             + '<g transform="translate(8.2 8.2) scale(.567)"><path fill="#fff" d="' + MAT.phone + '"/></g></svg>';
     }
 
-    function doorsCard(d) {
+    function doorsCard(d, withWalkIn) {
         var doors = [];
         var cl = courtsLane();
-        if (d.focus && cl && urlOf('sales')) doors.push(['walkin', 'Walk-in', urlOf('sales')]);
+        if (withWalkIn && d.focus && cl && urlOf('sales')) doors.push(['walkin', 'Walk-in', urlOf('sales')]);
         if (can('reports') && u.reports) doors.push(['reports', 'Reports', u.reports]);
         if (d.focus && cl) doors.push(['wa', 'WhatsApp', null]);
         if (can('reports') && u.payouts) doors.push(['settlement', 'Settlement', u.payouts]);
@@ -1470,14 +1424,6 @@
         }).filter(Boolean).sort(function (a, b) { return b.at - a.at; });
     }
 
-    function wayGlyph(w) {
-        var c = WAYS[w][1];
-        if (w === 'cash') return '<svg viewBox="0 0 18 18"><rect x=".8" y="4" width="16.4" height="10" rx="2" fill="none" stroke="' + c + '" stroke-width="1.6"/><circle cx="9" cy="9" r="2.3" fill="none" stroke="' + c + '" stroke-width="1.6"/></svg>';
-        if (w === 'card') return '<svg viewBox="0 0 18 18"><rect x=".8" y="3.6" width="16.4" height="10.8" rx="2.5" fill="none" stroke="' + c + '" stroke-width="1.6"/><line x1="0" y1="6.8" x2="18" y2="6.8" stroke="' + c + '" stroke-width="2.2"/><line x1="2.7" y1="11.5" x2="7.6" y2="11.5" stroke="' + c + '" stroke-width="1.6" stroke-linecap="round"/></svg>';
-        if (w === 'upi') return '<svg viewBox="0 0 18 18"><path d="M3.2 2.7 9.9 9 3.2 15.3z" fill="' + c + '" fill-opacity=".55"/><path d="M8.1 2.7 14.8 9 8.1 15.3z" fill="' + c + '"/></svg>';
-        return '<svg viewBox="0 0 18 18"><g stroke="' + c + '" stroke-width="2.4" stroke-linecap="round"><line x1="4.5" y1="2.7" x2="4.5" y2="15.3"/><line x1="13.5" y1="2.7" x2="13.5" y2="15.3"/><line x1="4.5" y1="9.9" x2="13.5" y2="8.1"/></g></svg>';
-    }
-
     /**
      * The drawn object a payment row carries: how the money actually came in. A note for
      * cash, the UPI mark on a phone, a card, a Haraan ticket — or an empty coin when
@@ -1514,71 +1460,43 @@
             + '<path d="M20 15v5.4l3.4 2" fill="none" stroke="' + c + '" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     }
 
-    function clockLabel(mins) {
-        var hh = Math.floor(mins / 60) % 24;
-        return (hh % 12 || 12) + (hh < 12 ? 'a' : 'p');
+    /* ---- Later today ------------------------------------------------------- */
+
+    function timelineRow(b) {
+        return '<div class="ha-tl"><span class="ha-tl-time' + (b.running ? ' is-now' : '') + '">' + esc(shortTime(b.time) || '—') + '</span>'
+            + '<span class="ha-tl-main"><b>' + esc(b.customer || 'Guest') + '</b>'
+            + '<small>' + esc([b.running ? 'On court' : null, b.court || b.venue, b.walk_in ? 'Walk-in' : null].filter(Boolean).join(' · ')) + '</small></span>'
+            + '<span class="ha-tl-amt"><b>' + rupees(b.amount) + '</b>' + (b.paid ? '<small>Paid</small>' : '<small class="is-due">Unpaid</small>') + '</span></div>';
     }
 
-    /**
-     * Today as one drawn line: a coin lands where each payment came in, sized by what it
-     * was worth and coloured by how it was paid. The stretch already behind "now" is inked.
-     * Nothing here is decoration; empty, it is still the day passing.
-     */
-    function dayRibbon(todays, hours, fresh) {
-        var W = 300, H = 50, L = 10, R = 290, Y = 30;
-        var first = hours.length ? hours[0].start : null;
-        var last = hours.length ? hours[hours.length - 1].start : null;
-        var from = first != null && first >= 0 ? Math.floor(first / 60) * 60 : 6 * 60;
-        var to = last != null && last > from ? Math.min(24 * 60, Math.ceil((last + 60) / 60) * 60) : 23 * 60;
-        todays.forEach(function (e) {
-            var d = new Date(e.at), m = d.getHours() * 60 + d.getMinutes();
-            if (m < from) from = Math.floor(m / 60) * 60;
-            if (m > to) to = Math.min(24 * 60, Math.ceil(m / 60) * 60 + 60);
-        });
-        var span = Math.max(60, to - from);
-        function x(m) { return L + (Math.max(from, Math.min(to, m)) - from) / span * (R - L); }
-        var now = new Date(), nm = now.getHours() * 60 + now.getMinutes(), nx = x(nm);
-        var step = span > 12 * 60 ? 180 : span > 6 * 60 ? 120 : 60;
-        var labels = '';
+    /* ---- Insights ---------------------------------------------------------- */
 
-        var svg = '<svg class="ha-ribbon" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-hidden="true">'
-            + '<line x1="' + L + '" y1="' + Y + '" x2="' + R + '" y2="' + Y + '" stroke="#D5DCE7" stroke-width="1.6" stroke-dasharray="2 3.4" stroke-linecap="round"/>'
-            + (nm > from ? '<line class="ha-ribbon-ink" x1="' + L + '" y1="' + Y + '" x2="' + nx.toFixed(1) + '" y2="' + Y + '" stroke="#1D4ED8" stroke-width="2" stroke-linecap="round"/>' : '');
-        for (var m = Math.ceil(from / step) * step; m <= to; m += step) {
-            svg += '<line x1="' + x(m).toFixed(1) + '" y1="' + (Y + 4) + '" x2="' + x(m).toFixed(1) + '" y2="' + (Y + 7.5) + '" stroke="#B6C0D0" stroke-width="1.2"/>';
-            // Labels are HTML, not SVG text: the drawing stretches to the phone's width, type must not.
-            labels += '<span class="ha-ribbon-l" style="left:' + (x(m) / W * 100).toFixed(2) + '%">' + clockLabel(m) + '</span>';
-        }
-        if (nm > from && nm < to) {
-            svg += '<line x1="' + nx.toFixed(1) + '" y1="9" x2="' + nx.toFixed(1) + '" y2="' + (Y + 7.5) + '" stroke="#0B1220" stroke-width="1.2" stroke-dasharray="2 2"/>';
-            labels += '<span class="ha-ribbon-l is-now' + (nx > R - 14 ? ' is-end' : nx < L + 14 ? ' is-start' : '') + '" style="left:' + (nx / W * 100).toFixed(2) + '%">now</span>';
-        }
-        svg += '</svg>';
+    /* ---- Under the day: each section gives one answer, then the drawing that shows it ---- */
 
-        // Coins sit in an HTML layer over the line so a finger can hit them.
-        var top = todays.reduce(function (mx, e) { return Math.max(mx, e.paid); }, 0) || 1;
-        var placed = [];
-        var coins = todays.slice().sort(function (a, b) { return a.at - b.at; }).map(function (e) {
-            var d = new Date(e.at), px = (x(d.getHours() * 60 + d.getMinutes()) / W) * 100;
-            var r = 6 + Math.round(Math.sqrt(e.paid / top) * 5);
-            var lift = 0;
-            placed.forEach(function (p) { if (Math.abs(p.px - px) < 4.2 && p.lift === lift) lift += 1; });
-            placed.push({ px: px, lift: lift });
-            return '<button type="button" class="ha-coin' + (fresh[e.key] ? ' is-new' : '') + '" data-pay="' + e.key + '" style="left:' + px.toFixed(2) + '%;--r:' + r + 'px;--lift:' + lift + ';--c:' + WAYS[e.way][1] + '" aria-label="' + esc(rupees(e.paid) + ' from ' + e.name + ' at ' + e.when) + '"><i></i></button>';
-        }).join('');
-        return '<div class="ha-ribbon-wrap">' + svg + labels + coins + '</div>';
+    // Blue is money that came through Haraan, ink is money taken at the counter.
+    var WAY_TONE = { online: '#1550F0', upi: '#8FAEFB', card: '#5B677A', cash: '#0B1220' };
+
+    function section(cls, title, right, body) {
+        return '<section class="ha-card hs ' + cls + '"><div class="hs-head"><h3>' + esc(title) + '</h3>' + (right || '') + '</div>' + body + '</section>';
+    }
+
+    /** "₹850", "₹4.4k", "₹1.2L": short enough to sit on a bar. */
+    function rupeesShort(v) {
+        v = Math.round(Number(v) || 0);
+        function cut(n) { return String(Math.round(n * 10) / 10); }
+        return v >= 100000 ? '₹' + cut(v / 100000) + 'L' : v >= 10000 ? '₹' + Math.round(v / 1000) + 'k' : v >= 1000 ? '₹' + cut(v / 1000) + 'k' : '₹' + v;
     }
 
     function payKey(e) { return String(e.at) + ':' + e.paid + ':' + e.name.length; }
 
-    function paymentsCard(d, hours) {
+    function paymentsCard(d) {
         var entries = paymentEntries(d.recent);
         entries.forEach(function (e) { e.key = payKey(e); });
         var todays = entries.filter(function (e) { return e.today && e.paid > 0; });
         var received = todays.reduce(function (s, e) { return s + e.paid; }, 0);
         var byWay = {};
         todays.forEach(function (e) { if (e.way) byWay[e.way] = (byWay[e.way] || 0) + e.paid; });
-        var ways = Object.keys(WAYS).filter(function (w) { return byWay[w] > 0; });
+        var ways = ['online', 'upi', 'card', 'cash'].filter(function (w) { return byWay[w] > 0; });
         var toBank = d.payouts && d.payouts.balance ? (d.payouts.balance.in_flight || 0) + (d.payouts.balance.available || 0) : 0;
 
         // What's new since the last time this card was drawn: those land with a drop.
@@ -1589,330 +1507,146 @@
         todays.forEach(function (e) { home.paySeen[e.key] = true; });
         home.payFresh = Object.keys(fresh).length;
 
-        var latest = todays[0];
-        var sub = todays.length === 0 ? 'nothing in yet today'
-            : (todays.length === 1 ? '1 payment' : todays.length + ' payments') + ' · last at ' + latest.when;
+        var body = received > 0
+            ? '<b class="hs-fig-pay hs-fig" data-count="' + received + '">' + rupees(received) + '</b>'
+                + '<div class="hs-split">' + ways.map(function (w) { return '<i style="flex:' + byWay[w] + ';background:' + WAY_TONE[w] + '"></i>'; }).join('') + '</div>'
+                + '<div class="hs-ways">' + ways.map(function (w) {
+                    return '<span><small><i style="background:' + WAY_TONE[w] + '"></i>' + WAYS[w][0] + '</small><b>' + rupees(byWay[w]) + '</b></span>';
+                }).join('') + '</div>'
+            : '<b class="hs-say">Nothing received yet today</b>';
 
-        var html = '<div class="ha-card ha-pay"><div class="ha-pay-head"><span>Received today</span>'
-            + (urlOf('sales') ? '<a href="' + esc(urlOf('sales')) + '">View all' + mat('chevron') + '</a>' : '') + '</div>'
-            + '<div class="ha-pay-big"><b data-count="' + received + '">' + rupees(received) + '</b><span>' + esc(sub) + '</span></div>'
-            + dayRibbon(todays, hours || [], fresh);
-        if (ways.length) {
-            html += '<div class="ha-pay-ways">' + ways.map(function (w) {
-                return '<span>' + wayGlyph(w) + '<span><small>' + WAYS[w][0] + '</small><b>' + rupees(byWay[w]) + '</b></span></span>';
-            }).join('') + '</div>';
-        } else {
-            html += '<p class="ha-pay-hint">Each payment drops onto this line at the time it comes in.</p>';
-        }
-
-        var recent = entries.slice(0, 5);
-        if (recent.length) {
-            html += '<div class="ha-slip">' + recent.map(function (e, i) {
+        // Only money that has arrived: what's still owed has its own row above.
+        var rows = entries.filter(function (e) { return e.paid > 0; }).slice(0, 4);
+        if (rows.length) {
+            body += (received > 0 ? '' : '<p class="hs-note">Your last payments</p>') + '<div class="hs-rows">' + rows.map(function (e) {
                 var owed = Math.max(0, e.amount - e.paid);
-                var how = e.way ? (e.way === 'online' ? 'Paid on Haraan' : WAYS[e.way][0]) : 'Not paid yet';
-                var bits = [how, e.walkIn ? 'Walk-in' : null, e.when].filter(Boolean);
-                var part = e.paid > 0 && owed > 0 ? Math.round(e.paid / e.amount * 100) : null;
-                return '<div class="ha-slip-row' + (fresh[e.key] ? ' is-new' : '') + '" data-pay="' + e.key + '" style="--i:' + i + '">'
-                    + '<span class="ha-token is-' + (e.way || 'due') + '">' + payToken(e.way) + '</span>'
-                    + '<span class="ha-pay-who"><b>' + esc(e.name) + '</b><small>' + esc(bits.join(' · ')) + '</small></span>'
-                    + '<span class="ha-pay-amt">' + (e.paid > 0 ? '<b>+' + rupees(e.paid) + '</b>' : '<b class="is-due">' + rupees(e.amount) + '</b>')
-                    + (part != null ? '<span class="ha-part"><i style="width:' + part + '%"></i></span><small class="is-due">' + rupees(owed) + ' due</small>'
-                        : owed > 0 ? '<small class="is-due">due</small>' : '<small class="is-in">' + (e.today ? 'Received' : e.when) + '</small>') + '</span></div>';
+                return '<div class="hs-pay' + (fresh[e.key] ? ' is-new' : '') + '"><time' + (e.today ? ' class="is-today"' : '') + '>' + esc(e.when) + '</time><span><b>' + esc(e.name) + '</b><small>'
+                    + esc((e.way === 'online' ? 'Haraan' : e.way ? WAYS[e.way][0] : 'Paid') + (e.walkIn ? ', walk-in' : '')) + '</small></span>'
+                    + '<span class="hs-r"><b>' + rupees(e.paid) + '</b>' + (owed > 0 ? '<small class="is-due">' + rupees(owed) + ' left</small>' : '') + '</span></div>';
             }).join('') + '</div>';
         }
         if (toBank > 0 && can('reports') && u.payouts) {
-            html += '<a class="ha-pay-bank" href="' + esc(u.payouts) + '"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M1.8 8.4 11 2.2 20.2 8.4Z" fill="#1D4ED8" fill-opacity=".15" stroke="#1D4ED8" stroke-width="1.6" stroke-linejoin="round"/><g stroke="#1D4ED8" stroke-width="1.6" stroke-linecap="round"><line x1="5.5" y1="10.6" x2="5.5" y2="17.2"/><line x1="11" y1="10.6" x2="11" y2="17.2"/><line x1="16.5" y1="10.6" x2="16.5" y2="17.2"/><line x1="1.8" y1="19.8" x2="20.2" y2="19.8" stroke-width="1.9"/></g></svg>'
-                + '<span>' + rupees(toBank) + ' on its way to your bank</span>' + mat('chevron') + '</a>';
+            body += '<a class="hs-bank" href="' + esc(u.payouts) + '"><span>On its way to your bank</span><b>' + rupees(toBank) + '</b>' + mat('chevron') + '</a>';
         }
-        return html + '</div>';
+        return section('hs-paid', 'Received today', urlOf('sales') ? '<a href="' + esc(urlOf('sales')) + '">View all' + mat('chevron') + '</a>' : '', body);
     }
 
-    /** A coin and its slip row light up together, so either one finds the other. */
-    function lightPayment(host, key) {
-        host.querySelectorAll('.ha-pay [data-pay]').forEach(function (el) {
-            var on = el.getAttribute('data-pay') === key;
-            el.classList.remove('is-lit');
-            if (on) { void el.offsetWidth; el.classList.add('is-lit'); }
-        });
-        haptic('tick');
-        clearTimeout(home.litTimer);
-        home.litTimer = setTimeout(function () { host.querySelectorAll('.ha-pay .is-lit').forEach(function (el) { el.classList.remove('is-lit'); }); }, 1600);
-    }
-
-    /* ---- Later today ------------------------------------------------------- */
-
-    function timelineRow(b, first, last) {
-        return '<div class="ha-tl' + (first ? ' is-first' : '') + (last ? ' is-last' : '') + '">'
-            + '<span class="ha-tl-time' + (b.running ? ' is-now' : '') + '">' + esc(b.time || '—') + '</span>'
-            + '<span class="ha-tl-rail"><i class="' + (b.running ? 'is-live' : '') + '"></i></span>'
-            + '<span class="ha-tl-card"><span class="ha-tl-main"><b>' + esc(b.customer || 'Guest') + (b.running ? '<em>ON COURT</em>' : '') + '</b>'
-            + '<small>' + (b.court ? '<i>' + esc(b.court) + '</i>' : '') + esc([b.venue, b.walk_in ? 'Walk-in' : null].filter(Boolean).join(' · ')) + '</small></span>'
-            + '<span class="ha-tl-amt"><b>' + rupees(b.amount) + '</b>' + (b.paid ? '' : '<em>UNPAID</em>') + '</span></span></div>';
-    }
-
-    /* ---- Insights ---------------------------------------------------------- */
-
-    function seg(name, options, on) {
-        return '<span class="ha-seg" data-seg="' + name + '"><i class="ha-seg-thumb" aria-hidden="true"></i>' + options.map(function (o) {
-            return '<button type="button" data-v="' + o[0] + '" class="' + (String(o[0]) === String(on) ? 'is-on' : '') + '">' + esc(o[1]) + '</button>';
-        }).join('') + '</span>';
-    }
-
-    function insightsHtml(ins, settingUp) {
-        var s = home.state;
-        var out = '';
-        out += rise(haraanCard(ins.haraan || {}));
-        if (ins.milestones) out += rise(milestonesCard(ins.milestones));
-        if (ins.customers) {
-            out += rise(sectionHead('groups', 'Your customers'));
-            out += rise(customersCard(ins.customers, s.custMonthly !== false));
-        }
-        out += rise(sectionHead('bars', 'Day by day'));
-        out += rise(weekCard(ins));
-        out += rise(sectionHead('hub', 'Where bookings come from'));
+    function insightsHtml(ins) {
+        var out = rise(weekCard(ins));
+        if (ins.heatmap && ins.heatmap.hours && ins.heatmap.hours.length) out += rise(busyCard(ins.heatmap));
         out += rise(channelCard(ins));
-        if (ins.growth && ins.growth.points && ins.growth.points.length >= 2) {
-            out += rise(sectionHead('trend', 'Games played so far'));
-            out += rise(growthCard(ins.growth));
-        }
-        if (settingUp && ins.tomorrow && ins.tomorrow.venues && ins.tomorrow.venues.length) {
-            out += rise(sectionHead('today', 'Tomorrow · ' + ins.tomorrow.label));
-            out += rise(tomorrowCards(ins.tomorrow));
-        }
-        if (ins.heatmap && ins.heatmap.hours && ins.heatmap.hours.length) {
-            out += rise(sectionHead('grid', 'Busy hours'));
-            out += rise(busyCard(ins.heatmap));
-        }
+        if (ins.customers) out += rise(customersCard(ins.customers, home.state.custMonthly !== false));
+        if (ins.growth && ins.growth.points && ins.growth.points.length >= 2) out += rise(growthCard(ins.growth, ins.milestones));
         return out;
     }
 
-    function milestonesCard(m) {
-        var newest = (m.reached || []).reduce(function (x, r) { return Math.max(x, r.count); }, 0);
-        var key = 'ha-milestone:' + (cfg.branch || 'all');
-        var seen = parseInt(store(key) || '-1', 10);
-        var fresh = seen >= 0 && seen < newest;
-        store(key, String(newest));
-        var html = '<div class="ha-card ha-miles"><div class="ha-miles-head">' + mat('trophy') + '<b>' + (m.total === 1 ? '1 booking so far' : m.total + ' bookings so far') + '</b></div>';
-        if (m.next) {
-            html += '<div class="ha-miles-next"><span>' + (m.next.remaining === 1 ? '1 more booking to reach ' + m.next.count : m.next.remaining + ' more bookings to reach ' + m.next.count) + '</span><small>' + m.total + ' / ' + m.next.count + '</small></div>'
-                + '<div class="ha-track"><i style="--w:' + Math.max(0.03, Math.min(1, m.next.progress || 0)) + '"></i></div>';
-        }
-        var chips = (m.reached || []).slice().sort(function (a, b) { return b.count - a.count; }).slice(0, 3)
-            .map(function (r) { return [r.label, r.date, r.count === newest && fresh]; });
-        if (m.first_online) chips.push(['First online booking', m.first_online, false]);
-        if (chips.length) {
-            html += '<div class="ha-miles-list">' + chips.map(function (c) {
-                return '<div class="ha-reached' + (c[2] ? ' is-new' : '') + '">' + mat('check') + '<span>' + esc(c[0]) + '</span>' + (c[2] ? '<em>NEW</em>' : '') + '<small>' + esc(c[1]) + '</small></div>';
-            }).join('') + '</div>';
-        }
-        return html + '</div>';
-    }
+    /* ---- The week ----------------------------------------------------------- */
+
+    var LONG_DAY = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
 
     function weekCard(ins) {
         var s = home.state;
         var w = ins.week;
         var hoursMode = !!s.hoursMode;
         var days = w.days || [];
-        if (s.weekStart !== w.start) { s.weekStart = w.start; s.selDay = days.findIndex(function (x) { return x.today; }); }
-        var sel = s.selDay;
+        if (s.weekStart !== w.start) { s.weekStart = w.start; 
+            // Today, or in a week gone by the day that earned most.
+            s.selDay = days.findIndex(function (x) { return x.today; });
+            if (s.selDay < 0) s.selDay = days.reduce(function (m, x, i) { return (x.revenue || 0) > (days[m].revenue || 0) ? i : m; }, 0);
+        }
         var tot = w.totals || {};
-        var lastRev = w.last ? w.last.revenue : 0;
-        var delta = lastRev > 0 ? (tot.revenue - lastRev) / lastRev : null;
-        var pct = delta == null ? 0 : Math.round(Math.abs(delta) * 100);
-        var val = function (d) { return hoursMode ? d.booked_hours : d.revenue; };
-        var lst = function (d) { return hoursMode ? d.last_booked_hours : d.last_revenue; };
+        var val = function (d) { return (hoursMode ? d.booked_hours : d.revenue) || 0; };
+        var lst = function (d) { return (hoursMode ? d.last_booked_hours : d.last_revenue) || 0; };
+        var say = hoursMode ? hoursLabel : rupees;
         var top = days.reduce(function (m, d) { return Math.max(m, val(d), lst(d)); }, 0) || 1;
 
+        // Like against like: a week still running is measured to the same day last week.
+        var running = days.some(function (d) { return d.future; });
+        var done = days.filter(function (d) { return !d.future; });
+        var a = done.reduce(function (t, d) { return t + val(d); }, 0), b = done.reduce(function (t, d) { return t + lst(d); }, 0);
+        var diff = Math.round((a - b) * 10) / 10;
+        var vs = w.next ? 'the week before' : 'last week';
+        var ahead = Math.round(days.filter(function (d) { return d.future; }).reduce(function (t, d) { return t + val(d); }, 0) * 10) / 10;
+        var note = [];
+        if (a > 0 || b > 0) note.push('<span class="' + (diff > 0 ? 'is-good' : '') + '">' + (diff === 0 ? 'Level with ' + vs + (running ? ' so far' : '')
+            : say(Math.abs(diff)) + (diff > 0 ? ' more than ' : ' less than ') + vs + (running ? ' by this day' : '')) + '</span>');
+        if (ahead > 0) note.push(say(ahead) + ' of this is booked ahead');
+        note = note.join('<br>') || (w.next ? 'No bookings that week' : 'No bookings this week yet');
+
+        // Each day is a full column: last week pale behind, this week solid in front, so no day looks blank.
         var bars = days.map(function (d, i) {
-            var fill = d.today ? 'is-today' : i === sel ? 'is-sel' : d.future ? 'is-future' : '';
-            var ghost = lst(d) / top;
-            var now = val(d) / top;
-            return '<button type="button" class="ha-wk-day' + (i === sel || d.today ? ' is-strong' : '') + '" data-day="' + i + '">'
-                + '<span class="ha-wk-col">' + (ghost > 0 ? '<i class="ha-wk-ghost" style="height:' + (Math.max(0.02, Math.min(1, ghost)) * 100) + '%"></i>' : '')
-                + '<i class="ha-wk-bar ' + fill + '" style="height:' + (val(d) > 0 ? Math.max(0.03, Math.min(1, now)) * 100 : 1.5) + '%"></i></span>'
-                + '<b>' + esc(String(d.label || '').charAt(0)) + '</b><small>' + d.day + '</small></button>';
+            var v = val(d), l = lst(d);
+            return '<button type="button" class="hs-day' + (d.today ? ' is-today' : '') + (i === s.selDay ? ' is-sel' : '') + '" data-day="' + i + '" aria-pressed="' + (i === s.selDay) + '" aria-label="' + esc(d.label + ' ' + d.day + ': ' + say(v) + ', ' + vs + ' ' + say(l)) + '">'
+                + '<span class="hs-day-col"><span>' + (l > 0 ? '<u style="height:' + Math.max(3, l / top * 100).toFixed(1) + '%"></u>' : '')
+                + (v > 0 ? '<i style="height:' + Math.max(3, v / top * 100).toFixed(1) + '%"><em>' + (hoursMode ? hrs(v) : rupeesShort(v)) + '</em></i>' : '') + '</span></span>'
+                + '<b>' + esc(d.label) + '</b><small>' + d.day + '</small></button>';
         }).join('');
-        var dsel = days[sel];
-        var line = dsel ? dsel.label + ' ' + dsel.day + ' · ' + (hoursMode ? hrs(dsel.booked_hours) + ' of ' + hrs(dsel.total_hours) + ' hrs' : rupees(dsel.revenue) + ' · ' + hrs(dsel.booked_hours) + ' of ' + hrs(dsel.total_hours) + ' hrs')
-            + ' · last week ' + (hoursMode ? hoursLabel(dsel.last_booked_hours) : rupees(dsel.last_revenue)) : 'Tap a day to see its numbers';
+        var p = days[s.selDay];
+        var line = !p ? '' : '<div class="hs-pick"><span><b>' + esc(LONG_DAY[p.label] || p.label) + (p.today ? ', today' : '') + '</b><small>' + hoursLabel(p.booked_hours || 0) + ' booked' + (p.future ? ' so far' : '') + '</small></span>'
+            + '<span><b>' + rupees(p.revenue || 0) + '</b><small>' + rupees(p.last_revenue || 0) + ' ' + vs + '</small></span></div>';
 
-        return '<div class="ha-card ha-week' + (s.weekLoading ? ' is-loading' : '') + '"><div class="ha-row"><span class="ha-grow"><small class="ha-label">' + esc(w.label) + '</small>'
-            + '<b class="ha-mid" data-count="' + (hoursMode ? '' : tot.revenue) + '">' + (hoursMode ? hoursLabel(tot.booked_hours) : rupees(tot.revenue)) + '</b></span>'
-            + '<button type="button" class="ha-arrow" data-week="' + esc(w.prev || '') + '" aria-label="Previous week"' + (w.prev ? '' : ' disabled') + '>' + mat('chevronLeft') + '</button>'
-            + '<button type="button" class="ha-arrow" data-week="' + esc(w.next || '') + '" aria-label="Next week"' + (w.next ? '' : ' disabled') + '>' + mat('chevron') + '</button></div>'
-            + '<div class="ha-row ha-wk-sub"><span class="ha-grow ha-muted">' + (tot.total_hours > 0 ? hrs(tot.booked_hours) + ' of ' + hrs(tot.total_hours) + ' court-hours booked' : 'No bookable hours this week') + '</span>'
-            + (delta != null && !hoursMode ? '<b class="' + (pct === 0 ? '' : delta > 0 ? 'is-up' : 'is-down') + '">' + (pct === 0 ? 'Same as last week' : (delta > 0 ? '▲ ' : '▼ ') + pct + '% vs last week') + '</b>' : '') + '</div>'
-            + '<div class="ha-wk-bars">' + bars + '</div>'
-            + '<div class="ha-row ha-wk-foot"><span class="ha-grow">' + esc(line) + '</span>' + seg('mode', [['money', '₹'], ['hours', 'Hrs']], hoursMode ? 'hours' : 'money') + '</div></div>';
+        return section('ha-week' + (s.weekLoading ? ' is-loading' : ''), w.label || 'This week',
+            '<span class="hs-arrows"><button type="button" data-week="' + esc(w.prev || '') + '" aria-label="Previous week"' + (w.prev ? '' : ' disabled') + '>' + mat('chevronLeft') + '</button>'
+            + '<button type="button" data-week="' + esc(w.next || '') + '" aria-label="Next week"' + (w.next ? '' : ' disabled') + '>' + mat('chevron') + '</button></span>',
+            '<div class="hs-lead"><b class="hs-fig-week hs-fig"' + (hoursMode ? '' : ' data-count="' + tot.revenue + '"') + '>' + (hoursMode ? hoursLabel(tot.booked_hours) : rupees(tot.revenue)) + '</b>'
+            + seg('mode', [['money', '₹'], ['hours', 'Hours']], hoursMode ? 'hours' : 'money') + '</div>'
+            + '<p class="hs-note">' + note + '</p>'
+            + '<div class="hs-days' + (days.some(function (d) { return val(d) > 0 || lst(d) > 0; }) ? '' : ' is-empty') + '">' + bars + '</div>'
+            + '<p class="hs-key"><i></i>' + (w.next ? 'That week' : 'This week') + '<u></u>' + (w.next ? 'Week before' : 'Last week') + '</p>' + line);
     }
 
-    /* ---- Through Haraan ----------------------------------------------------- */
+    /* ---- Busy hours --------------------------------------------------------- */
 
-    /** A drawn ring of how much of the venue's business came through Haraan. */
-    function shareRing(share) {
-        var pct = Math.max(0, Math.min(100, Math.round(share * 100)));
-        return '<span class="ha-ring" style="--p:' + pct + '"><svg viewBox="0 0 80 80" aria-hidden="true">'
-            + '<circle cx="40" cy="40" r="32" fill="none" stroke="#E3ECFF" stroke-width="8"/>'
-            + '<circle class="ha-ring-arc" cx="40" cy="40" r="32" fill="none" stroke="#1D4ED8" stroke-width="8" stroke-linecap="round" pathLength="100" stroke-dasharray="100" transform="rotate(-90 40 40)"/>'
-            + '<circle cx="40" cy="40" r="23" fill="#fff"/></svg>'
-            + '<b>' + pct + '<small>%</small></b></span>';
-    }
+    /** One day at a time, one bar an hour, all against the week's fullest hour. */
+    function busyCard(heat) {
+        var s = home.state;
+        var rows = heat.rows || [];
+        var today = (new Date().getDay() + 6) % 7;
+        var day = s.busyDay == null ? today : s.busyDay;
+        var row = rows[day] || { label: '', fill: [] };
+        var name = function (i) { return LONG_DAY[rows[i].label] || rows[i].label; };
+        var pct = function (f) { return Math.round(f * 100) + '%'; };
+        var first = -1, last = -1, week = null;
+        rows.forEach(function (r, ri) {
+            (r.fill || []).forEach(function (f, h) {
+                if (f == null) return;
+                if (first < 0 || h < first) first = h;
+                if (h > last) last = h;
+                if (!week || f > week.f) week = { day: ri, h: h, f: f };
+            });
+        });
+        if (first < 0) return '';
+        var peak = -1;
+        row.fill.forEach(function (f, h) { if (f > 0 && (peak < 0 || f > row.fill[peak])) peak = h; });
+        var pick = s.heatPick != null && row.fill[s.heatPick] != null ? s.heatPick : peak;
+        var over = 'over the last ' + heat.weeks + ' weeks';
+        var say = s.heatPick != null && pick >= 0 ? name(day) + ' ' + heat.hours[pick] + ' is ' + pct(row.fill[pick]) + ' full'
+            : peak >= 0 ? name(day) + 's are busiest at ' + heat.hours[peak] : name(day) + 's are still open';
+        var note = s.heatPick != null && pick >= 0 ? 'Usually, ' + over : peak >= 0 ? pct(row.fill[peak]) + ' full then, ' + over : 'No bookings on ' + name(day) + 's ' + over;
 
-    /** Small drawn mark: a map pin with a player in it — someone found the venue. */
-    function foundMark() {
-        return '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 18.6s5.8-5 5.8-9.6A5.8 5.8 0 0 0 4.2 9c0 4.6 5.8 9.6 5.8 9.6z" fill="#E3ECFF" stroke="#1D4ED8" stroke-width="1.5" stroke-linejoin="round"/>'
-            + '<circle cx="10" cy="7.4" r="1.7" fill="#1D4ED8"/><path d="M7.2 12.2c.4-1.6 1.5-2.4 2.8-2.4s2.4.8 2.8 2.4" fill="none" stroke="#1D4ED8" stroke-width="1.5" stroke-linecap="round"/></svg>';
-    }
+        var html = '<b class="hs-say">' + esc(say) + '</b><p class="hs-note">' + esc(note) + '</p>'
+            + '<div class="hs-weekdays">' + rows.map(function (r, i) {
+                return '<button type="button" data-busy="' + i + '" class="' + (i === day ? 'is-on' : '') + (i === today ? ' is-today' : '') + '" aria-pressed="' + (i === day) + '" aria-label="' + esc(name(i)) + '">' + esc(String(r.label).slice(0, 3)) + '</button>';
+            }).join('') + '</div><div class="hs-hours">';
+        var every = last - first > 11 ? 4 : 3;
+        for (var h = first; h <= last; h++) {
+            var f = row.fill[h];
+            var mark = (h - first) % every === 0 && last - h >= 1 ? '<small' + (last - h === 1 ? ' class="is-end"' : '') + '>' + esc(heat.hours[h]) + '</small>' : '';
+            html += f == null ? '<span>' + mark + '</span>'
+                : '<button type="button" data-heat="' + h + '" class="' + (h === pick ? 'is-pick' : '') + '" aria-label="' + esc(name(day) + ' ' + heat.hours[h] + ', ' + pct(f) + ' full') + '"><u><i style="height:' + (week.f > 0 ? Math.max(3, f / week.f * 100) : 3).toFixed(1) + '%"></i></u>' + mark + '</button>';
+        }
+        html += '</div>';
 
-    function haraanCard(hb) {
-        var all = hb.all_time || { count: 0, amount: 0 };
-        var html = '<div class="ha-card ha-haraan">';
-        if (!all.count) {
-            return html + '<small class="ha-eyebrow">Through Haraan</small><h3>Your first online booking is next</h3><p class="ha-muted">Players near you can find and book your courts on Haraan. Share your venue link to bring them in.</p></div>';
-        }
-        html += '<div class="ha-hb-top"><span class="ha-grow"><small class="ha-eyebrow">Through Haraan</small>'
-            + '<b class="ha-big" data-count="' + all.amount + '">' + rupees(all.amount) + '</b>'
-            + '<p class="ha-muted">from ' + all.count + ' online ' + (all.count === 1 ? 'booking' : 'bookings') + ' so far</p></span>'
-            + (hb.share > 0 ? '<span class="ha-ring-wrap">' + shareRing(hb.share) + '<small>of all bookings</small></span>' : '') + '</div>';
-
-        var tm = hb.this_month || { count: 0, amount: 0 }, lm = hb.last_month || { count: 0 };
-        var now = new Date();
-        var thisName = MONTHS[now.getMonth()], lastName = MONTHS[(now.getMonth() + 11) % 12];
-        var foot = '';
-        if (tm.count > 0 || lm.count > 0) {
-            var top = Math.max(tm.count, lm.count, 1);
-            var bar = function (name, n, cls, note) {
-                return '<span class="ha-mbar ' + cls + '"><small>' + name + '</small><span class="ha-mbar-track"><i style="--w:' + (n > 0 ? Math.max(0.04, n / top) : 0) + '"></i></span><b>' + n + (note ? '<em>' + note + '</em>' : '') + '</b></span>';
-            };
-            var ahead = lm.count > 0 && tm.count > lm.count;
-            foot += '<div class="ha-mbars"><small class="ha-label">Online bookings</small>'
-                + bar(lastName, lm.count, 'is-last', '')
-                + bar(thisName, tm.count, 'is-this', tm.count > 0 ? rupees(tm.amount) : 'so far')
-                + (ahead ? '<p class="ha-mbar-up">▲ Already past ' + lastName + '</p>' : '') + '</div>';
-        }
-        if (hb.players > 0) {
-            foot += '<p class="ha-found">' + foundMark() + '<span><b>' + (hb.players === 1 ? '1 player' : hb.players + ' players') + '</b> found you on Haraan</span></p>';
-        }
-        return html + (foot ? '<div class="ha-hb-foot">' + foot + '</div>' : '') + '</div>';
-    }
-
-    /* ---- Your customers ----------------------------------------------------- */
-
-    /** One drawn customer: head and shoulders. Returning ones carry a small loop. */
-    function personGlyph(kind, i) {
-        var fill = kind === 'back' ? '#0F766E' : kind === 'new' ? '#1E50E6' : 'none';
-        var stroke = kind === 'none' ? ' stroke="#C3CCDA" stroke-width="1.3" stroke-dasharray="2.4 2"' : '';
-        var g = '<span class="ha-person is-' + kind + '" style="--i:' + i + '"><svg viewBox="0 0 24 26" aria-hidden="true">'
-            + '<circle cx="11" cy="8" r="4.6" fill="' + fill + '"' + stroke + '/>'
-            + '<path d="M2.6 25c0-5.6 3.8-9 8.4-9s8.4 3.4 8.4 9z" fill="' + fill + '"' + stroke + '/>';
-        if (kind === 'back') {
-            g += '<circle cx="19" cy="6" r="4.6" fill="#fff"/><path d="M21.2 5.1a2.5 2.5 0 1 0-.2 2.6" fill="none" stroke="#0F766E" stroke-width="1.4" stroke-linecap="round"/>'
-                + '<path d="M21.6 3.3v2.1h-2.1" fill="none" stroke="#0F766E" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>';
-        }
-        return g + '</svg></span>';
-    }
-
-    function crowd(fresh, back) {
-        var total = fresh + back, MAX = 12;
-        if (total === 0) {
-            var ghosts = '';
-            for (var g = 0; g < 6; g++) ghosts += personGlyph('none', g);
-            return '<div class="ha-crowd is-empty">' + ghosts + '</div>';
-        }
-        var shown = Math.min(total, total > MAX ? MAX - 1 : MAX);
-        var showBack = Math.min(back, Math.round(shown * back / total));
-        if (back > 0 && showBack === 0) showBack = 1;
-        var showNew = Math.min(fresh, shown - showBack);
-        if (fresh > 0 && showNew === 0) { showNew = 1; showBack = shown - 1; }
-        var out = '', i = 0;
-        for (var b = 0; b < showBack; b++) out += personGlyph('back', i++);
-        for (var n = 0; n < showNew; n++) out += personGlyph('new', i++);
-        if (total > shown) out += '<span class="ha-person-more" style="--i:' + i + '">+' + (total - shown) + '</span>';
-        return '<div class="ha-crowd">' + out + '</div>';
-    }
-
-    function customersCard(c, monthly) {
-        var p = monthly ? c.month : c.week;
-        var fresh = p.new || 0, back = p.returning || 0;
-        var total = fresh + back;
-        var lastLbl = monthly ? 'last month' : 'last week';
-        function compare(now, before) {
-            if (before === 0 && now === 0) return 'none ' + lastLbl + ' either';
-            if (now > before) return '▲ up from ' + before + ' ' + lastLbl;
-            if (now < before) return before + ' ' + lastLbl;
-            return 'same as ' + lastLbl;
-        }
-        var last = p.last || { new: 0, returning: 0 };
-        var href = u.customers || '#';
-        function half(count, label, tone, note) {
-            return '<a class="ha-half is-' + tone + '" href="' + esc(href) + '"><span class="ha-half-h">' + label + mat('chevron') + '</span>'
-                + '<b>' + count + '</b><small class="' + (note.indexOf('▲') === 0 ? 'is-up' : '') + '">' + esc(note) + '</small></a>';
-        }
-        var period = String(p.label || '').toLowerCase();
-        var html = '<div class="ha-card ha-cust"><div class="ha-row"><b class="ha-ctitle">'
-            + (total === 0 ? 'Nobody ' + period + ' yet' : total + ' ' + (total === 1 ? 'customer' : 'customers') + ' ' + period)
-            + '</b>' + seg('cust', [['week', 'Week'], ['month', 'Month']], monthly ? 'month' : 'week') + '</div>'
-            + crowd(fresh, back)
-            + (total > 0 ? '<p class="ha-crowd-key"><span class="is-back">' + back + ' came back</span><span class="is-new">' + fresh + ' first time</span></p>' : '<p class="ha-crowd-key">Each customer shows up here as they book.</p>')
-            + '<div class="ha-halves">' + half(fresh, 'New', 'new', compare(fresh, last.new || 0)) + half(back, 'Returning', 'back', compare(back, last.returning || 0)) + '</div>';
-        if (c.came_back > 0) {
-            html += '<p class="ha-loyal"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.6 7.4A6 6 0 1 0 16 12" fill="none" stroke="#0F766E" stroke-width="1.7" stroke-linecap="round"/><path d="M16.4 3.8v3.9h-3.9" fill="none" stroke="#0F766E" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-                + '<span><b>' + c.came_back + ' of ' + c.total + '</b> ' + (c.total === 1 ? 'customer has' : 'customers have') + ' come back more than once</span></p>';
-        }
-        return html + '</div>';
+        var facts = [];
+        if (week.f > 0) facts.push('<div class="hs-row"><span><b>' + esc(name(week.day) + ' ' + heat.hours[week.h]) + '</b><small>Busiest hour of the week</small></span><span><b>' + pct(week.f) + ' full</b></span></div>');
+        if (heat.ready) (heat.quiet || []).forEach(function (q) {
+            facts.push('<div class="hs-row"><span><b>' + esc(q.days + ', ' + q.hours) + '</b><small>Mostly empty, ' + q.fill + '% full</small></span>'
+                + (can('pricing') && u.pricing ? '<a href="' + esc(u.pricing) + '">Lower price' + mat('chevron') + '</a>' : '') + '</div>');
+        });
+        return section('ha-heat', 'Busy hours', '', html + (facts.length ? '<div class="hs-list">' + facts.join('') + '</div>' : ''));
     }
 
     /* ---- Where bookings come from ------------------------------------------- */
-
-    /** Drawn source marks: someone walking in, the app on a phone, a WhatsApp chat. */
-    function sourceMark(k) {
-        var o = '<svg viewBox="0 0 24 24" aria-hidden="true">';
-        if (k === 'walk') {
-            return o + '<circle cx="13" cy="4.6" r="2.2" fill="currentColor"/>'
-                + '<path d="M11.4 8.6 9 14.2l3.4 2.4-1 5.4M11.4 8.6l2.9.4 1.6 3.4 2.6 1M9 14.2l-2.6 6.6M11.4 8.6 8.6 9.8 7 12.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-        }
-        if (k === 'app') {
-            return o + '<rect x="6.5" y="2.5" width="11" height="19" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.7"/>'
-                + '<path d="M9.8 8.4v6.2M14.2 8.4v6.2M9.8 11.5h4.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M10.8 18.6h2.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity=".55"/></svg>';
-        }
-        return o + '<path d="M12 3.2a8.6 8.6 0 0 1 0 17.2c-1.5 0-2.9-.4-4.2-1.1L3.6 20.6l1.3-4A8.6 8.6 0 0 1 12 3.2z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>'
-            + '<path d="M9.2 8.8c.3-.5.8-.5 1-.1l.7 1.5c.1.3 0 .6-.2.8l-.5.5c.5 1.1 1.4 2 2.5 2.5l.5-.5c.2-.2.5-.3.8-.2l1.5.7c.4.2.4.7-.1 1-1 .8-2.4.7-3.8-.2a8.3 8.3 0 0 1-2.6-2.6c-.9-1.4-1-2.8.2-3.4z" fill="currentColor"/></svg>';
-    }
-
-    /**
-     * Where the money came from, drawn as a flow: each source sends a stream into the
-     * venue, as thick as what it brought. Empty, the streams are dashed outlines — the
-     * shape of the chart is still there, waiting for its first booking.
-     */
-    function flowChart(parts, total) {
-        var W = 320, H = 132, SLOTS = [22, 66, 110], NX = 52, VX = 304, MAXH = 40;
-        var top = parts.reduce(function (m, p) { return Math.max(m, p.amount); }, 0);
-        var hs = parts.map(function (p) { return total > 0 && p.amount > 0 ? Math.max(4, p.amount / top * MAXH) : 0; });
-        var sum = hs.reduce(function (a, b) { return a + b; }, 0) + (total > 0 ? (hs.filter(Boolean).length - 1) * 2 : 0);
-        var vy = (H - Math.max(sum, 36)) / 2, vh = Math.max(sum, 36);
-        var svg = '<svg class="ha-flow-svg" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-hidden="true"><defs>';
-        parts.forEach(function (p, i) {
-            svg += '<linearGradient id="haflow' + i + '" x1="0" x2="1"><stop offset="0" stop-color="' + p.color + '" stop-opacity=".32"/><stop offset="1" stop-color="' + p.color + '" stop-opacity=".12"/></linearGradient>';
-        });
-        svg += '</defs>';
-        var cursor = vy + (vh - sum) / 2;
-        parts.forEach(function (p, i) {
-            var cy = SLOTS[i], h = hs[i];
-            if (!h) {
-                svg += '<path d="M' + NX + ' ' + cy + ' C' + ((NX + VX) / 2) + ' ' + cy + ' ' + ((NX + VX) / 2) + ' ' + (H / 2) + ' ' + VX + ' ' + (H / 2) + '" fill="none" stroke="#D5DCE7" stroke-width="1.4" stroke-dasharray="3 4"/>';
-                return;
-            }
-            var y0 = cy - h / 2, y1 = cy + h / 2, r0 = cursor, r1 = cursor + h, mx = (NX + VX) / 2;
-            cursor = r1 + 2;
-            svg += '<path class="ha-flow-band" style="--i:' + i + '" d="M' + NX + ' ' + y0 + ' C' + mx + ' ' + y0 + ' ' + mx + ' ' + r0 + ' ' + VX + ' ' + r0 + ' L' + VX + ' ' + r1 + ' C' + mx + ' ' + r1 + ' ' + mx + ' ' + y1 + ' ' + NX + ' ' + y1 + 'Z" fill="url(#haflow' + i + ')"/>'
-                + '<rect x="' + (NX - 4) + '" y="' + y0 + '" width="4" height="' + h + '" rx="2" fill="' + p.color + '"/>';
-        });
-        svg += '<rect x="' + VX + '" y="' + vy + '" width="9" height="' + vh + '" rx="4.5" fill="' + (total > 0 ? '#0B1C46' : '#D5DCE7') + '"/></svg>';
-        var marks = parts.map(function (p, i) {
-            return '<span class="ha-flow-src' + (p.amount > 0 ? '' : ' is-off') + '" style="top:' + (SLOTS[i] / H * 100).toFixed(2) + '%;--c:' + p.color + '">' + sourceMark(p.mark) + '</span>';
-        }).join('');
-        return '<div class="ha-flow">' + svg + marks + '<span class="ha-flow-dest"><small>Your venue</small><b>' + (total > 0 ? rupees(total) : '₹0') + '</b></span></div>';
-    }
 
     function channelCard(ins) {
         var s = home.state;
@@ -1920,35 +1654,101 @@
         var todayMode = current && !!s.chToday;
         var ch = ins.channels || {};
         var split = (todayMode ? ch.today : ch.week) || {};
-        var parts = [
-            { name: 'Walk-in', d: split.walk_in || {}, color: '#0B1C46', mark: 'walk' },
-            { name: 'App', d: split.app || {}, color: '#2F6BFF', mark: 'app' },
-            { name: 'WhatsApp', d: split.whatsapp || {}, color: '#1FAF5B', mark: 'wa' },
-        ];
-        parts.forEach(function (p) { p.amount = p.d.amount || 0; });
+        var parts = [['Walk-in', split.walk_in, 'is-desk'], ['Haraan app', split.app, 'is-app'], ['WhatsApp', split.whatsapp, 'is-app']].map(function (p) {
+            return { name: p[0], amount: (p[1] || {}).amount || 0, count: (p[1] || {}).count || 0, tone: p[2] };
+        }).filter(function (p) { return p.count > 0 || p.amount > 0; }).sort(function (a, b) { return b.amount - a.amount; });
         var total = parts.reduce(function (t, p) { return t + p.amount; }, 0);
-        var count = parts.reduce(function (t, p) { return t + (p.d.count || 0); }, 0);
-        var html = '<div class="ha-card ha-ch"><div class="ha-row"><b class="ha-ctitle">' + (total > 0 ? plural(count, 'booking') + ' · ' + rupees(total) : (todayMode ? 'No bookings today yet' : 'No bookings this week yet')) + '</b>'
-            + (current ? seg('ch', [['today', 'Today'], ['week', 'Week']], todayMode ? 'today' : 'week') : '') + '</div>'
-            + flowChart(parts, total)
-            + parts.map(function (p) {
-                var pc = total > 0 ? Math.round(p.amount / total * 100) : 0;
-                return '<div class="ha-ch-row' + (p.d.count ? '' : ' is-off') + '"><i style="background:' + p.color + '"></i><span>' + p.name + '</span><small>' + (p.d.count ? hoursLabel(p.d.hours) : '—') + '</small>'
-                    + '<em>' + (p.d.count ? pc + '%' : '') + '</em><b>' + (p.d.count ? rupees(p.amount) : '') + '</b></div>';
-            }).join('');
-        function share(x) { var t = (x.walk_in || {}).amount + (x.app || {}).amount + (x.whatsapp || {}).amount; return t > 0 ? ((x.app || {}).amount + (x.whatsapp || {}).amount) / t : null; }
-        var nowShare = share({ walk_in: split.walk_in || { amount: 0 }, app: split.app || { amount: 0 }, whatsapp: split.whatsapp || { amount: 0 } });
-        if (nowShare != null) {
-            var pct = Math.round(nowShare * 100);
-            var period = todayMode ? 'today’s' : 'this week’s';
-            var lw = !todayMode && ch.last_week ? share({ walk_in: ch.last_week.walk_in || { amount: 0 }, app: ch.last_week.app || { amount: 0 }, whatsapp: ch.last_week.whatsapp || { amount: 0 } }) : null;
-            var prev = lw == null ? null : Math.round(lw * 100);
-            var dir = prev == null || prev === pct ? '' : pct > prev ? 'ha-dir-up' : 'ha-dir-down';
-            html += '<p class="ha-ch-line ' + dir + '"><span>Haraan brought <b>' + pct + '%</b> of ' + period + ' money</span>'
-                + (dir ? '<em>' + (dir === 'ha-dir-up' ? '▲' : '▼') + ' from ' + prev + '%</em>' : '') + '</p>';
-        }
-        return html + '</div>';
+        var top = parts.length ? parts[0].amount || 1 : 1;
+        var lead = parts[0];
+        var say = !lead ? 'No bookings yet' : total <= 0 ? plural(lead.count, 'booking')
+            : (parts.length === 1 ? 'All ' + (lead.name === 'Walk-in' ? 'walk-ins' : lead.name)
+                : (lead.name === 'Walk-in' ? 'Walk-ins' : lead.name) + ' ' + Math.round(lead.amount / total * 100) + '%');
+        var bars = !lead ? '' : '<div class="hs-bars">' + parts.map(function (p) {
+            return '<div class="' + p.tone + '"><span><b>' + p.name + '</b><small>' + plural(p.count, 'booking') + '</small><b>' + rupees(p.amount) + '</b></span><i style="width:' + Math.max(2, p.amount / top * 100).toFixed(1) + '%"></i></div>';
+        }).join('') + '</div>';
+        return section('ha-ch', 'Where bookings come from', '', '<div class="hs-lead"><b class="hs-say">' + say + '</b>'
+            + (current ? seg('ch', [['today', 'Today'], ['week', 'Week']], todayMode ? 'today' : 'week') : '') + '</div>' + bars + haraanRow(ins.haraan || {}));
     }
+
+    function haraanRow(hb) {
+        var all = hb.all_time || { count: 0, amount: 0 }, tm = hb.this_month || { amount: 0 };
+        return '<div class="hs-list"><div class="hs-row">' + (!all.count
+            ? '<span><b>Your first online booking is next</b><small>Share your link so players can find you</small></span>'
+            : '<span><b>Haraan has brought you</b><small>' + plural(all.count, 'booking') + (hb.players > 0 ? ' from ' + plural(hb.players, 'player') : '') + '</small></span>'
+                + '<span><b>' + rupees(all.amount) + '</b>' + (tm.amount > 0 ? '<small>' + rupees(tm.amount) + ' this month</small>' : '') + '</span>') + '</div></div>';
+    }
+
+    /* ---- Customers: how many came back --------------------------------------- */
+
+    function customersCard(c, monthly) {
+        var p = (monthly ? c.month : c.week) || {};
+        var fresh = p.new || 0, back = p.returning || 0;
+        var total = fresh + back;
+        var last = p.last || { new: 0, returning: 0 };
+        var lastLbl = monthly ? 'last month' : 'last week';
+        var span = String(p.label || (monthly ? 'This month' : 'This week')).toLowerCase();
+        var say = total === 0 ? 'Nobody yet' : back === 0 ? 'All new' : fresh === 0 ? 'All came back' : Math.round(back / total * 100) + '% came back';
+        var share = total === 0 ? '' : '<div class="hs-split">' + (back ? '<i class="is-back" style="flex:' + back + '"></i>' : '') + (fresh ? '<i class="is-new" style="flex:' + fresh + '"></i>' : '') + '</div>';
+        function col(label, tone, n, before) {
+            return '<span><small><i class="' + tone + '"></i>' + label + '</small><b>' + n + '</b><small>' + (before || 0) + ' ' + lastLbl + '</small></span>';
+        }
+        return section('ha-cust', 'Your customers', u.customers ? '<a href="' + esc(u.customers) + '">See all' + mat('chevron') + '</a>' : '',
+            '<div class="hs-lead"><b class="hs-say">' + say + '</b>' + seg('cust', [['week', 'Week'], ['month', 'Month']], monthly ? 'month' : 'week') + '</div>'
+            + '<p class="hs-note">' + (total === 1 ? '1 person' : total + ' people') + ' ' + esc(span) + '</p>' + share
+            + '<div class="hs-ways' + (share ? '' : ' is-alone') + '">' + col('Came back', 'is-back', back, last.returning) + col('First time', 'is-new', fresh, last.new) + '</div>');
+    }
+
+    /* ---- Since the first game ------------------------------------------------ */
+
+    function growthCard(g, m) {
+        var s = home.state;
+        m = m || (home.insights && home.insights.milestones);
+        var bookingsMode = !!s.growthBookings;
+        var values = [0].concat(g.points.map(function (p) { return bookingsMode ? p.bookings : p.revenue; }));
+        var top = Math.max.apply(null, values) || 1;
+        var W = 320, H = 130, pad = 6;
+        var pts = values.map(function (v, i) { return [W * i / (values.length - 1), pad + (H - pad) * (1 - v / top)]; });
+        var line = pts.map(function (p, i) { return (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join(' ');
+        var end = pts[pts.length - 1];
+        s.growthPts = pts;
+
+        // What the newest month or week added on its own.
+        var n = values.length, added = values[n - 1] - values[n - 2], newestPt = g.points[g.points.length - 1];
+        var fact = (bookingsMode ? plural(added, 'booking') : rupees(added)) + ' of this ' + (g.unit === 'month' ? 'in ' : 'since ') + newestPt.label;
+
+        var goal = '';
+        if (m) {
+            var newest = (m.reached || []).reduce(function (x, r) { return Math.max(x, r.count); }, 0);
+            var key = 'ha-milestone:' + (cfg.branch || 'all');
+            var seen = parseInt(store(key) || '-1', 10);
+            store(key, String(newest));
+            var hit = seen >= 0 && seen < newest ? (m.reached || []).filter(function (r) { return r.count === newest; })[0] : null;
+            if (m.next) goal = '<div class="hs-goal"><span><b>' + (hit ? esc(hit.label) + ' reached' : plural(m.total, 'booking')) + '</b><small>' + m.next.remaining + ' more to reach ' + m.next.count + '</small></span>'
+                + '<div><i style="width:' + Math.max(3, Math.min(100, m.total / m.next.count * 100)).toFixed(1) + '%"></i></div></div>';
+        }
+        return section('ha-growth', (bookingsMode ? 'Bookings' : 'Earned') + (g.since ? ' since ' + g.since : ' so far'), '',
+            '<div class="hs-lead"><b class="hs-fig">' + (bookingsMode ? plural(g.bookings, 'booking') : rupees(g.revenue)) + '</b>'
+            + seg('growth', [['money', '₹'], ['bookings', 'Bookings']], bookingsMode ? 'bookings' : 'money') + '</div>'
+            + '<p class="hs-note hs-gr-read">' + esc(fact) + '</p>'
+            + '<div class="hs-gr"><svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-hidden="true">'
+            + '<path d="' + line + ' L' + W + ' ' + H + ' L0 ' + H + ' Z" fill="#E4ECFE"/>'
+            + '<path d="' + line + '" fill="none" stroke="#1550F0" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>'
+            + '<line class="hs-gr-cursor" x1="0" x2="0" y1="0" y2="' + H + '" stroke="#0B1220" vector-effect="non-scaling-stroke" visibility="hidden"/></svg>'
+            + '<i style="left:' + (end[0] / W * 100) + '%;top:' + (end[1] / H * 100) + '%"></i><i class="hs-gr-pick" hidden></i></div>'
+            + '<div class="hs-gr-axis"><small>Start</small>' + (g.points.length <= 6 ? g.points.map(function (p) { return '<small>' + esc(p.label) + '</small>'; }).join('') : '<small>Now</small>') + '</div>' + goal);
+    }
+
+    function seg(name, options, on) {
+        return '<span class="ha-seg" data-seg="' + name + '"><i class="ha-seg-thumb" aria-hidden="true"></i>' + options.map(function (o) {
+            return '<button type="button" data-v="' + o[0] + '" class="' + (String(o[0]) === String(on) ? 'is-on' : '') + '">' + esc(o[1]) + '</button>';
+        }).join('') + '</span>';
+    }
+
+    /* ---- Through Haraan ----------------------------------------------------- */
+
+    /* ---- Your customers ----------------------------------------------------- */
+
+    /* ---- Where bookings come from ------------------------------------------- */
 
     /* ---- in-place card swaps (a toggle redraws its own card, not the page) ---- */
 
@@ -1975,6 +1775,9 @@
         el.classList.add('is-swapped');
         old.parentNode.replaceChild(el, old);
         placeSegs(el);
+        // A redrawn chart needs its gestures again.
+        if (sel === '.ha-growth') wireGrowth(host);
+        if (sel === '.ha-week') wireWeekSwipe(host);
         // The thumb is played back from where it stood, so it slides rather than jumps.
         thumbs.forEach(function (o) {
             var t = el.querySelector('.ha-seg[data-seg="' + o.name + '"] .ha-seg-thumb');
@@ -1989,118 +1792,6 @@
             t.style.width = width;
         });
         countUps(el);
-    }
-
-    function growthCard(g) {
-        var s = home.state;
-        var bookingsMode = !!s.growthBookings;
-        var values = [0].concat(g.points.map(function (p) { return bookingsMode ? p.bookings : p.revenue; }));
-        var top = Math.max.apply(null, values) || 1;
-        var W = 320, H = 130, pad = 6;
-        var pts = values.map(function (v, i) { return [W * i / (values.length - 1), pad + (H - 2 * pad) * (1 - v / top)]; });
-        var line = 'M' + pts[0][0] + ' ' + pts[0][1];
-        for (var i = 1; i < pts.length; i++) {
-            var a = pts[i - 1], b = pts[i], mx = (a[0] + b[0]) / 2;
-            line += ' C' + mx + ' ' + a[1] + ' ' + mx + ' ' + b[1] + ' ' + b[0] + ' ' + b[1];
-        }
-        var area = line + ' L' + pts[pts.length - 1][0] + ' ' + H + ' L0 ' + H + ' Z';
-        var last = pts[pts.length - 1];
-        s.growthPts = pts;
-        return '<div class="ha-card ha-growth"><div class="ha-row"><span class="ha-grow"><small class="ha-label">' + esc(g.since ? 'Since your first game · ' + g.since : 'So far') + '</small>'
-            + '<b class="ha-mid">' + (bookingsMode ? plural(g.bookings, 'booking') : rupees(g.revenue)) + '</b></span>'
-            + seg('growth', [['money', '₹'], ['bookings', 'Bookings']], bookingsMode ? 'bookings' : 'money') + '</div>'
-            + '<p class="ha-gr-read">Drag along the line to look back</p>'
-            + '<div class="ha-gr-chart"><svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-hidden="true">'
-            + '<defs><linearGradient id="ha-gr-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2F6BFF" stop-opacity=".22"/><stop offset="1" stop-color="#2F6BFF" stop-opacity="0"/></linearGradient></defs>'
-            + '<path class="ha-gr-area" d="' + area + '" fill="url(#ha-gr-fill)"/>'
-            + '<path class="ha-gr-line" d="' + line + '" fill="none" stroke="#2F6BFF" stroke-width="2.5" stroke-linecap="round" vector-effect="non-scaling-stroke" pathLength="1"/>'
-            + '<line class="ha-gr-cursor" x1="0" x2="0" y1="0" y2="' + H + '" stroke="rgba(15,23,42,.18)" vector-effect="non-scaling-stroke" visibility="hidden"/></svg>'
-            + '<i class="ha-gr-dot" style="left:' + (last[0] / W * 100) + '%;top:' + (last[1] / H * 100) + '%"></i>'
-            + '<i class="ha-gr-pick" hidden></i></div>'
-            + '<div class="ha-row ha-gr-axis"><small>Start</small><small>Now</small></div></div>';
-    }
-
-    function tomorrowCards(t) {
-        return '<div class="ha-tomorrow">' + t.venues.map(function (v) {
-            var body;
-            if (v.closed) body = '<b class="ha-ctitle">Closed tomorrow</b>';
-            else if (v.total_hours <= 0) body = '<b class="ha-ctitle">No slots set for ' + esc(t.label) + '</b>';
-            else if (v.open_hours <= 0) body = '<b class="ha-ctitle is-up">Fully booked for ' + esc(t.label) + '</b>';
-            else {
-                var sold = Math.max(0, Math.min(1, 1 - v.open_hours / v.total_hours));
-                body = '<div class="ha-tm-fig"><b>' + hrs(v.open_hours) + '</b><span> of ' + hrs(v.total_hours) + ' court-hours still open</span></div>'
-                    + '<div class="ha-track"><i style="--w:' + sold + '"></i></div>'
-                    + (v.windows || []).map(function (w) { return '<div class="ha-tm-win"><i></i><span>' + esc(w.label) + '</span><small>' + (w.free_courts === 1 ? '1 court free' : w.free_courts + ' courts free') + '</small></div>'; }).join('')
-                    + '<button type="button" class="ha-cta ha-cta-wide" data-share="' + esc(v.share_text || '') + '" data-wa>' + mat('share') + 'Share on WhatsApp</button>';
-            }
-            return '<div class="ha-card">' + (t.venues.length > 1 ? '<small class="ha-label">' + esc(v.name) + '</small>' : '') + body + '</div>';
-        }).join('') + '</div>';
-    }
-
-    function heatShade(f) {
-        if (f <= 0) return '#F1F4F9';
-        if (f < 0.25) return '#D6E3FF';
-        if (f < 0.5) return '#9DBBFF';
-        if (f < 0.75) return '#2F6BFF';
-        return '#1537B0';
-    }
-
-    function busyCard(heat) {
-        var s = home.state;
-        var rows = heat.rows || [];
-        var cols = [];
-        heat.hours.forEach(function (lab, hIdx) {
-            var sold = rows.some(function (r) { return r.fill[hIdx] != null; });
-            if (sold) cols.push({ i: hIdx, label: lab });
-            else if (cols.length && !cols[cols.length - 1].fold) cols.push({ fold: true });
-        });
-        if (cols.length && cols[cols.length - 1].fold) cols.pop();
-        var busiest = null;
-        rows.forEach(function (r, ri) { (r.fill || []).forEach(function (f, ci) { if (f != null && (!busiest || f > busiest[2])) busiest = [ri, ci, f]; }); });
-        if (busiest && busiest[2] <= 0) busiest = null;
-        var todayRow = (new Date().getDay() + 6) % 7;
-        var pick = s.heatPick || (busiest ? [busiest[0], busiest[1]] : null);
-        var pf = pick ? (rows[pick[0]] || {}).fill[pick[1]] : null;
-
-        var html = '<div class="ha-card ha-heat">';
-        if (pick && pf != null) {
-            html += '<h3>' + (s.heatPick ? '' : 'Busiest: ') + esc(rows[pick[0]].label + ' ' + (heat.hours[pick[1]] || '')) + '</h3>'
-                + '<p class="ha-muted ha-small">Usually ' + Math.round(pf * 100) + '% full · last ' + heat.weeks + ' weeks</p>';
-        } else {
-            html += '<h3>Every hour is still open to sell</h3><p class="ha-muted ha-small">No hour has filled up in the last ' + heat.weeks + ' weeks yet</p>';
-        }
-        var hourCols = cols.filter(function (c) { return !c.fold; });
-        if (hourCols.length) {
-            var tmpl = cols.map(function (c) { return c.fold ? '.35fr' : '1fr'; }).join(' ');
-            html += '<div class="ha-heat-grid" style="--cols:' + tmpl + '">';
-            rows.forEach(function (r, ri) {
-                html += '<span class="ha-heat-day' + (ri === todayRow ? ' is-today' : '') + '">' + esc(String(r.label).slice(0, 3)) + (ri === todayRow ? '<i></i>' : '') + '</span>'
-                    + '<span class="ha-heat-cells">' + cols.map(function (c, ci) {
-                        if (c.fold) return '<i class="ha-heat-fold"></i>';
-                        var f = r.fill[c.i];
-                        var on = pick && s.heatPick && pick[0] === ri && pick[1] === c.i;
-                        return '<b' + (f == null ? ' class="is-none"' : ' data-heat="' + ri + ':' + c.i + '" class="' + (on ? 'is-pick' : '') + '" style="background:' + heatShade(f) + ';--d:' + ci + '"') + '></b>';
-                    }).join('') + '</span>';
-            });
-            var since = 99;
-            html += '<span></span><span class="ha-heat-cells ha-heat-marks">' + cols.map(function (c, ci) {
-                if (c.fold) { since = 99; return '<i class="ha-heat-fold"></i>'; }
-                var mark = since >= 3 && ci < cols.length - 1;
-                if (mark) since = 0;
-                since++;
-                return '<small>' + (mark ? esc(c.label) : '') + '</small>';
-            }).join('') + '</span></div>'
-                + '<div class="ha-heat-key">Empty' + [0, 0.2, 0.4, 0.6, 0.9].map(function (f) { return '<i style="background:' + heatShade(f) + '"></i>'; }).join('') + 'Full</div>';
-        }
-        if (heat.ready && heat.quiet && heat.quiet.length) {
-            html += '<hr><b class="ha-quiet-h">Quiet hours to fill</b>' + heat.quiet.map(function (q) {
-                return '<div class="ha-quiet"><span>' + esc(q.days + ' · ' + q.hours) + '</span><em>' + q.fill + '% full</em></div>';
-            }).join('');
-            if (can('pricing') && u.pricing) html += '<a class="ha-soft-cta" href="' + esc(u.pricing) + '">Set a lower price for these hours' + mat('chevron') + '</a>';
-        } else if (!heat.ready) {
-            html += '<p class="ha-muted ha-small">Quiet hours show up here after a few more bookings.</p>';
-        }
-        return html + '</div>';
     }
 
     /* ---- interactions ------------------------------------------------------ */
@@ -2129,8 +1820,7 @@
                 home.noteTimer = setTimeout(function () { note.hidden = true; }, 2600);
                 return;
             }
-            if ((b = t.closest('.ha-pay [data-pay]'))) { lightPayment(host, b.getAttribute('data-pay')); return; }
-            if ((b = t.closest('[data-cell]'))) { cellTap(b.getAttribute('data-cell')); return; }
+            if ((b = t.closest('[data-hour]'))) { hourTap(+b.getAttribute('data-hour')); return; }
             if ((b = t.closest('.ha-seg button'))) {
                 var name = b.parentNode.getAttribute('data-seg');
                 var v = b.getAttribute('data-v');
@@ -2162,10 +1852,17 @@
                 return;
             }
             if ((b = t.closest('[data-heat]'))) {
-                var rc = b.getAttribute('data-heat').split(':').map(Number);
-                var cur = home.state.heatPick;
-                home.state.heatPick = cur && cur[0] === rc[0] && cur[1] === rc[1] ? null : rc;
-                renderHome();
+                var hr = +b.getAttribute('data-heat');
+                home.state.heatPick = home.state.heatPick === hr ? null : hr;
+                haptic('tick');
+                swapCard('.ha-heat', home.insights ? busyCard(home.insights.heatmap) : null);
+                return;
+            }
+            if ((b = t.closest('[data-busy]'))) {
+                home.state.busyDay = +b.getAttribute('data-busy');
+                home.state.heatPick = null;
+                haptic('tick');
+                swapCard('.ha-heat', home.insights ? busyCard(home.insights.heatmap) : null);
             }
         };
         wireGrowth(host);
@@ -2173,12 +1870,12 @@
     }
 
     function wireGrowth(host) {
-        var chart = host.querySelector('.ha-gr-chart');
+        var chart = host.querySelector('.hs-gr');
         var g = home.insights && home.insights.growth;
         if (!chart || !g) return;
-        var read = host.querySelector('.ha-gr-read');
-        var cursor = chart.querySelector('.ha-gr-cursor');
-        var pickDot = chart.querySelector('.ha-gr-pick');
+        var read = host.querySelector('.hs-gr-read');
+        var cursor = chart.querySelector('.hs-gr-cursor');
+        var pickDot = chart.querySelector('.hs-gr-pick');
         var pts = home.state.growthPts;
         function at(clientX) {
             var r = chart.getBoundingClientRect();
@@ -2200,7 +1897,7 @@
     }
 
     function wireWeekSwipe(host) {
-        var bars = host.querySelector('.ha-wk-bars');
+        var bars = host.querySelector('.hs-days');
         if (!bars) return;
         var x0 = null;
         bars.addEventListener('touchstart', function (e) { x0 = e.touches[0].clientX; }, { passive: true });
@@ -2224,7 +1921,8 @@
             var key = 'ha-mm:' + el.closest('[class]').className.split(' ')[0] + ':' + (cfg.branch || 'all');
             var from = parseFloat(store(key) || '0');
             store(key, String(to));
-            if (from === to || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+            // First sight shows the figure itself: money never reads ₹0 on its way up.
+            if (!(from > 0) || from === to || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
             var t0 = null;
             function step(t) {
                 if (!t0) t0 = t;
@@ -2255,7 +1953,7 @@
         haptic('tick');
         if (hour.cells[p[0]] !== 'booked' || !bk) {
             // The desk opens the walk-in sheet on this court and hour.
-            try { sessionStorage.setItem('haDeskOpen', JSON.stringify({ date: ymd(new Date()), time: hour.time, court: court })); } catch (e) { /* none */ }
+            try { sessionStorage.setItem('haDeskOpen', JSON.stringify({ date: home.state.gridDate || ymd(new Date()), time: hour.time, court: court })); } catch (e) { /* none */ }
             go(urlOf('sales'));
             return;
         }
@@ -2277,6 +1975,14 @@
 
     /* ---- compact bar ------------------------------------------------------- */
 
+    /* The phone's status bar wears the header's colour: blue over the day, white elsewhere. */
+    var tint = document.querySelector('meta[name="theme-color"]');
+    function paintTint() {
+        var c = root.classList.contains('ha-home-on') && !root.classList.contains('ha-collapsed') ? '#1550F0' : '#ffffff';
+        if (tint && tint.content !== c) tint.content = c;
+    }
+    new MutationObserver(paintTint).observe(root, { attributes: true, attributeFilter: ['class'] });
+
     function renderCompact() {
         var bar = document.getElementById('ha-compact');
         if (!bar) {
@@ -2288,7 +1994,8 @@
 
     window.addEventListener('scroll', function () {
         if (!root.classList.contains('ha-home-on')) return;
-        root.classList.toggle('ha-collapsed', window.scrollY > 8);
+        var top = document.querySelector('#ha-home > .ha-top');
+        root.classList.toggle('ha-collapsed', window.scrollY > (top ? top.offsetHeight - 70 : 8));
     }, { passive: true });
 
     /* ============================================================== screens === */
