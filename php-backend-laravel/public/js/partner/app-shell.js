@@ -1980,6 +1980,35 @@
     function paintTint() {
         var c = root.classList.contains('ha-home-on') && !root.classList.contains('ha-collapsed') ? '#1550F0' : '#ffffff';
         if (tint && tint.content !== c) tint.content = c;
+        paintStrip(c);
+    }
+
+    /*
+     * An iPhone Home Screen app ignores theme-color. It copies the colour of the fixed bar it
+     * finds 4px below the top of the page, and looks again only when such a bar appears or
+     * goes, not when one changes colour. So a thin bar in the header's own colour is put in
+     * afresh whenever the colour changes or the splash or drawer uncovers the top, and once
+     * more after the screen change has settled. It must stay a plain colour, over 10px tall.
+     */
+    var STRIP = navigator.standalone === true;
+    var strip = null, stripKey = '', stripTimer = 0;
+    function putStrip(c) {
+        if (strip) strip.remove();
+        strip = c ? h('<div class="ha-strip" aria-hidden="true"></div>') : null;
+        if (!strip) return;
+        strip.style.backgroundColor = c;
+        document.documentElement.appendChild(strip);
+    }
+    function paintStrip(c) {
+        if (!STRIP) return;
+        // The scanner's camera fills the screen: no bar over it.
+        if (!root.classList.contains('ha-app') || root.classList.contains('ha-full')) c = '';
+        var key = c + root.classList.contains('ha-splash-on') + root.classList.contains('ha-drawer-open');
+        if (key === stripKey) return;
+        stripKey = key;
+        putStrip(c);
+        clearTimeout(stripTimer);
+        stripTimer = setTimeout(function () { putStrip(c); }, 700);
     }
     new MutationObserver(paintTint).observe(root, { attributes: true, attributeFilter: ['class'] });
 

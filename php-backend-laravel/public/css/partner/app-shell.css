@@ -75,6 +75,10 @@ html.ha-app.ha-home-on #ha-compact { display: flex; }
     transition: background .25s;
 }
 .ha-glassbar::before { display: none; }
+/* What an iPhone copies the colour behind its clock from (paintStrip in app-shell.js). It has to
+   sit above the closed drawer, an unseen full-screen layer the phone would find first. */
+html.ha-drawer-open .ha-strip { z-index: 41; }
+.ha-strip { position: fixed; z-index: 61; top: 0; left: 0; right: 0; height: 11px; pointer-events: none; }
 .ha-hbtn {
     width: 44px; height: 44px; flex: none; display: grid; place-items: center; position: relative;
     border: 0; border-radius: 12px; background: transparent; color: var(--ha-ink); cursor: pointer;
