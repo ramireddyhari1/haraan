@@ -29,6 +29,7 @@
         next: 'M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z',
         cal: 'M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10zm0-12H5V6h14v2z',
         search: 'M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z',
+        down: 'M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z',
         clear: 'M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
         grid: 'M3 3v8h8V3H3zm6 6H5V5h4v4zm-6 4v8h8v-8H3zm6 6H5v-4h4v4zm4-16v8h8V3h-8zm6 6h-4V5h4v4zm-6 4v8h8v-8h-8zm6 6h-4v-4h4v4z',
         tune: 'M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z',
@@ -56,13 +57,12 @@
 
     /** The reasons the server accepts (VenueBlock::KINDS), in the order the desk reaches for them. */
     var KINDS = [['maintenance', 'Maintenance', 'build'], ['private', 'Private hire', 'lock'], ['academy', 'Coaching', 'school'], ['tournament', 'Tournament', 'trophy'], ['holiday', 'Closed', 'busy']];
-    function kindIcon(k) { var x = KINDS.filter(function (y) { return y[0] === k; })[0]; return x ? x[2] : 'block'; }
     var METHODS = [['cash', 'Cash', 'cash'], ['upi_qr', 'UPI QR', 'qr'], ['link', 'Link', 'link']];
-    var FILTERS = [['all', 'All'], ['paid', 'Paid'], ['checked', 'Checked In'], ['walkin', 'Walk-in'], ['cancelled', 'Cancelled']];
+    var FILTERS = [['all', 'All'], ['unpaid', 'To collect'], ['paid', 'Paid'], ['checked', 'Checked in'], ['walkin', 'Walk-in'], ['cancelled', 'Cancelled']];
 
     var desk = {
         host: null, venue: null, date: null, grid: null, list: null, failed: false, loading: false,
-        mode: 'grid', query: '', filter: 'all', timer: null, scrollX: 0, seq: 0,
+        mode: 'grid', query: '', filter: 'all', timer: null, scrollX: 0, seq: 0, early: false,
     };
 
     /* ------------------------------------------------------------------ dates --- */
@@ -73,12 +73,6 @@
     function today() { return ymdOf(new Date()); }
     function dayDiff(s) { return Math.round((dateOf(s) - dateOf(today())) / DAY_MS); }
 
-    /** "TODAY · TUE, 20 OCT" (formatFriendlyHeader). */
-    function friendlyHeader(s) {
-        var d = dateOf(s), diff = dayDiff(s);
-        var full = (WEEK[d.getDay()] + ', ' + (d.getDate() < 10 ? '0' : '') + d.getDate() + ' ' + MONTHS[d.getMonth()]).toUpperCase();
-        return diff === 0 ? 'TODAY · ' + full : diff === 1 ? 'TOMORROW · ' + full : diff === -1 ? 'YESTERDAY · ' + full : full;
-    }
     /** "Today, 20 Oct" / "Tomorrow, 21 Oct" / "Wed, 22 Oct" (friendlyDate). */
     function friendlyDate(s) {
         var d = dateOf(s), diff = dayDiff(s), short = d.getDate() + ' ' + MONTHS[d.getMonth()];
@@ -87,6 +81,39 @@
 
     /* ------------------------------------------------------------ the day data --- */
 
+    /** "6 PM" / "6:30 PM", short enough for a narrow column. */
+    function hourM(m) {
+        var hh = Math.floor(m / 60) % 24, mm = m % 60;
+        return (hh % 12 === 0 ? 12 : hh % 12) + (mm ? ':' + (mm < 10 ? '0' : '') + mm : '') + ' ' + (hh >= 12 ? 'PM' : 'AM');
+    }
+    function hourOf(raw) { var m = A.slotStart(raw); return isFinite(m) ? hourM(m) : String(raw || ''); }
+    /** "6 – 7 PM", "11 AM – 12 PM". */
+    function spanText(a, b) {
+        var x = hourM(a), y = hourM(b);
+        return (x.slice(-2) === y.slice(-2) ? x.slice(0, -3) : x) + ' – ' + y;
+    }
+    /** How long one slot runs: the smallest step between two starts. */
+    function slotLen(slots) {
+        var st = slots.map(function (s) { return A.slotStart(slotTime(s)); }).filter(isFinite), len = 0;
+        for (var i = 1; i < st.length; i++) { var g = st[i] - st[i - 1]; if (g > 0 && (!len || g < len)) len = g; }
+        return len ? Math.max(15, Math.min(120, len)) : 60;
+    }
+    /** The court-hour a booking sits on, read from the grid. */
+    function placeOf(id) {
+        var g = desk.grid, hit = null;
+        slotsOf(g).some(function (s) {
+            return (s.courts || []).some(function (c) {
+                if (!(c.bookings || []).some(function (b) { return b.id === id; })) return false;
+                hit = { slot: s, court: (g.courts || []).filter(function (x) { return x.id === c.court_id; })[0] || null };
+                return true;
+            });
+        });
+        return hit;
+    }
+    function owedOn(b) {
+        var it = (desk.list || []).filter(function (x) { return x.id === b.id; })[0];
+        return it ? (it.due ? it.balance : 0) : b.amount_paid == null ? 0 : Math.max(0, (+b.amount || 0) - (+b.amount_paid || 0));
+    }
     function slotTime(s) { return s.time || s.label || ''; }
     function slotsOf(grid) {
         // Ordered by the clock: the server lists them in the admin's sort order.
@@ -129,30 +156,29 @@
         return s;
     }
 
-    /** "ONLINE + CASH": every way a booking was paid, not just the last one. */
-    function waysLabel(sp) {
-        var w = [];
-        if (sp.online > 0) w.push('ONLINE');
-        if (sp.cash > 0) w.push('CASH');
-        if (sp.upi > 0) w.push('UPI');
-        if (sp.card > 0) w.push('CARD');
-        return w.length ? w.join(' + ') : null;
+    /** "Paid, Haraan + Cash": every way a booking was paid, not just the last one. */
+    function wayWords(sp) {
+        var w = [sp.online > 0 ? 'Haraan' : null, sp.cash > 0 ? 'Cash' : null, sp.upi > 0 ? 'UPI' : null, sp.card > 0 ? 'Card' : null].filter(Boolean);
+        return w.length ? 'Paid, ' + w.join(' + ') : 'Paid';
     }
 
     /** The day's numbers (calculateStats): cells for capacity, the bookings for money. */
     function statsOf(grid, items) {
         var total = 0, booked = 0, open = 0, expected = 0;
-        slotsOf(grid).forEach(function (s) {
+        var all = slotsOf(grid), len = slotLen(all), now = desk.date === today() ? A.minutesNow() : null;
+        all.forEach(function (s) {
+            // An hour already over can't be sold any more, so it isn't open.
+            var st = A.slotStart(slotTime(s)), over = now != null && isFinite(st) && st + len <= now;
             var cells = s.courts || [];
             if (cells.length) {
                 cells.forEach(function (c) {
                     if (c.allowed === false) return;
                     total++;
                     if (c.is_booked || c.booked > 0) { booked++; expected += +c.price || 0; }
-                    else if (!c.is_held && !grid.is_blocked) open++;
+                    else if (!c.is_held && !grid.is_blocked && !over) open++;
                 });
             } else {
-                total += +s.capacity || 0; booked += +s.booked || 0; open += +s.available || 0; expected += (+s.booked || 0) * (+s.price || 0);
+                total += +s.capacity || 0; booked += +s.booked || 0; open += over ? 0 : +s.available || 0; expected += (+s.booked || 0) * (+s.price || 0);
             }
         });
         var collected = 0, due = 0, chase = 0, cash = 0, upi = 0, card = 0, online = 0;
@@ -234,6 +260,7 @@
     function selectDate(s) {
         if (s === desk.date) return;
         desk.date = s;
+        desk.early = false;
         haptic('tick');
         render(true);
         load(false);
@@ -247,11 +274,9 @@
         var keepX = desk.scrollX;
         var stats = statsOf(desk.grid, desk.list);
         var canBook = A.can('bookings') && !stats.blocked;
-        var venue = desk.venue || {};
         var listMode = desk.mode === 'list';
         var out = '<div class="ha-tab ha-desk' + (soft ? ' is-soft' : '') + (listMode ? ' is-list' : '') + '">'
-            + '<div class="ha-dk-title"><div><b>' + esc(venue.name || 'Your venue') + '</b><small>Day bookings &amp; desk</small></div>'
-            + '<button type="button" class="ha-ibtn ha-dk-act ha-dk-tocourts" data-mode="grid" aria-label="Back to courts">' + ic('grid') + '</button>'
+            + '<div class="ha-dk-title"><label class="ha-dk-calpick"><b>' + esc(friendlyDate(desk.date)) + '</b>' + ic('down') + '<input type="date" value="' + desk.date + '" aria-label="Pick a date"></label>'
             + (A.can('pricing') && A.u.pricing ? '<a class="ha-ibtn ha-dk-act" href="' + esc(A.u.pricing) + '" aria-label="Pricing">' + ic('tune') + '</a>' : '')
             + (A.can('reports') && A.u.reports ? '<a class="ha-ibtn ha-dk-act" href="' + esc(A.u.reports) + '" aria-label="Reports">' + ic('chart') + '</a>' : '')
             + '</div>'
@@ -266,7 +291,6 @@
         var on = strip && strip.querySelector('.is-on');
         if (on) strip.scrollLeft = Math.max(0, on.offsetLeft - strip.clientWidth / 2 + on.offsetWidth / 2);
         wireBody(keepX);
-        countRing(host);
     }
 
     /** Search and the filter chips only redraw what's under them: the keyboard stays up. */
@@ -276,6 +300,7 @@
         var stats = statsOf(desk.grid, desk.list);
         var canBook = A.can('bookings') && !stats.blocked;
         host.querySelector('.ha-desk').classList.toggle('is-list', desk.mode === 'list');
+        host.querySelectorAll('.ha-dk-view [data-mode]').forEach(function (b) { b.classList.toggle('is-on', b.dataset.mode === desk.mode); });
         host.querySelectorAll('.ha-dk-chips button').forEach(function (b) { b.classList.toggle('is-on', b.dataset.filter === desk.filter); });
         host.querySelector('.ha-dk-body').innerHTML = desk.mode === 'list' ? listHtml() : gridHtml(canBook);
         wireBody(desk.scrollX);
@@ -299,43 +324,36 @@
         for (var i = -7; i <= 14; i++) {
             var s = addDays(desk.date, i), d = dateOf(s);
             var isToday = s === today(), on = s === desk.date;
-            pills += '<button type="button" class="ha-dk-pill' + (on ? ' is-on' : '') + (isToday ? ' is-today' : '') + '" data-date="' + s + '">'
-                + '<small>' + WEEK[d.getDay()].toUpperCase() + '</small><b>' + (d.getDate() < 10 ? '0' : '') + d.getDate() + '</b>' + (isToday && !on ? '<i></i>' : '') + '</button>';
+            pills += '<button type="button" class="ha-dk-pill' + (on ? ' is-on' : '') + (isToday ? ' is-today' : '') + '" data-date="' + s + '" aria-label="' + esc(friendlyDate(s)) + '">'
+                + '<small>' + WEEK[d.getDay()] + '</small><b>' + d.getDate() + '</b></button>';
         }
-        return '<section class="ha-dk-cal"><div class="ha-dk-calhead">'
-            + '<button type="button" class="ha-ibtn" data-day="-1" aria-label="Previous day">' + ic('prev') + '</button>'
-            + '<label class="ha-dk-calpick">' + ic('cal') + '<b>' + esc(friendlyHeader(desk.date)) + '</b><input type="date" value="' + desk.date + '" aria-label="Pick a date"></label>'
-            + '<button type="button" class="ha-ibtn" data-day="1" aria-label="Next day">' + ic('next') + '</button></div>'
-            + '<div class="ha-dk-pills">' + pills + '</div></section>';
+        return '<div class="ha-dk-pills">' + pills + '</div>';
     }
 
+    /** The day in one look: what it's worth, what's in and what's owed. */
     function statsCard(st, canManage) {
-        var share = st.expected > 0 ? Math.min(1, st.collected / st.expected) : 0;
-        var split = [st.cash > 0 ? 'Cash ' + rupees(st.cash) : null, st.upi > 0 ? 'UPI ' + rupees(st.upi) : null, st.card > 0 ? 'Card ' + rupees(st.card) : null, st.online > 0 ? 'Online ' + rupees(st.online) : null].filter(Boolean);
-        var pct = Math.round(st.rate * 100);
-        return '<section class="ha-dk-stats">'
-            + (st.blocked ? '<div class="ha-dk-closed">' + ic('block') + '<b>Venue closed on this day</b>' + (canManage ? '<button type="button" data-reopen>Reopen</button>' : '') + '</div>' : '')
-            + '<div class="ha-dk-money"><div class="ha-dk-gauge" style="--p:' + pct + '"><svg viewBox="0 0 92 92" aria-hidden="true"><defs><linearGradient id="ha-gauge" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#93C5FD"/><stop offset=".5" stop-color="#2F6BFF"/><stop offset="1" stop-color="#1D4ED8"/></linearGradient></defs>'
-            + '<circle cx="46" cy="46" r="41.5" fill="none" stroke="#EEF2F7" stroke-width="9"/>'
-            + (pct > 0 ? '<circle class="ha-dk-arc" cx="46" cy="46" r="41.5" fill="none" stroke="url(#ha-gauge)" stroke-width="9" stroke-linecap="round" pathLength="100" transform="rotate(-90 46 46)"/>' : '')
-            + '</svg><span><b data-count-to="' + pct + '">' + pct + '</b><em>%</em></span><small>FULL</small></div>'
-            + '<div class="ha-dk-fig"><small>EXPECTED</small><b>' + rupees(st.expected) + '</b>'
-            + (st.expected > 0 ? '<span class="ha-dk-bar"><i style="--w:' + (share * 100).toFixed(1) + '%"></i></span>' : '')
-            + '<p><b class="' + (st.collected > 0 ? 'is-in' : '') + '">' + rupees(st.collected) + '</b> collected</p>'
-            + (split.length >= 2 ? '<em>' + esc(split.join(' · ')) + '</em>' : '') + '</div></div>'
-            + (st.due > 0 ? '<button type="button" class="ha-dk-due" data-due><i></i><span><b>' + rupees(st.due) + ' still to collect</b>'
-                + (st.chase > 0 ? '<small>' + (st.chase === 1 ? '1 booking unpaid' : st.chase + ' bookings unpaid') + '</small>' : '') + '</span><em>View</em>' + ic('next') + '</button>' : '')
-            + '<div class="ha-dk-counts"><span><b>' + st.total + '</b><small>Slots</small></span><span><b class="' + (st.booked > 0 ? 'is-blue' : '') + '">' + st.booked + '</b><small>Booked</small></span>'
-            + '<span><b class="' + (st.open > 0 ? 'is-green' : 'is-muted') + '">' + st.open + '</b><small>' + (st.open > 0 ? '<i></i>' : '') + 'Open</small></span></div>'
+        var past = dayDiff(desk.date) < 0;
+        var shut = st.blocked ? '<div class="ha-dk-closed"><b>Closed on this day</b>' + (canManage ? '<button type="button" data-reopen>Open it again</button>' : '') + '</div>' : '';
+        if (st.blocked && !st.booked && !st.expected) return '<section class="ha-dk-stats">' + shut + '</section>';
+        return '<section class="ha-dk-stats">' + shut
+            + '<div class="ha-dk-sum"><b>' + (st.expected > 0 ? rupees(st.expected) : 'No bookings' + (past ? '' : ' yet')) + '</b><span>'
+            + (st.booked > 0 ? st.booked + ' booked' + (st.open > 0 && !past ? ', ' + st.open + ' open' : '') : A.plural(st.open, 'slot') + (past ? ' unsold' : ' open')) + '</span></div>'
+            + (st.expected > 0 ? '<div class="ha-dk-bar">' + (st.collected > 0 ? '<i style="flex:' + st.collected + '"></i>' : '') + (st.due > 0 ? '<i class="is-due" style="flex:' + st.due + '"></i>' : '') + '</div>'
+                + '<div class="ha-dk-in"><span>' + rupees(st.collected) + ' received</span>'
+                + (st.due > 0 ? '<button type="button" data-due>' + rupees(st.due) + ' to collect' + ic('next') + '</button>' : '') + '</div>' : '')
             + '</section>';
     }
 
+    /** Courts or the bookings themselves; searching and filtering belong to the list. */
     function searchRow() {
-        return '<div class="ha-dk-search"><label>' + ic('search') + '<input type="search" inputmode="search" placeholder="Search name, phone or ticket" value="' + esc(desk.query) + '" autocomplete="off" enterkeyhint="search">'
+        return '<div class="ha-dk-view"><span>'
+            + [['grid', 'Courts'], ['list', 'Bookings']].map(function (x) { return '<button type="button" data-mode="' + x[0] + '" class="' + (desk.mode === x[0] ? 'is-on' : '') + '">' + x[1] + '</button>'; }).join('')
+            + '</span><button type="button" class="ha-ibtn ha-dk-act" data-find aria-label="Search bookings">' + ic('search') + '</button></div>'
+            + '<div class="ha-dk-find"><div class="ha-dk-search"><label>' + ic('search') + '<input type="search" inputmode="search" placeholder="Name, phone or ticket" value="' + esc(desk.query) + '" autocomplete="off" enterkeyhint="search">'
             + '<button type="button" data-clear aria-label="Clear search">' + ic('clear') + '</button></label></div>'
             + '<div class="ha-dk-chips">' + FILTERS.map(function (x) {
                 return '<button type="button" class="' + (desk.filter === x[0] ? 'is-on' : '') + '" data-filter="' + x[0] + '">' + x[1] + '</button>';
-            }).join('') + '</div>';
+            }).join('') + '</div></div>';
     }
 
     /* ------------------------------------------------------------------- grid --- */
@@ -358,84 +376,223 @@
         var courts = g.courts || [];
         var slots = slotsOf(g);
         if (!courts.length && slots.length) courts = [{ id: null, name: 'Court', sports: [] }];
-        var head = '<div class="ha-dk-head"><span class="ha-dk-time">TIME</span><div class="ha-dk-hclip"><div class="ha-dk-htrack">'
+        var head = '<div class="ha-dk-head"><span class="ha-dk-time"></span><div class="ha-dk-hclip"><div class="ha-dk-htrack">'
             + courts.map(function (c) {
                 return '<span class="ha-dk-hcourt"><b>' + esc(c.name) + '</b>' + (c.sports && c.sports.length ? '<small>' + esc(c.sports.join(', ')) + '</small>' : '') + '</span>';
             }).join('') + '</div></div></div>';
-        if (!slots.length) return '<section class="ha-dk-grid">' + head + '<div class="ha-dk-empty">No time slots on this day</div></section>';
+        if (!slots.length) return '<section class="ha-dk-none"><b>No time slots on this day</b><small>Add slots to this venue to start taking bookings</small></section>';
+
+        if (g.is_blocked && !slots.some(function (s) { return s.booked > 0 || (s.courts || []).some(function (c) { return c.is_booked; }); })) {
+            return '<section class="ha-dk-none"><b>Nothing is on sale</b><small>Players can’t book while the day is closed</small></section>';
+        }
+
+        // Today opens on the hour that's running: the hours behind it fold into one line.
+        var len = slotLen(slots), now = desk.date === today() ? A.minutesNow() : null;
+        var gone = function (s) { var st = A.slotStart(slotTime(s)); return now != null && isFinite(st) && st + len <= now; };
+        var early = slots.filter(gone), foldLine = '';
+        if (early.length) {
+            var n = 0, owed = 0;
+            early.forEach(function (s) {
+                (s.courts && s.courts.length ? s.courts : [s]).forEach(function (c) { (c.bookings || []).forEach(function (b) { n++; owed += owedOn(b); }); });
+            });
+            foldLine = '<button type="button" class="ha-dk-early" data-early aria-expanded="' + desk.early + '"><span><b>Earlier today</b><small>' + (n ? A.plural(n, 'booking') : 'No bookings')
+                + (owed > 0 ? ', <em>' + rupees(owed) + ' to collect</em>' : '') + '</small></span><i>' + (desk.early ? 'Hide' : 'Show') + '</i></button>';
+        }
         var rows = slots.map(function (s, si) {
+            var past = gone(s);
+            if (past && !desk.early) return '';
+            var start = A.slotStart(slotTime(s)), live = now != null && start <= now && start + len > now;
+            var hour = hourOf(slotTime(s));
             var cells = courts.map(function (court, ci) {
                 var cell = court.id != null ? cellOf(s, court.id) : null;
                 var price = cell ? cell.price : s.price;
-                var at = ' data-slot="' + si + '" data-court="' + ci + '" style="--o:' + Math.min(si + ci, 14) + '"';
+                var at = ' data-slot="' + si + '" data-court="' + ci + '"';
                 var bks = cell ? (cell.bookings || []) : (s.bookings || []);
                 var booked = cell ? (cell.is_booked || cell.booked > 0) : (s.booked > 0 && s.available <= 0);
                 if (booked && bks.length) {
-                    var b = bks[0], walk = isWalkIn(b.channel);
-                    return '<button type="button" class="ha-dk-cell is-booked' + (walk ? ' is-walk' : '') + '"' + at + ' data-booking="' + b.id + '">'
-                        + '<span class="ha-dk-ctop"><em>' + (walk ? 'WALK-IN' : 'ONLINE') + '</em>' + (b.checked_in > 0 ? '<i>✓ IN</i>' : '') + '</span>'
-                        + '<b>' + esc(b.customer || 'Guest') + '</b><small>' + rupees(b.amount) + '</small></button>';
+                    var b = bks[0], owe = owedOn(b);
+                    return '<button type="button" class="ha-dk-cell is-booked' + (owe > 0 ? ' is-due' : '') + '"' + at + ' data-booking="' + b.id + '">'
+                        + '<b>' + esc(b.customer || 'Guest') + '</b><small>' + (owe > 0 ? rupees(owe) + ' to collect' : b.checked_in > 0 ? 'Checked in' : isWalkIn(b.channel) ? 'Walk-in, paid' : 'Haraan, paid') + '</small></button>';
                 }
-                if (cell && cell.is_held) {
-                    return '<span class="ha-dk-cell is-held"' + at + '>' + ic('lock') + '<b>IN CHECKOUT</b><small>Reserved</small></span>';
-                }
+                if (cell && cell.is_held) return '<span class="ha-dk-cell is-held"' + at + '><b>Being paid</b><small>Held for now</small></span>';
                 if (cell && cell.block && !g.is_blocked) {
                     var w = blockWindow(cell.block);
-                    return '<button type="button" class="ha-dk-cell is-block"' + at + ' data-block>'
-                        + '<span class="ha-dk-ctop">' + ic(kindIcon(cell.block.kind)) + '<em>Blocked</em></span>'
-                        + '<b>' + esc(cell.block.label || 'Blocked') + '</b>' + (w ? '<small>' + esc(w) + '</small>' : '') + '</button>';
+                    return '<button type="button" class="ha-dk-cell is-block"' + at + ' data-block><b>' + esc(cell.block.label || 'Blocked') + '</b><small>' + esc(w ? 'Blocked, ' + w : 'Blocked') + '</small></button>';
                 }
-                if (g.is_blocked || (cell && cell.allowed === false) || s.is_open === false) {
-                    return '<span class="ha-dk-cell is-closed"' + at + '><b>CLOSED</b></span>';
-                }
-                return '<button type="button" class="ha-dk-cell is-open"' + at + (canBook ? ' data-open' : ' disabled') + '>'
-                    + '<span class="ha-dk-ctop"><i></i><em>' + (cell && cell.is_peak ? 'Open · Peak' : 'Open') + '</em></span>'
-                    + '<b>' + rupees(price) + '</b>' + (canBook ? '<span class="ha-dk-plus">' + ic('add') + '</span>' : '') + '</button>';
+                if (g.is_blocked || (cell && cell.allowed === false) || s.is_open === false) return '<span class="ha-dk-cell is-closed"' + at + '><small>Closed</small></span>';
+                return '<button type="button" class="ha-dk-cell is-open"' + at + (canBook ? ' data-open' : ' disabled') + ' aria-label="' + esc('Open, ' + court.name + ', ' + hour + ', ' + rupees(price)) + '">'
+                    + '<span><b>' + rupees(price) + '</b>' + (cell && cell.is_peak ? '<small>Peak price</small>' : '') + '</span>' + (canBook ? ic('add') : '') + '</button>';
             }).join('');
-            return '<div class="ha-dk-row"><span class="ha-dk-time"><b>' + esc(slotTime(s)) + '</b></span>' + cells + '</div>';
+            return '<div class="ha-dk-row' + (past ? ' is-past' : '') + (live ? ' is-now' : '') + '"><span class="ha-dk-time"><b>' + esc(hour) + '</b>' + (live ? '<small>Now</small>' : '') + '</span>' + cells + '</div>';
         }).join('');
-        return '<section class="ha-dk-grid">' + head + '<div class="ha-dk-scroll">' + rows + '</div></section>';
+        if (!rows) rows = '<p class="ha-dk-over">Today’s hours are over</p>';
+        return '<section class="ha-dk-grid">' + foldLine + head + '<div class="ha-dk-scroll">' + rows + '</div></section>';
     }
 
     /* ------------------------------------------------------------------- list --- */
 
     function listHtml() {
         var rows = filtered();
-        if (!rows.length) return '<section class="ha-dk-none"><b>No bookings matching criteria</b><small>Try adjusting your search or filters</small></section>';
-        return '<section class="ha-dk-list">' + rows.map(function (b) {
-            var digits = String(b.phone || '').replace(/\D/g, '');
-            return '<article class="ha-dk-item' + (b.cancelled ? ' is-off' : '') + '" data-item="' + b.id + '">'
-                + '<span class="ha-dk-av' + (b.walkIn ? ' is-walk' : '') + '">' + esc(b.customer.trim().charAt(0).toUpperCase() || '•') + '</span>'
-                + '<div class="ha-dk-who"><b>' + esc(b.customer) + '</b>'
-                + (b.cancelled ? '<em class="is-off">Cancelled</em>' : b.checkedIn ? '<em class="is-in">Checked in</em>' : '')
-                + '<small>' + esc([b.walkIn ? 'Walk-in' : 'Online', b.slotLabel, b.ticket].filter(Boolean).join(' · ')) + '</small></div>'
-                + '<div class="ha-dk-amt"><b>' + rupees(b.amount) + '</b>' + (b.cancelled ? '' : b.due
+        if (!rows.length) {
+            var any = (desk.list || []).length > 0;
+            return '<section class="ha-dk-none"><b>' + (any ? 'Nothing matches' : 'No bookings on this day') + '</b><small>' + (any ? 'Try another name or filter' : 'New bookings show up here on their own') + '</small></section>';
+        }
+        rows = rows.map(function (b) {
+            var p = placeOf(b.id), raw = p ? slotTime(p.slot) : String(b.slotLabel).split('·').pop().trim();
+            return { b: b, at: A.slotStart(raw), hour: raw ? hourOf(raw) : '', court: p && p.court ? p.court.name : '' };
+        }).sort(function (x, y) { return (isFinite(x.at) ? x.at : 9999) - (isFinite(y.at) ? y.at : 9999); });
+        return '<section class="ha-dk-list">' + rows.map(function (r) {
+            var b = r.b, digits = String(b.phone || '').replace(/\D/g, '');
+            return '<article class="ha-dk-item' + (b.cancelled ? ' is-off' : '') + '" data-item="' + b.id + '"><time>' + esc(r.hour) + '</time>'
+                + '<div class="ha-dk-who"><b>' + esc(b.customer) + '</b><small>' + esc([r.court, b.walkIn ? 'Walk-in' : 'Haraan', b.checkedIn && !b.cancelled ? 'Checked in' : null].filter(Boolean).join(', ')) + '</small></div>'
+                + '<div class="ha-dk-amt"><b>' + rupees(b.amount) + '</b>' + (b.cancelled ? '<small>Cancelled</small>' : b.due
                     // An advance booker owes the rest at the counter: say so, so it isn't read as unpaid.
-                    ? '<small class="is-due">' + (b.advance ? 'AT VENUE: ' : 'DUE: ') + rupees(b.balance) + '</small>'
-                    : '<small class="is-paid">' + esc(waysLabel(b.split) || 'PAID') + '</small>') + '</div>'
-                + (b.cancelled ? '' : '<div class="ha-dk-itemacts">'
-                    + (digits.length >= 10 ? '<a href="tel:+91' + digits.slice(-10) + '" aria-label="Call">' + ic('phone') + '</a><a href="https://wa.me/91' + digits.slice(-10) + '" target="_blank" rel="noopener" aria-label="WhatsApp" class="is-wa">' + ic('chat') + '</a>' : '')
-                    + (!b.checkedIn ? '<button type="button" data-checkin="' + esc(b.ticket) + '">Check-in</button>' : '') + '</div>')
+                    ? '<small class="is-due">' + rupees(b.balance) + (b.advance ? ' at venue' : ' to collect') + '</small>'
+                    : '<small>' + esc(wayWords(b.split)) + '</small>') + '</div>'
+                + (b.cancelled ? '' : '<div class="ha-dk-itemacts">' + (!b.checkedIn ? '<button type="button" data-checkin="' + esc(b.ticket) + '">Check in</button>' : '')
+                    + (digits.length >= 10 ? '<a href="tel:+91' + digits.slice(-10) + '" aria-label="Call ' + esc(b.customer) + '">' + ic('phone') + '</a><a href="https://wa.me/91' + digits.slice(-10) + '" target="_blank" rel="noopener" aria-label="WhatsApp ' + esc(b.customer) + '">' + ic('chat') + '</a>' : '') + '</div>')
                 + '</article>';
         }).join('') + '</section>';
     }
 
-    /** The gauge counts up as its arc sweeps (OccupancyGauge). */
-    function countRing(host) {
-        var el = host.querySelector('[data-count-to]');
-        if (!el) return;
-        var to = +el.getAttribute('data-count-to');
-        var from = +(desk.lastPct || 0);
-        desk.lastPct = to;
-        if (from === to || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-        var t0 = performance.now();
-        el.textContent = from;
-        requestAnimationFrame(function step(t) {
-            var k = Math.min(1, Math.max(0, (t - t0) / 750)), e = 1 - Math.pow(1 - k, 3);
-            el.textContent = Math.round(from + (to - from) * e);
-            if (k < 1 && !el.__landed) requestAnimationFrame(step);
+    /* ------------------------------------------------------------------ scale --- */
+
+    /** Can this slot be sold on this court (or at all, where the venue has no courts)? */
+    function slotFree(s, courtId) {
+        if (desk.grid.is_blocked || s.is_open === false) return false;
+        return courtId == null ? s.available > 0 : courtFree(s, { id: courtId });
+    }
+
+    /**
+     * The day as a scale that slides under the finger. The blue window in the middle stays put
+     * and the hours move through it, coming to rest on whole slots. Taken hours are the shaded
+     * stretches: over one of them the window turns red and nothing can be booked.
+     * A booking being read (bookingId) gets the same scale resting on its own time.
+     */
+    function scaleHtml(courtId, n, bookingId) {
+        var slots = slotsOf(desk.grid).filter(function (s) { return isFinite(A.slotStart(slotTime(s))); });
+        if (!slots.length) return '';
+        var len = slotLen(slots), px = 88 / len;
+        var at = function (s) { return A.slotStart(slotTime(s)); };
+        var t0 = at(slots[0]), t1 = at(slots[slots.length - 1]) + len;
+        var x = function (m) { return ((m - t0) * px).toFixed(1); };
+        var ticks = '', names = '', step = len % 60 === 0 ? 15 : len / 2, tall = len % 60 === 0 ? 60 : len;
+        for (var m = t0; m <= t1; m += step) {
+            var big = (m - t0) % tall === 0;
+            ticks += 'M' + x(m) + ' 0v' + (big ? 14 : (m - t0) % (tall / 2) === 0 ? 9 : 6);
+            if (big) names += '<small data-m="' + m + '" style="left:' + x(m) + 'px">' + hourM(m) + '</small>';
+        }
+        var now = desk.date === today() ? A.minutesNow() : -1;
+        var stops = slots.map(function (s) {
+            var src = courtId != null ? cellOf(s, courtId) || s : s;
+            var mine = bookingId != null && (src.bookings || []).some(function (b) { return b.id === bookingId; });
+            var free = slotFree(s, courtId);
+            return '<span class="ha-sc-s' + (bookingId == null || mine ? ' is-stop' : '') + (mine ? ' is-mine' : free ? '' : ' is-taken') + '" data-stop="' + s.slot_id + '" data-m="' + at(s) + '" style="left:' + x(at(s)) + 'px"></span>';
+        }).join('');
+        return '<div class="ha-sc' + (bookingId != null ? ' is-still' : '') + '" style="--n:' + (n || 1) + '"><div class="ha-sc-run"' + (bookingId == null ? ' role="slider" tabindex="0" aria-label="Start time"' : '') + '>'
+            + '<div class="ha-sc-in" style="width:' + x(t1) + 'px">' + stops + names
+            + '<svg width="' + x(t1) + '" height="14" aria-hidden="true"><path d="' + ticks + '" stroke="#8A94A6" fill="none"/></svg>'
+            + (now >= t0 && now <= t1 ? '<u style="left:' + x(now) + 'px"></u>' : '') + '</div></div><i class="ha-sc-win"></i></div>';
+    }
+
+    /** Why this slot can't be sold on this court; '' when it can. */
+    function takenBy(s, courtId) {
+        if (!s || slotFree(s, courtId)) return '';
+        var c = courtId != null ? cellOf(s, courtId) || s : s, b = (c.bookings || [])[0];
+        return b ? 'Booked by ' + (b.customer || 'a guest') : c.is_booked || (courtId == null && s.is_open !== false && !desk.grid.is_blocked) ? 'Already booked' : c.is_held ? 'Someone is paying for it now' : c.block ? 'Blocked' : 'Closed';
+    }
+
+    /** The slot nearest the window for a run scrolled to [left]. */
+    function stopNear(run, left) {
+        var best = null, gap = Infinity;
+        run.querySelectorAll('.is-stop').forEach(function (el) {
+            var d = Math.abs(el.offsetLeft - left);
+            if (d < gap) { gap = d; best = el; }
         });
-        setTimeout(function () { el.__landed = true; el.textContent = to; }, 900);
+        return best;
+    }
+
+    /** The hours inside the window take its colour. */
+    function lightHours(sc, m) {
+        var len = slotLen(slotsOf(desk.grid)), n = +sc.style.getPropertyValue('--n') || 1;
+        sc.querySelectorAll('small').forEach(function (el) { el.classList.toggle('is-on', +el.dataset.m === m || +el.dataset.m === m + len * n); });
+    }
+
+    /** Rests the scale on [slotId] (or on the booking's own hour). */
+    function setScale(sc, slotId, glide) {
+        var run = sc.querySelector('.ha-sc-run'), el = sc.querySelector(slotId == null ? '.is-mine' : '[data-stop="' + slotId + '"]');
+        if (!el) return;
+        lightHours(sc, +el.dataset.m);
+        if (glide) run.scrollTo({ left: el.offsetLeft, behavior: 'smooth' }); else run.scrollLeft = el.offsetLeft;
+    }
+
+    /** Sliding the scale: the title follows the finger, the slot is taken when it comes to rest. */
+    function wireScale(sc) {
+        var run = sc.querySelector('.ha-sc-run'), down = false, timer = null, seen = wk.slotId;
+        function rest() {
+            clearTimeout(timer);
+            timer = setTimeout(function () {
+                if (down || !wk || !sc.isConnected) return;
+                var el = stopNear(run, run.scrollLeft);
+                if (!el) return;
+                if (Math.abs(el.offsetLeft - run.scrollLeft) > 2) { run.scrollTo({ left: el.offsetLeft, behavior: 'smooth' }); return; }
+                if (+el.dataset.stop !== wk.slotId) { wk.slotId = +el.dataset.stop; renderKeepFocus(); }
+            }, 130);
+        }
+        run.addEventListener('touchstart', function () { down = true; }, { passive: true });
+        ['touchend', 'touchcancel'].forEach(function (k) { run.addEventListener(k, function () { down = false; rest(); }, { passive: true }); });
+        run.addEventListener('scroll', function () {
+            if (!wk) return;
+            var el = stopNear(run, run.scrollLeft);
+            if (el && +el.dataset.stop !== seen) {
+                seen = +el.dataset.stop;
+                haptic('tick');
+                lightHours(sc, +el.dataset.m);
+                titleWalkIn(slotsOf(desk.grid).filter(function (s) { return s.slot_id === seen; })[0]);
+            }
+            rest();
+        }, { passive: true });
+        run.addEventListener('click', function (e) {
+            var left = run.scrollLeft + e.clientX - run.getBoundingClientRect().left - parseFloat(getComputedStyle(run).paddingLeft);
+            var hit = Array.prototype.filter.call(run.querySelectorAll('.ha-sc-s'), function (el) { return left >= el.offsetLeft && left < el.offsetLeft + el.offsetWidth; })[0];
+            if (!hit) return;
+            run.scrollTo({ left: hit.offsetLeft, behavior: 'smooth' });
+        });
+        run.addEventListener('keydown', function (e) {
+            var dir = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+            if (!dir) return;
+            e.preventDefault();
+            var all = Array.prototype.slice.call(run.querySelectorAll('.is-stop')), k = all.indexOf(stopNear(run, run.scrollLeft)) + dir;
+            if (all[k]) run.scrollTo({ left: all[k].offsetLeft, behavior: 'smooth' });
+        });
+    }
+
+    /** Still moving when the button was pressed: take the hour shown and let them press again. */
+    function scaleMoving() {
+        var run = wk.sheet.querySelector('.ha-sc-run'), el = run && stopNear(run, run.scrollLeft);
+        if (!el || +el.dataset.stop === wk.slotId) return false;
+        wk.slotId = +el.dataset.stop;
+        run.scrollTo({ left: el.offsetLeft });
+        renderKeepFocus();
+        return true;
+    }
+
+    /** "9 – 10 PM", for the hour under the window; red, and by whom, when it's taken. */
+    function titleWalkIn(slot) {
+        var top = wk.sheet.querySelector('.ha-wk-top'), b = top.querySelector('h2 b'), run = top.querySelector('.ha-sc-run');
+        var courts = desk.grid.courts || [], m = slot ? A.slotStart(slotTime(slot)) : NaN;
+        var why = takenBy(slot, courts.length ? wk.courtId : null);
+        b.textContent = isFinite(m) ? spanText(m, m + slotLen(slotsOf(desk.grid)) * (wk.blocking && !why ? Math.max(1, wk.blockSlots) : 1)) : slot ? slotTime(slot) : '';
+        top.querySelector('.ha-wk-head small').textContent = why || [courts.length === 1 ? courts[0].name : '', friendlyDate(desk.date)].filter(Boolean).join(', ');
+        top.classList.toggle('is-taken', !!why);
+        if (run) run.setAttribute('aria-valuetext', b.textContent + (why ? ', ' + why : ''));
+        return why;
+    }
+
+    function pickCourt(id) {
+        haptic('tick');
+        wk.courtId = id;
+        renderKeepFocus();
     }
 
     /* ============================================================= WALK-IN SHEET === */
@@ -461,9 +618,9 @@
         if (!slot) { haptic('reject'); A.toast('Nothing left to sell on this day.'); return; }
         wk = {
             slotId: slot.slot_id, courtId: courtId, name: '', phone: '', method: 'cash', passes: [], passId: null,
-            tried: false, blocking: false, blockSlots: 1, blockKind: 'maintenance', note: '', busy: false, order: 0, lastOrder: 0, amount: null,
+            tried: false, blocking: false, blockSlots: 1, blockKind: 'maintenance', note: '', busy: false, scaleKey: null, amount: null,
         };
-        var s = A.sheet('<div class="ha-wk-body"></div><div class="ha-wk-foot"></div>', 'ha-wk');
+        var s = A.sheet('<div class="ha-wk-top"></div><div class="ha-wk-body"></div><div class="ha-wk-foot"></div>', 'ha-wk');
         wk.sheet = s;
         s.onclose = function () { wk = null; };
         s.addEventListener('click', onWalkInClick);
@@ -475,17 +632,6 @@
         });
         renderWalkIn(true);
         wireHold(s);
-        // Let the sheet finish rising first, or the keyboard fights the animation.
-        setTimeout(function () { var n = s.querySelector('input[name=name]'); if (n && wk && !wk.blocking) try { n.focus({ preventScroll: true }); } catch (e) { n.focus(); } }, 300);
-    }
-
-    function wkSlots() {
-        var g = desk.grid;
-        return slotsOf(g).filter(function (s) {
-            return s.slot_id === wk.slotId || (s.is_open !== false && (s.courts && s.courts.length
-                ? s.courts.some(function (c) { return !c.is_booked && !c.is_held && c.allowed !== false && !c.block; })
-                : s.available > 0));
-        });
     }
 
     /** The slots this court is free for, back to back, from the picked one (freeRun). */
@@ -513,68 +659,45 @@
     function hm(m) { return (m < 600 ? '0' : '') + Math.floor(m / 60) + ':' + (m % 60 < 10 ? '0' : '') + (m % 60); }
     function clock12(m) { var x = m % 1440, hh = Math.floor(x / 60); return (hh % 12 === 0 ? 12 : hh % 12) + ':' + (x % 60 < 10 ? '0' : '') + (x % 60) + ' ' + (hh >= 12 ? 'PM' : 'AM'); }
     function duration(min) { return min % 60 === 0 ? (min / 60) + ' hr' + (min > 60 ? 's' : '') : min > 60 ? Math.floor(min / 60) + 'h ' + (min % 60) + 'm' : min + ' min'; }
-    var CLOCK = /(\d{1,2}(?::\d{2})?)\s*([AaPp][Mm])?/g;
-    function clocks(raw) { var out = [], m; CLOCK.lastIndex = 0; while ((m = CLOCK.exec(raw || ''))) { if (m[0].trim()) out.push([m[1], (m[2] || '').toUpperCase()]); } return out; }
-    function startLabel(raw) { var c = clocks(raw)[0]; return c ? c[0] + (c[1] ? ' ' + c[1] : '') : String(raw || ''); }
-    function endLabel(raw) { var c = clocks(raw)[1]; return c ? c[0] + (c[1] ? ' ' + c[1] : '') : null; }
     function groupPhone(p) { return p.length > 5 ? p.slice(0, 5) + ' ' + p.slice(5) : p; }
 
     function renderWalkIn(first) {
         if (!wk) return;
         var s = wk.sheet, g = desk.grid;
         var courts = g.courts || [];
-        var slots = wkSlots();
         var slot = slotsOf(g).filter(function (x) { return x.slot_id === wk.slotId; })[0];
         var free = courts.filter(function (c) { return courtFree(slot, c); });
-        if (free.length && !free.some(function (c) { return c.id === wk.courtId; })) wk.courtId = free[0].id;
+        if (first && free.length && !free.some(function (c) { return c.id === wk.courtId; })) wk.courtId = free[0].id;
         var court = courts.filter(function (c) { return c.id === wk.courtId; })[0];
-        var prices = {};
-        free.forEach(function (c) { prices[c.id] = courtPrice(slot, c.id); });
-        var distinct = Object.keys(prices).map(function (k) { return prices[k]; }).filter(function (v, i, a) { return v != null && a.indexOf(v) === i; });
         var price = courtPrice(slot, wk.courtId);
         if (price == null) price = slot ? slot.price : 0;
         var fr = freeRun();
         if (fr.run.length && wk.blockSlots > fr.run.length) wk.blockSlots = fr.run.length;
         var bStart = fr.run.length ? A.slotStart(slotTime(fr.run[0])) : null;
         var bEnd = bStart != null ? bStart + Math.min(wk.blockSlots, fr.run.length) * fr.len : null;
-        var order = slots.map(function (x) { return x.slot_id; }).indexOf(wk.slotId);
-        var roll = first ? '' : order > wk.lastOrder ? ' ha-roll-up' : order < wk.lastOrder ? ' ha-roll-down' : '';
-        var repaint = wk.paintSlot !== wk.slotId;
-        var arrive = wk.arriveKey !== wk.courtId + ':' + wk.blocking + ':' + wk.slotId;
-        wk.paintSlot = wk.slotId;
-        wk.arriveKey = wk.courtId + ':' + wk.blocking + ':' + wk.slotId;
-        var raw = slot ? slotTime(slot) : '';
-        var end = wk.blocking && bEnd != null ? clock12(bEnd) : (slot ? (endLabel(slot.label) || endLabel(slot.time)) : null);
-
-        var body = '<header class="ha-wk-head"><div><small>' + (wk.blocking ? 'Block' : 'Walk-in') + '  ·  ' + esc(friendlyDate(desk.date)) + '</small>'
-            + '<h2 class="ha-wk-time-h' + roll + '"><b>' + esc(startLabel(raw)) + '</b>' + (end ? '<em>  –  ' + esc(end) + '</em>' : '') + '</h2>'
-            + (court ? '<p><svg viewBox="0 0 14 10" aria-hidden="true"><rect x=".7" y=".7" width="12.6" height="8.6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><line x1="7" y1="0" x2="7" y2="10" stroke="currentColor" stroke-width="1.4"/></svg>' + esc(court.name) + '</p>' : '')
-            + '</div><button type="button" class="ha-wk-x" data-x aria-label="Close">' + ic('clear') + '</button></header>';
-
+        var n = wk.blocking ? Math.max(1, wk.blockSlots) : 1, key = wk.courtId + ':' + (courts.length ? 1 : 0);
+        var top = s.querySelector('.ha-wk-top'), sc = top.querySelector('.ha-sc');
+        if (first || wk.scaleKey !== key) {
+            wk.scaleKey = key;
+            top.innerHTML = '<header class="ha-wk-head"><div><h2><b></b></h2><small></small></div>'
+                + '<button type="button" class="ha-wk-x" data-x aria-label="Close">' + ic('clear') + '</button></header>'
+                + (courts.length > 1 ? '<div class="ha-wk-courts">' + courts.map(function (c) { return '<button type="button" data-court="' + c.id + '" class="' + (c.id === wk.courtId ? 'is-on' : '') + '">' + esc(c.name) + '</button>'; }).join('') + '</div>' : '')
+                + scaleHtml(courts.length ? wk.courtId : null, n, null);
+            sc = top.querySelector('.ha-sc');
+            if (sc) { setScale(sc, wk.slotId); wireScale(sc); }
+            var onCourt = top.querySelector('.ha-wk-courts .is-on');
+            if (onCourt) onCourt.parentNode.scrollLeft = onCourt.offsetLeft - 60;
+        }
+        var why = titleWalkIn(slot);
+        if (sc) {
+            sc.style.setProperty('--n', why ? 1 : n);
+            if (slot) lightHours(sc, A.slotStart(slotTime(slot)));
+        }
+        var body = '';
         if (A.can('bookings') && courts.length) {
             body += '<div class="ha-dk-mode' + (wk.blocking ? ' is-right' : '') + '"><i></i>'
-                + '<button type="button" data-blocking="0" class="' + (!wk.blocking ? 'is-on' : '') + '">' + ic('person') + 'Walk-in</button>'
-                + '<button type="button" data-blocking="1" class="' + (wk.blocking ? 'is-on' : '') + '">' + ic('block') + 'Block court</button></div>';
-        }
-        if (slots.length > 1) {
-            body += '<h4 class="ha-wk-label">Time</h4><div class="ha-wk-rail">' + slots.map(function (x) {
-                var on = x.slot_id === wk.slotId;
-                var c = clocks(slotTime(x))[0] || [slotTime(x), ''];
-                var dots = courts.length && x.courts && x.courts.length
-                    ? courts.map(function (cc) { return [courtFree(x, cc), cc.id]; })
-                    : Array.apply(null, Array(Math.max(0, Math.min(8, x.capacity || 0)))).map(function (_, i) { return [i < (x.available || 0), null]; });
-                var nFree = dots.filter(function (d) { return d[0]; }).length;
-                return '<button type="button" class="ha-wk-time' + (on ? ' is-on' : '') + '" data-slot="' + x.slot_id + '" aria-label="' + esc(slotTime(x) + ', ' + nFree + ' free') + '">'
-                    + '<span><b>' + esc(c[0]) + '</b>' + (c[1] ? '<small>' + c[1] + '</small>' : '') + '</span>'
-                    + (!dots.length || dots.length > 8 ? '<em>' + nFree + ' free</em>' : '<i>' + dots.map(function (d) {
-                        return '<u class="' + (!d[0] ? 'is-taken' : '') + (on && d[1] != null && d[1] === wk.courtId ? ' is-mine' : '') + '"></u>';
-                    }).join('') + '</i>') + '</button>';
-            }).join('') + '</div>';
-        }
-        if (courts.length) {
-            body += '<div class="ha-wk-row"><h4 class="ha-wk-label">' + (courts.length > 1 ? 'Court' : 'Your court') + '</h4>'
-                + (courts.length > 1 ? '<span>' + (free.length === courts.length ? 'All ' + courts.length + ' free' : free.length + ' of ' + courts.length + ' free') + '</span>' : '') + '</div>'
-                + courtMap(slot, courts, distinct.length > 1 ? prices : null, repaint, arrive);
+                + '<button type="button" data-blocking="0" class="' + (!wk.blocking ? 'is-on' : '') + '">Walk-in</button>'
+                + '<button type="button" data-blocking="1" class="' + (wk.blocking ? 'is-on' : '') + '">Block court</button></div>';
         }
         if (wk.blocking) body += blockPanel(fr, court);
         else body += customerPanel(price);
@@ -582,59 +705,14 @@
         s.querySelector('.ha-wk-body').innerHTML = body;
         var label = wk.passId ? 'Use a session' : wk.method === 'upi_qr' ? 'Book & show QR' : wk.method === 'link' ? 'Book & send link' : 'Collect cash';
         var pass = wk.passId ? wk.passes.filter(function (p) { return p.id === wk.passId; })[0] : null;
-        var foot = wk.blocking
+        var foot = why ? '<button type="button" class="ha-wk-cta is-center is-taken" disabled><b>' + (/^Booked|^Already/.test(why) ? 'Already booked' : 'Not available') + '</b></button>'
+            : wk.blocking
             ? '<button type="button" class="ha-hold' + (bStart == null ? ' is-off' : '') + '" data-hold>'
                 + '<i class="ha-hold-sweep"></i><span>' + ic('block') + '<b data-hold-label>' + (wk.busy ? 'Blocking…' : 'Hold to block ' + esc(court ? court.name : 'court')) + '</b><em></em><strong>' + (bStart != null ? duration(bEnd - bStart) : '') + '</strong></span></button>'
             : '<button type="button" class="ha-wk-cta' + (wk.busy ? ' is-busy' : '') + '" data-submit' + (wk.busy ? ' disabled' : '') + '>'
                 + (wk.busy ? '<span class="ha-spin"></span><b>Booking…</b>' : '<b>' + label + '</b><em></em><strong class="' + (wk.amount == null || price === wk.amount ? '' : price < wk.amount ? 'ha-roll-down' : 'ha-roll-up') + '">' + (pass ? (pass.remaining - 1) + ' left' : rupees(price)) + '</strong>') + '</button>';
         s.querySelector('.ha-wk-foot').innerHTML = foot;
         wk.amount = price;
-        wk.lastOrder = order;
-        if (first) {
-            var rail = s.querySelector('.ha-wk-rail');
-            var on = rail && rail.querySelector('.is-on');
-            if (on) rail.scrollLeft = Math.max(0, on.offsetLeft - 22 - (on.previousElementSibling ? on.previousElementSibling.offsetWidth + 8 : 0));
-        }
-        railEdges(s);
-    }
-
-    /** The rail fades at whichever edge has more behind it. */
-    function railEdges(s) {
-        var rail = s.querySelector('.ha-wk-rail');
-        if (!rail) return;
-        function upd() {
-            rail.classList.toggle('fade-l', rail.scrollLeft > 4);
-            rail.classList.toggle('fade-r', rail.scrollLeft + rail.clientWidth < rail.scrollWidth - 4);
-        }
-        upd();
-        rail.onscroll = upd;
-    }
-
-    /**
-     * The venue's courts at the picked hour, drawn from above (CourtMap): someone playing
-     * is a blue court with two players, mid-payment is amber hatching, free is bare turf.
-     * The picked court gets a blue ring and the walk-in's two players drop onto it.
-     */
-    function courtMap(slot, courts, prices, repaint, arrive) {
-        var single = courts.length === 1, scrolls = courts.length > 4;
-        return '<div class="ha-wk-map' + (scrolls ? ' is-scroll' : '') + (single ? ' is-single' : '') + (repaint ? ' is-repaint' : '') + (arrive ? ' is-arrive' : '') + '">' + courts.map(function (c, i) {
-            var cell = cellOf(slot, c.id);
-            var state = !cell ? 'open' : cell.is_booked ? 'booked' : cell.is_held ? 'held' : cell.allowed === false || cell.block ? 'closed' : 'open';
-            if (!courtFree(slot, c) && state === 'open') state = 'closed';
-            var kind = C.kind(c.sports && c.sports.length ? c.sports : (slot && slot.sports) || []);
-            var picked = c.id === wk.courtId && state === 'open';
-            var W = single ? 300 : 80, H = single ? 96 : 112;
-            var art = C.lane([0, 0, W, H], kind, state, { radius: 8, inset: 5, paint: true });
-            if (picked && !wk.blocking) art += C.players([5, 5, W - 10, H - 10], kind, 'ha-arrive', '#2563EB');
-            if (picked && wk.blocking) art += shutterSvg(W, H, 'ha-shut');
-            if (picked) art += '<rect x="1" y="1" width="' + (W - 2) + '" height="' + (H - 2) + '" rx="8" fill="none" stroke="#2563EB" stroke-width="2.4"/>';
-            var price = prices ? prices[c.id] : null;
-            var sub = state === 'booked' ? 'Booked' : state === 'held' ? 'Paying now' : state === 'closed' ? (cell && cell.block ? 'Blocked' : 'Not this sport')
-                : picked && wk.blocking ? 'Blocking' : price != null ? rupees(price) + (cell && cell.is_peak ? ' · peak' : '') : 'Free';
-            return '<button type="button" class="ha-wk-lane is-' + state + (picked ? ' is-picked' : '') + '" data-lane="' + c.id + '" style="--i:' + i + '" aria-label="' + esc(c.name + ', ' + sub) + '">'
-                + '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-hidden="true">' + C.defs + art + '</svg>'
-                + '<b>' + esc(c.name) + '</b><small class="' + (state === 'held' ? 'is-held' : '') + '">' + esc(sub) + '</small></button>';
-        }).join('') + '</div>';
     }
 
     /** Slate slats rolled down over a court, a darker rail at the foot (shutter()). */
@@ -649,8 +727,7 @@
         var err = wk.tried && (!nameOk || !phoneOk);
         var msg = !nameOk && !phoneOk ? 'Add their name and mobile number' : !nameOk ? 'Add the customer’s name' : !wk.phone.length ? 'Add a mobile number'
             : (10 - wk.phone.length) + ' more digit' + (10 - wk.phone.length === 1 ? '' : 's');
-        var out = '<h4 class="ha-wk-label">Customer</h4>'
-            + '<div class="ha-wk-card' + (err ? ' is-err' : '') + '">'
+        var out = '<div class="ha-wk-card' + (err ? ' is-err' : '') + '">'
             + '<label class="ha-wk-field' + (wk.tried && !nameOk ? ' is-err' : '') + '" data-shake="name"><span>Name</span><input name="name" type="text" autocomplete="off" autocapitalize="words" enterkeyhint="next" maxlength="60" placeholder="Customer’s full name" value="' + esc(wk.name) + '"></label>'
             + '<label class="ha-wk-field' + (wk.tried && !phoneOk ? ' is-err' : '') + '" data-shake="phone"><span>Mobile</span><em class="' + (wk.phone ? 'is-on' : '') + '">+91</em><input name="phone" type="tel" inputmode="numeric" autocomplete="off" enterkeyhint="done" placeholder="98765 43210" value="' + esc(groupPhone(wk.phone)) + '">'
             + '<svg class="ha-tick' + (phoneOk ? ' is-on' : '') + '" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="9" fill="rgba(22,163,74,.12)"/><path d="M5 9.4l2.9 2.7L13.2 6.5" fill="none" stroke="#16A34A" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" pathLength="1"/></svg></label>'
@@ -668,8 +745,8 @@
         }
         if (wk.passId) return out + '<p class="ha-wk-note">One session comes off their pass. No money is taken.</p>';
         var idx = METHODS.map(function (m) { return m[0]; }).indexOf(wk.method);
-        return out + '<h4 class="ha-wk-label">Payment</h4><div class="ha-dk-meth" style="--k:' + idx + '"><i></i>' + METHODS.map(function (m) {
-            return '<button type="button" data-method="' + m[0] + '" class="' + (wk.method === m[0] ? 'is-on' : '') + '">' + ic(m[2]) + m[1] + '</button>';
+        return out + '<div class="ha-dk-meth" style="--k:' + idx + '"><i></i>' + METHODS.map(function (m) {
+            return '<button type="button" data-method="' + m[0] + '" class="' + (wk.method === m[0] ? 'is-on' : '') + '">' + m[1] + '</button>';
         }).join('') + '</div><p class="ha-wk-note">' + (wk.method === 'upi_qr' ? 'A UPI QR for this amount opens next. It confirms itself when they pay.'
             : wk.method === 'link' ? 'Razorpay texts them a payment link. It confirms itself when they pay.'
             : 'You’re taking the cash now. The booking is confirmed straight away.') + '</p>';
@@ -763,13 +840,8 @@
         if ((b = t.closest('[data-blocking]'))) {
             var on = b.dataset.blocking === '1';
             if (on !== wk.blocking) { haptic('tick'); wk.blocking = on; if (on && document.activeElement) document.activeElement.blur(); renderWalkIn(); }
-        } else if ((b = t.closest('[data-slot]'))) {
-            var id = +b.dataset.slot;
-            if (id !== wk.slotId) { haptic('tick'); wk.slotId = id; renderWalkIn(); }
-        } else if ((b = t.closest('[data-lane]'))) {
-            var cid = +b.dataset.lane;
-            if (!b.classList.contains('is-open')) { haptic('reject'); shake(b); return; }
-            if (cid !== wk.courtId) { haptic('tick'); wk.courtId = cid; renderWalkIn(); }
+        } else if ((b = t.closest('[data-court]'))) {
+            if (+b.dataset.court !== wk.courtId) pickCourt(+b.dataset.court);
         } else if ((b = t.closest('[data-method]'))) {
             if (b.dataset.method !== wk.method) { haptic('tick'); wk.method = b.dataset.method; renderKeepFocus(); }
         } else if ((b = t.closest('[data-pass]'))) {
@@ -792,7 +864,7 @@
     }
 
     function submitWalkIn() {
-        if (!wk || wk.busy) return;
+        if (!wk || wk.busy || scaleMoving()) return;
         var nameOk = wk.name.trim().length > 0, phoneOk = wk.phone.length === 10;
         wk.tried = true;
         if (!nameOk || !phoneOk) {
@@ -851,6 +923,7 @@
             var b = e.target.closest('[data-hold]');
             if (!b || !wk || wk.busy || b.classList.contains('is-off')) return;
             e.preventDefault();
+            if (scaleMoving()) return;
             try { b.setPointerCapture(e.pointerId); } catch (err) { /* none */ }
             holding = true; quarter = 0; t0 = performance.now(); from = 0;
             b.classList.add('is-holding');
@@ -955,25 +1028,26 @@
         var b = item;
         var digits = String(b.phone || '').replace(/\D/g, '');
         var local = digits.length > 10 ? digits.slice(-10) : digits;
-        var where = [extra && extra.time, friendlyDate(desk.date), extra && extra.court].filter(Boolean).join(' · ');
+        var place = placeOf(b.id), raw = place ? slotTime(place.slot) : extra && extra.time;
+        var start = raw ? A.slotStart(raw) : NaN, court = place && place.court;
+        var when = [isFinite(start) ? spanText(start, start + slotLen(slotsOf(desk.grid))) : raw, court ? court.name : extra && extra.court, friendlyDate(desk.date)].filter(Boolean).join(', ');
         var s = A.sheet('<div class="ha-bk">'
-            + '<div class="ha-bk-head"><div><span class="ha-bk-code"><b>' + esc(b.ticket) + '</b><button type="button" data-copy aria-label="Copy ticket code">' + ic('copy') + '</button></span><small>' + esc(where) + '</small></div>'
-            + '<button type="button" class="ha-wk-x" data-x aria-label="Close">' + ic('clear') + '</button></div>'
-            + '<div class="ha-bk-who"><span class="ha-dk-av' + (b.walkIn ? ' is-walk' : '') + '">' + esc(b.customer.trim().charAt(0).toUpperCase() || '•') + '</span>'
-            + '<div><b>' + esc(b.customer) + '</b><small>' + (b.walkIn ? 'Walk-in desk customer' : 'Booked on Haraan') + '</small></div>'
-            + (local.length === 10 ? '<a class="ha-bk-ic" href="tel:+91' + local + '" aria-label="Call">' + ic('phone') + '</a><a class="ha-bk-ic is-wa" href="https://wa.me/91' + local + '" target="_blank" rel="noopener" aria-label="WhatsApp">' + ic('chat') + '</a>' : '')
-            + '</div>'
-            + '<div class="ha-bk-ledger"><p><span>Booking price</span><b>' + rupees(b.amount) + '</b></p>' + waysHtml(b)
-            + (b.balance > 0 && !b.cancelled ? '<p class="is-due"><span>' + (b.advance ? 'To collect at venue' : 'Still to collect') + '</span><b>' + rupees(b.balance) + '</b></p>' : '')
-            + '</div>'
+            + '<header class="ha-wk-head"><div><h2><b>' + esc(b.customer) + '</b></h2><small>' + esc(when) + '</small></div>'
+            + '<button type="button" class="ha-wk-x" data-x aria-label="Close">' + ic('clear') + '</button></header>'
+            + (place ? scaleHtml(court ? court.id : null, 1, b.id) : '')
+            + '<div class="ha-bk-ledger"><p><span>' + (b.walkIn ? 'Walk-in' : 'Booked on Haraan') + '</span><b>' + rupees(b.amount) + '</b></p>' + (b.paid > 0 ? waysHtml(b) : '')
+            + (b.balance > 0 && !b.cancelled ? '<p class="is-due"><span>' + (b.advance ? 'To collect at venue' : 'To collect') + '</span><b>' + rupees(b.balance) + '</b></p>' : '')
+            + '<p class="is-code"><span>Ticket</span><button type="button" data-copy aria-label="Copy ticket code">' + esc(b.ticket) + ic('copy') + '</button></p></div>'
             // The balance, taken at the counter: the advance booker who just turned up, or a
             // walk-in settling. One tap for how they paid; the server takes exactly what's owed.
-            + (b.due ? '<div class="ha-bk-collect"><p>Collect ' + rupees(b.balance) + ' · how did they pay?</p><div>'
-                + '<button type="button" class="is-cash" data-collect="cash">Cash</button><button type="button" data-collect="upi">UPI</button><button type="button" data-collect="card">Card</button></div></div>' : '')
+            + (b.due ? '<div class="ha-bk-collect"><p>How did they pay ' + rupees(b.balance) + '?</p><div>'
+                + '<button type="button" data-collect="cash">Cash</button><button type="button" data-collect="upi">UPI</button><button type="button" data-collect="card">Card</button></div></div>' : '')
             + (b.cancelled ? '<div class="ha-bk-off">This booking was cancelled</div>'
-                : (!b.checkedIn ? '<button type="button" class="ha-wk-cta is-center" data-checkin><b>' + ic('check') + 'Check in</b></button>' : '<div class="ha-bk-in">' + ic('check') + 'Checked in</div>')
+                : '<div class="ha-bk-acts">' + (!b.checkedIn ? '<button type="button" class="ha-wk-cta is-center" data-checkin><b>Check in</b></button>' : '<div class="ha-bk-in">' + ic('check') + 'Checked in</div>')
+                + (local.length === 10 ? '<a class="ha-bk-ic" href="tel:+91' + local + '" aria-label="Call">' + ic('phone') + '</a><a class="ha-bk-ic" href="https://wa.me/91' + local + '" target="_blank" rel="noopener" aria-label="WhatsApp">' + ic('chat') + '</a>' : '') + '</div>'
                 + '<button type="button" class="ha-bk-cancel" data-cancel>Cancel booking</button>')
             + '</div>');
+        if (s.querySelector('.ha-sc')) setScale(s.querySelector('.ha-sc'), null);
         s.addEventListener('click', function (e) {
             var t = e.target, x;
             if ((x = t.closest('[data-collect]'))) {
@@ -1336,6 +1410,7 @@
         if ((b = t.closest('[data-day]'))) { selectDate(addDays(desk.date, +b.dataset.day)); return; }
         if ((b = t.closest('[data-date]'))) { selectDate(b.dataset.date); return; }
         if ((b = t.closest('[data-mode]'))) {
+            if (desk.mode === b.dataset.mode) return;
             haptic('tick');
             desk.mode = b.dataset.mode;
             if (desk.mode === 'grid') { desk.filter = 'all'; desk.query = ''; var q = desk.host.querySelector('.ha-dk-search input'); if (q) q.value = ''; }
@@ -1350,7 +1425,14 @@
             renderBody();
             return;
         }
-        if (t.closest('[data-due]')) { haptic('tick'); desk.mode = 'list'; desk.filter = 'unpaid'; renderBody(); window.scrollTo({ top: (desk.host.querySelector('.ha-dk-chips') || desk.host).getBoundingClientRect().top + window.scrollY - 80, behavior: 'smooth' }); return; }
+        if (t.closest('[data-early]')) { haptic('tick'); desk.early = !desk.early; renderBody(); return; }
+        if (t.closest('[data-find]')) {
+            haptic('tick'); desk.mode = 'list'; renderBody();
+            var find = desk.host.querySelector('.ha-dk-search input');
+            if (find) find.focus({ preventScroll: true });
+            return;
+        }
+        if (t.closest('[data-due]')) { haptic('tick'); desk.mode = 'list'; desk.filter = 'unpaid'; renderBody(); window.scrollTo({ top: (desk.host.querySelector('.ha-dk-view') || desk.host).getBoundingClientRect().top + window.scrollY - 80, behavior: 'smooth' }); return; }
         if (t.closest('[data-clear]')) {
             desk.query = '';
             var inp = desk.host.querySelector('.ha-dk-search input');
@@ -1396,6 +1478,7 @@
     A.register('bookings', {
         enter: function (host) {
             desk.host = host;
+            document.documentElement.classList.add('ha-desk-on');
             if (!desk.date) desk.date = today();
             host.onclick = onClick;
             host.oninput = function (e) {
@@ -1418,6 +1501,7 @@
         },
         leave: function () {
             clearInterval(desk.timer);
+            document.documentElement.classList.remove('ha-desk-on');
             desk.host = null;
             desk.seq++;
             if (wk && wk.sheet) wk.sheet.close();
